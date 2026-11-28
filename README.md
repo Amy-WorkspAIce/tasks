@@ -1,0 +1,90 @@
+# Tasks
+
+To-dos, a project tracker and notes for [Amy-WorkspAIce](https://github.com/Amy-WorkspAIce), in
+one app: a personal to-do list like Todoist and a board with sprints like Jira, plus Markdown
+notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the launch into
+tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
+plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
+
+## Features (v0.1)
+
+- **My day**: what's overdue, due today, in progress and coming up, for you or for Amy. Check
+  things off in place.
+- **Quick add**: one line becomes a task. `Pay rent friday !high #home @me +HOME` sets the due
+  date, priority, label, assignee and project. Dates: today, tomorrow, a weekday, "in 3 days",
+  "next week", "dec 5", "5 dec", 2026-12-05.
+- **Projects** with keys (WEB, so tasks are WEB-1, WEB-2...) and their own workflow
+  (statuses, each counted as to do, in progress or done).
+- **Board**: columns by status; drag cards between and within columns; add cards in place;
+  filter by words, label or assignee; show only the active sprint.
+- **Backlog and sprints**: plan sprints, move tasks in, start one, complete it (unfinished
+  tasks move to the next sprint or back to the backlog). Points add up per sprint.
+- **Tasks**: title, Markdown description, status, priority, type (task, bug, story, epic),
+  assignee (you, Amy or a name), due date, labels, estimate, sprint, parent (epics and
+  subtasks), checklist, comments and an activity log of every change.
+- **Notes**: Markdown pages, on their own or in a project, pinned, saved as you type, with
+  history. Task keys in notes (WEB-12) link to the task.
+- **Search** across tasks and notes; **trash** keeps deleted ones for 30 days. Live: changes
+  from Amy or another tab show up right away.
+- **Amy's tools (MCP)** at `/mcp`: `my_day`, `list_projects`, `create_project`, `list_tasks`,
+  `get_task`, `create_tasks`, `update_task` (fields and checklist), `complete_task`,
+  `add_comment`, `delete_task` (asks first), `list_sprints`, `create_sprint`, `update_sprint`
+  (start, complete), `list_notes`, `read_note`, `create_note`, `edit_note` (find/replace,
+  append, rewrite), `delete_note` (asks first).
+
+## Install
+
+From the **hub**: install the AI Platform first, then Tasks. The hub connects Tasks to the AI
+Platform (it appears under *Settings → Connected apps* there), and **Open** signs you in.
+
+Standalone:
+
+```bash
+docker run -d --name amy-tasks -p 8530:8530 -v amy-tasks-data:/data ghcr.io/amy-workspaice/tasks
+docker logs amy-tasks   # prints the generated API key once
+```
+
+Then connect it in the AI Platform: *Settings → Connected apps → Add*, URL
+`http://<host>:8530/mcp`, and Tasks' API key.
+
+| Variable | Default | |
+|---|---|---|
+| `AMY_API_KEY` | generated into `/data/secrets/api_key` | Key for the web UI, API and MCP. |
+| `AMY_DATA_DIR` | `/data` | SQLite database and secrets. |
+| `AMY_TRASH_DAYS` | `30` | Days deleted tasks and notes are kept. |
+| `TZ` | UTC | Sets what "today" means for due dates and Amy's `my_day`. |
+| `AMY_AI_URL`, `AMY_AI_KEY` | | The AI Platform, for AI inside the app (coming). |
+
+## API
+
+All under `/api`, with `Authorization: Bearer <key>` (an optional `X-Client` header tags the
+change events a tab causes):
+
+| Method | Path | |
+|---|---|---|
+| GET/POST | `/api/projects` | List (`?archived=true`) or create (`{key, name, description?, statuses?}`). |
+| GET/PATCH | `/api/projects/{key}` | One project with its open sprints; change name, description, statuses, `archived`. |
+| GET/POST | `/api/projects/{key}/sprints` | Sprints (`?closed=true` includes finished ones); plan one. |
+| PATCH | `/api/sprints/{id}` | Rename, re-date, `state: active` (start) or `closed` (complete, `move_open_to`). |
+| GET/POST | `/api/tasks` | Find (`project, status, assignee, sprint=id\|active\|backlog, q, due=overdue\|today\|week\|none, label, priority, parent, include_done`) or create. |
+| POST | `/api/quick` | `{text, project?}`: quick add. |
+| GET/PATCH/DELETE | `/api/tasks/{key}` | Details (comments, activity, subtasks), change fields, move to trash (`?forever=true` from the trash). |
+| POST | `/api/tasks/{key}/move` | `{status, after}`: place on the board after another task (top if null). |
+| POST | `/api/tasks/{key}/complete` | Done (`?done=false` reopens). |
+| POST/DELETE | `/api/tasks/{key}/comments[/{id}]` | Comment, or remove one. |
+| GET/POST | `/api/notes` | List (`project, q, trash`) or create. |
+| GET/PATCH/DELETE | `/api/notes/{id}` | Read, change (`title, body, pinned, project`), trash. |
+| GET/POST | `/api/notes/{id}/revisions[/{rev}/restore]` | History; restore a version. |
+| GET | `/api/search?q=`, `/api/trash` | Tasks and notes that match; what's in the trash. |
+| GET | `/api/events` | Server-sent events: `{kind, type, id, project, by, client}`. |
+| POST | `/mcp` | MCP (Streamable HTTP, JSON responses). |
+
+## Develop
+
+```bash
+cd backend && pip install -e ".[dev]" && ruff check . && ruff format --check . && pytest
+AMY_DATA_DIR=./data AMY_API_KEY=dev AMY_STATIC_DIR=../frontend/dist uvicorn app.main:create_app --factory --port 8530
+cd frontend && npm ci && npm run dev   # proxies /api and /mcp to :8530
+```
+
+Design notes: [docs/design.md](docs/design.md). Decision: strategy ADR-0012.

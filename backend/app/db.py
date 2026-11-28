@@ -1,0 +1,455 @@
+"""SQLite storage: projects, tasks (with comments and an activity log), sprints, and notes
+(with revisions).
+
+Tasks are numbered per project (WEB-12). Deleted tasks and notes go to the trash
+(``deleted_at``) and are purged after the trash period.
+"""
+
+import json
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    statuses TEXT NOT NULL,          -- JSON [{id, name, category: todo|doing|done}]
+    next_number INTEGER NOT NULL DEFAULT 1,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    archived_at REAL
+);
+CREATE TABLE IF NOT EXISTS sprints (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    goal TEXT NOT NULL DEFAULT '',
+    start TEXT,                      -- YYYY-MM-DD
+    end TEXT,
+    state TEXT NOT NULL DEFAULT 'planned',  -- planned | active | closed
+    created_at REAL NOT NULL,
+    closed_at REAL
+);
+CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    type TEXT NOT NULL DEFAULT 'task',      -- task | bug | story | epic
+    status TEXT NOT NULL,
+    priority TEXT NOT NULL DEFAULT 'none',  -- urgent | high | medium | low | none
+    assignee TEXT NOT NULL DEFAULT '',
+    labels TEXT NOT NULL DEFAULT '[]',
+    due TEXT,                               -- YYYY-MM-DD
+    estimate REAL,
+    sprint_id TEXT REFERENCES sprints(id) ON DELETE SET NULL,
+    parent_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+    rank REAL NOT NULL DEFAULT 0,
+    checklist TEXT NOT NULL DEFAULT '[]',   -- [{text, done}]
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    created_by TEXT NOT NULL DEFAULT 'you',
+    updated_by TEXT NOT NULL DEFAULT 'you',
+    done_at REAL,
+    deleted_at REAL,
+    UNIQUE (project_id, number)
+);
+CREATE INDEX IF NOT EXISTS tasks_by_project ON tasks(project_id, deleted_at, status, rank);
+CREATE INDEX IF NOT EXISTS tasks_by_due ON tasks(deleted_at, due);
+CREATE TABLE IF NOT EXISTS comments (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    author TEXT NOT NULL,
+    field TEXT NOT NULL,
+    old TEXT,
+    new TEXT,
+    at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS activity_by_task ON activity(task_id, at);
+CREATE TABLE IF NOT EXISTS notes (
+    id TEXT PRIMARY KEY,
+    project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    pinned INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    updated_by TEXT NOT NULL DEFAULT 'you',
+    deleted_at REAL
+);
+CREATE TABLE IF NOT EXISTS note_revisions (
+    id TEXT PRIMARY KEY,
+    note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    author TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS note_revisions_by_note ON note_revisions(note_id, created_at);
+"""
+
+JSON_FIELDS = ("statuses", "labels", "checklist")
+COALESCE_SECONDS = 10 * 60
+MAX_REVISIONS = 100
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+def _row(row: sqlite3.Row | None) -> dict | None:
+    if row is None:
+        return None
+    out = dict(row)
+    for f in JSON_FIELDS:
+        if f in out and isinstance(out[f], str):
+            out[f] = json.loads(out[f])
+    if "pinned" in out:
+        out["pinned"] = bool(out["pinned"])
+    return out
+
+
+def _dump(v):
+    return json.dumps(v) if isinstance(v, list | dict) else v
+
+
+class Database:
+    def __init__(self, path: Path):
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(SCHEMA)
+
+    @contextmanager
+    def connect(self):
+        conn = sqlite3.connect(self.path, timeout=10)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    def rows(self, sql: str, params: tuple | list = ()) -> list[dict]:
+        with self.connect() as db:
+            return [_row(r) for r in db.execute(sql, params).fetchall()]
+
+    def one(self, sql: str, params: tuple | list = ()) -> dict | None:
+        with self.connect() as db:
+            return _row(db.execute(sql, params).fetchone())
+
+    # ---- projects ----
+
+    def projects(self, archived: bool = False) -> list[dict]:
+        where = "archived_at IS NOT NULL" if archived else "archived_at IS NULL"
+        return self.rows(f"SELECT * FROM projects WHERE {where} ORDER BY name COLLATE NOCASE")
+
+    def project(self, ref: str) -> dict | None:
+        """By id or key (case-insensitive)."""
+        return self.one("SELECT * FROM projects WHERE id = ? OR key = ?", (ref, ref))
+
+    def insert_project(self, key: str, name: str, description: str, statuses: list) -> dict:
+        now = time.time()
+        pid = new_id()
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO projects (id, key, name, description, statuses, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (pid, key, name, description, json.dumps(statuses), now, now),
+            )
+        return self.project(pid)
+
+    def update_project(self, pid: str, fields: dict) -> dict:
+        fields = {**fields, "updated_at": time.time()}
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        with self.connect() as db:
+            db.execute(f"UPDATE projects SET {cols} WHERE id = ?",
+                       (*[_dump(v) for v in fields.values()], pid))  # fmt: skip
+        return self.project(pid)
+
+    # ---- sprints ----
+
+    def sprints(self, project_id: str, include_closed: bool = False) -> list[dict]:
+        where = "" if include_closed else "AND state != 'closed'"
+        return self.rows(
+            f"SELECT * FROM sprints WHERE project_id = ? {where} "
+            "ORDER BY CASE state WHEN 'active' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END, created_at",
+            (project_id,),
+        )
+
+    def sprint(self, sid: str) -> dict | None:
+        return self.one("SELECT * FROM sprints WHERE id = ?", (sid,))
+
+    def insert_sprint(self, project_id: str, name: str, goal: str, start, end) -> dict:
+        sid = new_id()
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO sprints (id, project_id, name, goal, start, end, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (sid, project_id, name, goal, start, end, time.time()),
+            )
+        return self.sprint(sid)
+
+    def update_sprint(self, sid: str, fields: dict) -> dict:
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        with self.connect() as db:
+            db.execute(f"UPDATE sprints SET {cols} WHERE id = ?", (*fields.values(), sid))
+        return self.sprint(sid)
+
+    # ---- tasks ----
+
+    TASK_SELECT = (
+        "SELECT t.*, p.key AS project_key, p.key || '-' || t.number AS key, "
+        "(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.deleted_at IS NULL) AS subtasks, "
+        "(SELECT count(*) FROM comments m WHERE m.task_id = t.id) AS comment_count "
+        "FROM tasks t JOIN projects p ON p.id = t.project_id"
+    )
+
+    def task(self, ref: str, deleted: bool = False) -> dict | None:
+        """By id or key (WEB-12, case-insensitive)."""
+        ref = (ref or "").strip()
+        gone = "" if deleted else "AND t.deleted_at IS NULL"
+        row = self.one(f"{self.TASK_SELECT} WHERE t.id = ? {gone}", (ref,))
+        if row is None and "-" in ref:
+            key, _, num = ref.rpartition("-")
+            if num.isdigit():
+                row = self.one(
+                    f"{self.TASK_SELECT} WHERE p.key = ? COLLATE NOCASE AND t.number = ? {gone}",
+                    (key, int(num)),
+                )
+        return row
+
+    def find_tasks(self, where: list[str], params: list, order: str, limit: int) -> list[dict]:
+        clause = " AND ".join(["t.deleted_at IS NULL", *where])
+        return self.rows(f"{self.TASK_SELECT} WHERE {clause} ORDER BY {order} LIMIT ?",
+                         (*params, limit))  # fmt: skip
+
+    def trashed_tasks(self) -> list[dict]:
+        return self.rows(
+            f"{self.TASK_SELECT} WHERE t.deleted_at IS NOT NULL ORDER BY t.deleted_at DESC LIMIT 500"
+        )
+
+    def insert_task(self, project_id: str, fields: dict, author: str) -> dict:
+        now = time.time()
+        tid = new_id()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            number = db.execute(
+                "SELECT next_number FROM projects WHERE id = ?", (project_id,)
+            ).fetchone()[0]
+            db.execute("UPDATE projects SET next_number = next_number + 1 WHERE id = ?",
+                       (project_id,))  # fmt: skip
+            low = db.execute(
+                "SELECT min(rank) FROM tasks WHERE project_id = ? AND status = ?",
+                (project_id, fields["status"]),
+            ).fetchone()[0]
+            row = {
+                "id": tid, "project_id": project_id, "number": number,
+                "rank": fields.pop("rank", None) or ((low or 0) - 1),
+                "created_at": now, "updated_at": now, "created_by": author, "updated_by": author,
+                **fields,
+            }  # fmt: skip
+            cols = ", ".join(row)
+            db.execute(f"INSERT INTO tasks ({cols}) VALUES ({', '.join('?' * len(row))})",
+                       [_dump(v) for v in row.values()])  # fmt: skip
+            db.execute(
+                "INSERT INTO activity (task_id, author, field, old, new, at) VALUES (?, ?, ?, ?, ?, ?)",
+                (tid, author, "created", None, None, now),
+            )
+        return self.task(tid)
+
+    def update_task(self, tid: str, fields: dict, author: str, log: list[tuple]) -> dict:
+        now = time.time()
+        fields = {**fields, "updated_at": now, "updated_by": author}
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        with self.connect() as db:
+            db.execute(f"UPDATE tasks SET {cols} WHERE id = ?",
+                       (*[_dump(v) for v in fields.values()], tid))  # fmt: skip
+            for field, old, new in log:
+                db.execute(
+                    "INSERT INTO activity (task_id, author, field, old, new, at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (tid, author, field, old, new, now),
+                )
+        return self.task(tid, deleted=True)
+
+    def neighbours_rank(
+        self, project_id: str, status: str, after_id: str | None, moving: str
+    ) -> float:
+        """A rank that puts a task right after ``after_id`` in a status column (top if None)."""
+        with self.connect() as db:
+            ranks = [
+                (r[0], r[1])
+                for r in db.execute(
+                    "SELECT id, rank FROM tasks WHERE project_id = ? AND status = ? AND deleted_at IS NULL "
+                    "AND id != ? ORDER BY rank",
+                    (project_id, status, moving),
+                )
+            ]
+        if not ranks:
+            return 0.0
+        if after_id is None:
+            return ranks[0][1] - 1
+        idx = next((i for i, (i_d, _) in enumerate(ranks) if i_d == after_id), None)
+        if idx is None:
+            return ranks[-1][1] + 1
+        if idx == len(ranks) - 1:
+            return ranks[idx][1] + 1
+        return (ranks[idx][1] + ranks[idx + 1][1]) / 2
+
+    def activity(self, tid: str) -> list[dict]:
+        return self.rows(
+            "SELECT author, field, old, new, at FROM activity WHERE task_id = ? ORDER BY at DESC, id DESC LIMIT 100",
+            (tid,),
+        )
+
+    def comments(self, tid: str) -> list[dict]:
+        return self.rows("SELECT * FROM comments WHERE task_id = ? ORDER BY created_at", (tid,))
+
+    def add_comment(self, tid: str, author: str, body: str) -> dict:
+        cid = new_id()
+        now = time.time()
+        with self.connect() as db:
+            db.execute("INSERT INTO comments VALUES (?, ?, ?, ?, ?)", (cid, tid, author, body, now))
+            db.execute(
+                "UPDATE tasks SET updated_at = ?, updated_by = ? WHERE id = ?", (now, author, tid)
+            )
+        return self.one("SELECT * FROM comments WHERE id = ?", (cid,))
+
+    def delete_comment(self, tid: str, cid: str) -> bool:
+        with self.connect() as db:
+            return db.execute("DELETE FROM comments WHERE id = ? AND task_id = ?",
+                              (cid, tid)).rowcount > 0  # fmt: skip
+
+    def purge_task(self, tid: str) -> bool:
+        with self.connect() as db:
+            return db.execute("DELETE FROM tasks WHERE id = ? AND deleted_at IS NOT NULL",
+                              (tid,)).rowcount > 0  # fmt: skip
+
+    # ---- notes ----
+
+    def notes(self, project_id: str | None = None, query: str = "", trash: bool = False,
+              limit: int = 500) -> list[dict]:  # fmt: skip
+        where = ["deleted_at IS NOT NULL" if trash else "deleted_at IS NULL"]
+        params: list = []
+        if project_id is not None:
+            where.append("project_id IS ?" if project_id == "" else "project_id = ?")
+            params.append(None if project_id == "" else project_id)
+        for w in query.lower().split()[:8]:
+            where.append("(lower(title) LIKE ? OR lower(body) LIKE ?)")
+            params += [f"%{w}%", f"%{w}%"]
+        sql = (
+            "SELECT id, project_id, title, substr(body, 1, 240) AS preview, pinned, version, "
+            f"created_at, updated_at, updated_by, deleted_at FROM notes WHERE {' AND '.join(where)} "
+            "ORDER BY pinned DESC, updated_at DESC LIMIT ?"
+        )
+        return self.rows(sql, (*params, limit))
+
+    def note(self, nid: str, deleted: bool = False) -> dict | None:
+        row = self.one("SELECT * FROM notes WHERE id = ?", (nid,))
+        if row is None or (row["deleted_at"] is not None and not deleted):
+            return None
+        return row
+
+    def insert_note(self, title: str, body: str, project_id: str | None, author: str) -> dict:
+        now = time.time()
+        nid = new_id()
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO notes (id, project_id, title, body, created_at, updated_at, updated_by) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (nid, project_id, title, body, now, now, author),
+            )
+            db.execute("INSERT INTO note_revisions VALUES (?, ?, 1, ?, ?, ?, ?, ?)",
+                       (new_id(), nid, title, body, author, now, now))  # fmt: skip
+        return self.note(nid)
+
+    def update_note(self, nid: str, fields: dict, author: str, new_revision: bool = False) -> dict:
+        now = time.time()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = _row(db.execute("SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL",
+                                  (nid,)).fetchone())  # fmt: skip
+            if row is None:
+                raise KeyError(nid)
+            row |= fields
+            row |= {"version": row["version"] + 1, "updated_at": now, "updated_by": author}
+            db.execute(
+                "UPDATE notes SET title = ?, body = ?, pinned = ?, project_id = ?, version = ?, "
+                "updated_at = ?, updated_by = ? WHERE id = ?",
+                (row["title"], row["body"], int(row["pinned"]), row["project_id"], row["version"],
+                 now, author, nid),
+            )  # fmt: skip
+            if "title" in fields or "body" in fields:
+                last = db.execute(
+                    "SELECT * FROM note_revisions WHERE note_id = ? ORDER BY created_at DESC LIMIT 1",
+                    (nid,),
+                ).fetchone()
+                if (not new_revision and last is not None and last["author"] == author == "you"
+                        and now - last["created_at"] < COALESCE_SECONDS):  # fmt: skip
+                    db.execute(
+                        "UPDATE note_revisions SET version = ?, title = ?, body = ?, updated_at = ? WHERE id = ?",
+                        (row["version"], row["title"], row["body"], now, last["id"]),
+                    )
+                else:
+                    db.execute("INSERT INTO note_revisions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                               (new_id(), nid, row["version"], row["title"], row["body"], author,
+                                now, now))  # fmt: skip
+                    db.execute(
+                        "DELETE FROM note_revisions WHERE note_id = ? AND id NOT IN (SELECT id FROM "
+                        "note_revisions WHERE note_id = ? ORDER BY created_at DESC LIMIT ?)",
+                        (nid, nid, MAX_REVISIONS),
+                    )
+        return self.note(nid)
+
+    def note_revisions(self, nid: str) -> list[dict]:
+        return self.rows(
+            "SELECT id, version, title, author, created_at, updated_at FROM note_revisions "
+            "WHERE note_id = ? ORDER BY created_at DESC",
+            (nid,),
+        )
+
+    def note_revision(self, nid: str, rid: str) -> dict | None:
+        return self.one("SELECT * FROM note_revisions WHERE note_id = ? AND id = ?", (nid, rid))
+
+    def set_deleted(self, table: str, rid: str, deleted: bool) -> bool:
+        assert table in ("tasks", "notes")
+        with self.connect() as db:
+            if deleted:
+                cur = db.execute(f"UPDATE {table} SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
+                                 (time.time(), rid))  # fmt: skip
+            else:
+                cur = db.execute(f"UPDATE {table} SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL",
+                                 (rid,))  # fmt: skip
+        return cur.rowcount > 0
+
+    def purge_note(self, nid: str) -> bool:
+        with self.connect() as db:
+            return db.execute("DELETE FROM notes WHERE id = ? AND deleted_at IS NOT NULL",
+                              (nid,)).rowcount > 0  # fmt: skip
+
+    def purge_older_than(self, seconds: float) -> int:
+        cutoff = time.time() - seconds
+        with self.connect() as db:
+            a = db.execute("DELETE FROM tasks WHERE deleted_at IS NOT NULL AND deleted_at < ?",
+                           (cutoff,)).rowcount  # fmt: skip
+            b = db.execute("DELETE FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < ?",
+                           (cutoff,)).rowcount  # fmt: skip
+        return a + b

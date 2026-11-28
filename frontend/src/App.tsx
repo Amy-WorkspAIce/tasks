@@ -1,0 +1,329 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Api, AuthError, CLIENT, getApiKey, setApiKey, type Project } from "./api";
+import { follow } from "./events";
+import { Icon } from "./icons";
+import { SearchView, TrashView } from "./views/ListsView";
+import { NotesView } from "./views/NotesView";
+import { ProjectView } from "./views/ProjectView";
+import { SettingsView } from "./views/SettingsView";
+import { TaskDrawer } from "./views/TaskDrawer";
+import { TodayView } from "./views/TodayView";
+
+type Tab = "board" | "backlog" | "notes" | "settings";
+export type Route =
+  | { view: "today" }
+  | { view: "project"; key: string; tab: Tab; note?: string }
+  | { view: "notes"; id?: string }
+  | { view: "search"; q: string }
+  | { view: "trash" }
+  | { view: "settings" };
+
+/** Routes are real paths (/p/WEB/backlog, /notes/<id>); an open task is ?task=WEB-12. */
+function parse(path: string, search: string): Route {
+  const p = /^\/p\/([A-Za-z0-9]+)(?:\/(board|backlog|notes|settings))?(?:\/([\w-]+))?/.exec(path);
+  if (p) return { view: "project", key: p[1].toUpperCase(), tab: (p[2] as Tab) ?? "board", note: p[3] };
+  const n = /^\/notes(?:\/([\w-]+))?/.exec(path);
+  if (n) return { view: "notes", id: n[1] };
+  if (path.startsWith("/search")) return { view: "search", q: new URLSearchParams(search).get("q") ?? "" };
+  if (path.startsWith("/trash")) return { view: "trash" };
+  if (path.startsWith("/settings")) return { view: "settings" };
+  return { view: "today" };
+}
+
+function pathOf(r: Route): string {
+  switch (r.view) {
+    case "project":
+      return `/p/${r.key}${r.tab === "board" && !r.note ? "" : `/${r.tab}`}${r.note ? `/${r.note}` : ""}`;
+    case "notes":
+      return r.id ? `/notes/${r.id}` : "/notes";
+    case "search":
+      return `/search?q=${encodeURIComponent(r.q)}`;
+    case "today":
+      return "/";
+    default:
+      return `/${r.view}`;
+  }
+}
+
+const taskParam = () => new URLSearchParams(location.search).get("task");
+
+export function App() {
+  const [key, setKey] = useState(getApiKey);
+  const api = useMemo(() => new Api(key), [key]);
+  const [route, setRoute] = useState<Route>(() => parse(location.pathname, location.search));
+  const [task, setTask] = useState<string | null>(taskParam);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
+  const [version, setVersion] = useState(0);
+  const [appVersion, setAppVersion] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    fetch("/health")
+      .then((r) => r.json())
+      .then((h) => setAppVersion(h.version ?? ""))
+      .catch(() => {});
+    const onPop = () => {
+      setRoute(parse(location.pathname, location.search));
+      setTask(taskParam());
+    };
+    addEventListener("popstate", onPop);
+    return () => removeEventListener("popstate", onPop);
+  }, []);
+
+  const logout = useCallback(() => {
+    setApiKey("");
+    setKey("");
+  }, []);
+
+  const onError = useCallback(
+    (e: unknown) => {
+      if (e instanceof AuthError) logout();
+      setError(e instanceof Error ? e.message : String(e));
+    },
+    [logout],
+  );
+
+  const loadProjects = useCallback(() => {
+    if (key) api.projects().then(setProjects).catch(onError);
+  }, [api, key, onError]);
+  useEffect(loadProjects, [loadProjects]);
+
+  // Changes from Amy or other tabs: views reload; Amy's changes get a short notice.
+  useEffect(() => {
+    if (!key) return;
+    return follow(api, (e) => {
+      setVersion((v) => v + 1);
+      if (e.kind === "project") loadProjects();
+      if (e.by === "amy" && e.client !== CLIENT) {
+        setToast(`Amy ${e.type === "created" ? "added" : e.type === "deleted" ? "deleted" : "updated"} a ${e.kind}`);
+        setTimeout(() => setToast(""), 4000);
+      }
+    });
+  }, [api, key, loadProjects]);
+
+  const go = useCallback((r: Route, replace = false) => {
+    const t = taskParam();
+    const url = pathOf(r) + (t ? `${pathOf(r).includes("?") ? "&" : "?"}task=${t}` : "");
+    if (replace) history.replaceState(null, "", url);
+    else history.pushState(null, "", url);
+    setRoute(r);
+    setMenuOpen(false);
+    setError("");
+  }, []);
+
+  const openTask = useCallback((k: string | null) => {
+    const u = new URL(location.href);
+    if (k) u.searchParams.set("task", k);
+    else u.searchParams.delete("task");
+    history.pushState(null, "", u.pathname + u.search);
+    setTask(k);
+  }, []);
+
+  if (!key) {
+    return (
+      <KeyPrompt
+        error={error}
+        onSubmit={(k) => {
+          setError("");
+          setApiKey(k);
+          setKey(k);
+        }}
+      />
+    );
+  }
+
+  const navButton = (r: Route, icon: Parameters<typeof Icon>[0]["name"], label: string, active: boolean) => (
+    <button className={active ? "active" : ""} onClick={() => go(r)}>
+      <Icon name={icon} /> {label}
+    </button>
+  );
+
+  return (
+    <div className="shell">
+      <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
+        <div className="brand">
+          <Logo />
+          {appVersion && <span className="version">v{appVersion}</span>}
+        </div>
+        <p className="readout product">Tasks</p>
+        <form
+          className="side-search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (search.trim()) go({ view: "search", q: search.trim() });
+          }}
+        >
+          <Icon name="search" size={14} />
+          <input type="search" placeholder="Search" aria-label="Search tasks and notes" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </form>
+        <nav>
+          {navButton({ view: "today" }, "sun", "My day", route.view === "today")}
+          {navButton({ view: "notes" }, "note", "Notes", route.view === "notes")}
+        </nav>
+        <div className="side-head">
+          <span className="label">Projects</span>
+          <button className="link small" aria-label="New project" title="New project" onClick={() => setCreating(true)}>
+            <Icon name="plus" size={14} />
+          </button>
+        </div>
+        <nav className="project-nav">
+          {projects.map((p) => (
+            <button key={p.id} className={route.view === "project" && route.key === p.key ? "active" : ""} onClick={() => go({ view: "project", key: p.key, tab: "board" })}>
+              <span className="project-key small">{p.key}</span> {p.name}
+            </button>
+          ))}
+        </nav>
+        <nav className="side-foot">
+          {navButton({ view: "trash" }, "trash", "Trash", route.view === "trash")}
+          {navButton({ view: "settings" }, "settings", "Settings", route.view === "settings")}
+        </nav>
+      </aside>
+      {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
+      <div className="main">
+        <button className="menu-toggle" aria-label="Menu" onClick={() => setMenuOpen((o) => !o)}>
+          <Icon name="menu" size={20} />
+        </button>
+        {error && (
+          <p className="error banner" onClick={() => setError("")}>
+            {error}
+          </p>
+        )}
+        {route.view === "today" && <TodayView api={api} projects={projects} onError={onError} openTask={openTask} version={version} />}
+        {route.view === "project" && (
+          <ProjectView
+            key={route.key}
+            api={api}
+            projectKey={route.key}
+            tab={route.tab}
+            noteId={route.note}
+            go={go}
+            onError={onError}
+            openTask={openTask}
+            onProjectChanged={loadProjects}
+            version={version}
+          />
+        )}
+        {route.view === "notes" && <NotesView api={api} noteId={route.id} go={go} onError={onError} openTask={openTask} version={version} />}
+        {route.view === "search" && <SearchView api={api} q={route.q} projects={projects} onError={onError} openTask={openTask} go={go} version={version} />}
+        {route.view === "trash" && <TrashView api={api} onError={onError} version={version} />}
+        {route.view === "settings" && <SettingsView api={api} onSignOut={logout} />}
+      </div>
+      {task && (
+        <TaskDrawer key={task} api={api} taskKey={task} projects={projects} onClose={() => openTask(null)} onError={onError} openTask={openTask} version={version} />
+      )}
+      {creating && (
+        <NewProject
+          api={api}
+          onClose={() => setCreating(false)}
+          onCreated={(p) => {
+            setCreating(false);
+            loadProjects();
+            go({ view: "project", key: p.key, tab: "board" });
+          }}
+          onError={onError}
+        />
+      )}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NewProject({ api, onClose, onCreated, onError }: { api: Api; onClose: () => void; onCreated: (p: Project) => void; onError: (e: unknown) => void }) {
+  const [name, setName] = useState("");
+  const [key, setKey] = useState("");
+  const [touched, setTouched] = useState(false);
+  const suggested = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+  const k = touched ? key : (suggested.length >= 2 ? suggested : name.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase()).slice(0, 10);
+  return (
+    <>
+      <div className="drawer-scrim" onClick={onClose} />
+      <form
+        className="dialog card"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          try {
+            onCreated(await api.createProject({ key: k, name: name.trim() }));
+          } catch (err) {
+            onError(err);
+          }
+        }}
+      >
+        <h2>New project</h2>
+        <label className="field">
+          <span className="field-label">Name</span>
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Website relaunch" />
+        </label>
+        <label className="field">
+          <span className="field-label">Key</span>
+          <input
+            value={k}
+            maxLength={10}
+            onChange={(e) => {
+              setTouched(true);
+              setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+            }}
+          />
+          <span className="muted small">Tasks are named after it: {k || "KEY"}-1, {k || "KEY"}-2…</span>
+        </label>
+        <div className="head-actions">
+          <button className="primary" type="submit" disabled={!name.trim() || k.length < 2}>
+            Create
+          </button>
+          <button className="secondary" type="button" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+function KeyPrompt({ error, onSubmit }: { error: string; onSubmit: (key: string) => void }) {
+  const [value, setValue] = useState("");
+  return (
+    <form
+      className="key-prompt"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (value.trim()) onSubmit(value.trim());
+      }}
+    >
+      <div className="brand big">
+        <Logo />
+        <p className="readout product">Tasks</p>
+      </div>
+      <p className="muted">
+        Installed from the hub? Use its <strong>Open</strong> button and you're signed in automatically. Otherwise enter Tasks' API key:
+        it's printed in the container logs on first start and saved to <code>/data/secrets/api_key</code>.
+      </p>
+      <input type="password" autoFocus placeholder="amy-..." value={value} onChange={(e) => setValue(e.target.value)} />
+      <button type="submit" className="primary">
+        Continue
+      </button>
+      {error && <p className="error">{error}</p>}
+    </form>
+  );
+}
+
+function Logo() {
+  return (
+    <>
+      <img className="brand-logo on-dark" src="/brand/amy-workspaice-lockup.svg" alt="Amy-WorkspAIce" />
+      <img className="brand-logo on-light" src="/brand/amy-workspaice-lockup-light.svg" alt="Amy-WorkspAIce" />
+    </>
+  );
+}

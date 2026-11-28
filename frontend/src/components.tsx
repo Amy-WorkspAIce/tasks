@@ -1,0 +1,161 @@
+import { useState } from "react";
+import { dueLabel, person, type Api, type Priority, type Project, type Task } from "./api";
+import { Icon } from "./icons";
+import { render } from "./markdown";
+
+export const PRIORITIES: { id: Priority; name: string }[] = [
+  { id: "urgent", name: "Urgent" },
+  { id: "high", name: "High" },
+  { id: "medium", name: "Medium" },
+  { id: "low", name: "Low" },
+  { id: "none", name: "No priority" },
+];
+
+export function PriorityMark({ p }: { p: Priority }) {
+  if (p === "none") return null;
+  const bars = { urgent: 4, high: 3, medium: 2, low: 1 }[p];
+  return (
+    <span className={`prio prio-${p}`} title={`${p[0].toUpperCase()}${p.slice(1)} priority`} aria-label={`${p} priority`}>
+      {p === "urgent" ? "!" : [1, 2, 3].map((i) => <i key={i} className={i <= bars ? "on" : ""} />)}
+    </span>
+  );
+}
+
+export function TypeMark({ t }: { t: Task["type"] }) {
+  if (t === "task") return null;
+  return <span className={`type type-${t}`}>{t === "bug" ? "Bug" : t === "story" ? "Story" : "Epic"}</span>;
+}
+
+export function Due({ due, done }: { due: string | null; done?: boolean }) {
+  if (!due) return null;
+  const d = dueLabel(due);
+  return (
+    <span className={`due ${done ? "" : d.tone}`} title={due}>
+      <Icon name="calendar" size={12} /> {d.text}
+    </span>
+  );
+}
+
+export function Assignee({ a }: { a: string }) {
+  if (!a) return null;
+  return (
+    <span className={`who ${a === "amy" ? "amy" : ""}`} title={`Assigned to ${person(a)}`}>
+      {person(a).slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+/** One task as a line: checkbox, key, title, and its details. */
+export function TaskRow({
+  task,
+  done,
+  onToggle,
+  onOpen,
+  showProject = false,
+  statusName,
+}: {
+  task: Task;
+  done: boolean;
+  onToggle: () => void;
+  onOpen: () => void;
+  showProject?: boolean;
+  statusName?: string;
+}) {
+  const checks = task.checklist.length;
+  return (
+    <li className={`task-row ${done ? "done" : ""}`}>
+      <button className={`check ${done ? "on" : ""}`} aria-label={done ? `Reopen ${task.key}` : `Complete ${task.key}`} onClick={onToggle}>
+        {done && <Icon name="check" size={12} />}
+      </button>
+      <button className="task-open" onClick={onOpen}>
+        <span className="task-key">{showProject ? task.key : task.key}</span>
+        <PriorityMark p={task.priority} />
+        <TypeMark t={task.type} />
+        <span className="task-title">{task.title}</span>
+        <span className="task-meta">
+          {statusName && !done && <span className="chip">{statusName}</span>}
+          {task.labels.map((l) => (
+            <span key={l} className="label">
+              #{l}
+            </span>
+          ))}
+          {checks > 0 && (
+            <span className="muted small">
+              <Icon name="listTask" size={12} /> {task.checklist.filter((c) => c.done).length}/{checks}
+            </span>
+          )}
+          {task.comment_count > 0 && (
+            <span className="muted small">
+              <Icon name="comment" size={12} /> {task.comment_count}
+            </span>
+          )}
+          <Due due={task.due} done={done} />
+          <Assignee a={task.assignee} />
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** "Call the bank tomorrow !high #finance @amy +HOME" → a task. */
+export function QuickAdd({ api, project, onAdded, onError, placeholder }: {
+  api: Api;
+  project?: string;
+  onAdded: (t: Task) => void;
+  onError: (e: unknown) => void;
+  placeholder?: string;
+}) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="quick-add"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!text.trim()) return;
+        setBusy(true);
+        try {
+          onAdded(await api.quickAdd(text.trim(), project));
+          setText("");
+        } catch (err) {
+          onError(err);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <Icon name="plus" />
+      <input
+        value={text}
+        disabled={busy}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={placeholder ?? "Add a task: Pay rent friday !high #home @me"}
+        aria-label="Add a task"
+      />
+      <span className="quick-hint muted small" title="!urgent !high !medium !low · #label · @me @amy · +PROJECT · today, tomorrow, friday, dec 5, in 3 days">
+        ?
+      </span>
+    </form>
+  );
+}
+
+export function Markdown({ text, onTask, className = "" }: { text: string; onTask: (key: string) => void; className?: string }) {
+  return (
+    <div
+      className={`md ${className}`}
+      onClick={(e) => {
+        const a = (e.target as HTMLElement).closest("a[data-task]");
+        if (a) {
+          e.preventDefault();
+          onTask(a.getAttribute("data-task")!);
+        }
+      }}
+      dangerouslySetInnerHTML={{ __html: render(text) }}
+    />
+  );
+}
+
+export function statusOf(projects: Project[], t: Task) {
+  const p = projects.find((x) => x.id === t.project_id);
+  return p?.statuses.find((s) => s.id === t.status);
+}

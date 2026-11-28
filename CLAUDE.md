@@ -1,0 +1,20 @@
+# Notes for AI coding assistants
+
+**Tasks** is an Amy-WorkspAIce app: to-dos, a Jira-style tracker and notes in one, that Amy can
+work in (ADR-0012 in the strategy repo). Read `docs/design.md` first.
+
+- Same stack as the other suite apps: Python/FastAPI backend, React/Vite/TS frontend, SQLite in
+  `/data` (relational tables, see `app/db.py`), one container, port 8530.
+- All rules live in `app/service.py` (Tracker), shared by the API and the tools. Every task
+  change goes through it so the activity log stays complete.
+- Amy reaches Tasks through MCP at `/mcp` (`app/mcp.py` is a small server of our own, not the
+  SDK; `app/tools.py` holds the tools). The hub registers it with the AI Platform because
+  `amy-app.json` has `"mcp": "/mcp"`. Keep tool results short and errors written as advice to
+  the model.
+- Any AI inside the app goes through the AI Platform's API at `AMY_AI_URL` with `AMY_AI_KEY`
+  (optional). Never load models here.
+- Brand: follow https://github.com/Amy-WorkspAIce/brand (tokens, fonts and logos are vendored
+  in `frontend/src/brand` and `frontend/public/brand`). Name: `Amy-WorkspAIce`.
+- Checks: `ruff check . && ruff format --check . && pytest` in `backend/`; `npm run build` in
+  `frontend/`.
+- This repo is private; its license is not decided yet. Don't add a LICENSE file.

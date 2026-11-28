@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "tasks",
+  "name": "Tasks",
+  "description": "To-dos, a Jira-style board with sprints, and notes, in one place. Amy can plan, update and check off your work from chat.",
+  "icon": "https://raw.githubusercontent.com/Amy-WorkspAIce/brand/main/logos/amy-workspaice-app-icon-512.png",
+  "image": "ghcr.io/amy-workspaice/tasks",
+  "port": 8530,
+  "health": "/health",
+  "data": "/data",
+  "key_env": "AMY_API_KEY",
+  "mcp": "/mcp",
+  "requires": {
+    "ai": {
+      "url_env": "AMY_AI_URL",
+      "key_env": "AMY_AI_KEY",
+      "optional": true
+    }
+  },
+  "available": true
+}

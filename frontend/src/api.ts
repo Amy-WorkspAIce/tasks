@@ -1,0 +1,232 @@
+// Client for the Tasks API.
+
+const PREFIX = "amy.tasks.";
+
+function storageGet(key: string): string {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function storageSet(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage unavailable (private mode); the value lives only for this session.
+  }
+}
+
+export const getApiKey = () => storageGet(`${PREFIX}apiKey`);
+export const setApiKey = (key: string) => storageSet(`${PREFIX}apiKey`, key);
+export const getPref = (name: string) => storageGet(PREFIX + name);
+export const setPref = (name: string, value: string) => storageSet(PREFIX + name, value);
+
+/** The hub's Open button signs you in by passing the key after "#amy-key=". */
+export function takeKeyFromUrl(): void {
+  const match = window.location.hash.match(/amy-key=([^&]+)/);
+  if (!match) return;
+  setApiKey(decodeURIComponent(match[1]));
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+}
+
+export class AuthError extends Error {}
+
+// This tab's id: change events it caused carry it, so it can skip reloading for its own edits.
+export const CLIENT = Math.random().toString(36).slice(2, 10);
+
+export class Api {
+  constructor(private key: string) {}
+
+  authHeader() {
+    return { Authorization: `Bearer ${this.key}` };
+  }
+
+  async raw(path: string, init: RequestInit = {}): Promise<Response> {
+    const json = typeof init.body === "string";
+    const resp = await fetch(path, {
+      ...init,
+      headers: { ...this.authHeader(), "X-Client": CLIENT, ...(json ? { "Content-Type": "application/json" } : {}), ...init.headers },
+    });
+    if (resp.status === 401) throw new AuthError("Invalid API key");
+    if (!resp.ok) {
+      let detail: unknown = await resp.text();
+      try {
+        detail = JSON.parse(detail as string).detail ?? detail;
+      } catch {
+        // plain text
+      }
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    return resp;
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const resp = await this.raw(path, init);
+    return (resp.status === 204 ? undefined : await resp.json()) as T;
+  }
+
+  private send<T>(method: string, path: string, body?: unknown) {
+    return this.request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  }
+
+  system = () => this.request<SystemInfo>("/api/system");
+
+  projects = (archived = false) => this.request<Project[]>(`/api/projects${archived ? "?archived=true" : ""}`);
+  project = (key: string) => this.request<Project & { sprints: Sprint[] }>(`/api/projects/${key}`);
+  createProject = (body: { key: string; name: string; description?: string }) => this.send<Project>("POST", "/api/projects", body);
+  updateProject = (key: string, body: Partial<{ name: string; description: string; statuses: Status[]; archived: boolean }>) =>
+    this.send<Project>("PATCH", `/api/projects/${key}`, body);
+
+  sprints = (key: string, closed = false) => this.request<Sprint[]>(`/api/projects/${key}/sprints${closed ? "?closed=true" : ""}`);
+  createSprint = (key: string, body: Partial<Sprint> = {}) => this.send<Sprint>("POST", `/api/projects/${key}/sprints`, body);
+  updateSprint = (id: string, body: Partial<Sprint> & { move_open_to?: string }) => this.send<Sprint>("PATCH", `/api/sprints/${id}`, body);
+
+  tasks = (filters: Record<string, string | boolean | undefined>) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(filters)) if (v !== undefined && v !== "") q.set(k, String(v));
+    return this.request<Task[]>(`/api/tasks?${q}`);
+  };
+  task = (ref: string) => this.request<TaskDetail>(`/api/tasks/${ref}`);
+  createTask = (body: Partial<Task> & { project: string; title: string }) => this.send<Task>("POST", "/api/tasks", body);
+  quickAdd = (text: string, project?: string) => this.send<Task>("POST", "/api/quick", { text, project });
+  updateTask = (ref: string, body: Partial<Task>) => this.send<TaskDetail>("PATCH", `/api/tasks/${ref}`, body);
+  moveTask = (ref: string, status: string, after: string | null) => this.send<Task>("POST", `/api/tasks/${ref}/move`, { status, after });
+  completeTask = (ref: string, done = true) => this.send<Task>("POST", `/api/tasks/${ref}/complete?done=${done}`);
+  comment = (ref: string, body: string) => this.send<Comment>("POST", `/api/tasks/${ref}/comments`, { body });
+  deleteComment = (ref: string, id: string) => this.send<void>("DELETE", `/api/tasks/${ref}/comments/${id}`);
+  deleteTask = (ref: string) => this.send<void>("DELETE", `/api/tasks/${ref}`);
+  restoreTask = (id: string) => this.send<Task>("POST", `/api/tasks/${id}/restore`);
+  purgeTask = (id: string) => this.send<void>("DELETE", `/api/tasks/${id}?forever=true`);
+
+  notes = (project?: string, q = "") =>
+    this.request<NoteSummary[]>(`/api/notes?${new URLSearchParams({ ...(project ? { project } : {}), q })}`);
+  note = (id: string) => this.request<Note>(`/api/notes/${id}`);
+  createNote = (body: { title?: string; body?: string; project?: string }) => this.send<Note>("POST", "/api/notes", body);
+  updateNote = (id: string, body: Partial<{ title: string; body: string; pinned: boolean; project: string | null }>) =>
+    this.send<Note>("PATCH", `/api/notes/${id}`, body);
+  deleteNote = (id: string) => this.send<void>("DELETE", `/api/notes/${id}`);
+  restoreNote = (id: string) => this.send<Note>("POST", `/api/notes/${id}/restore`);
+  purgeNote = (id: string) => this.send<void>("DELETE", `/api/notes/${id}?forever=true`);
+
+  search = (q: string) => this.request<{ tasks: Task[]; notes: NoteSummary[] }>(`/api/search?q=${encodeURIComponent(q)}`);
+  trash = () => this.request<{ tasks: Task[]; notes: NoteSummary[] }>("/api/trash");
+}
+
+export type SystemInfo = { version: string; ai: boolean; trash_days: number; today: string };
+
+export type Status = { id: string; name: string; category: "todo" | "doing" | "done" };
+
+export type Project = {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  statuses: Status[];
+  archived_at: number | null;
+};
+
+export type Sprint = {
+  id: string;
+  project_id: string;
+  name: string;
+  goal: string;
+  start: string | null;
+  end: string | null;
+  state: "planned" | "active" | "closed";
+};
+
+export type Priority = "urgent" | "high" | "medium" | "low" | "none";
+export type TaskType = "task" | "bug" | "story" | "epic";
+
+export type Task = {
+  id: string;
+  key: string;
+  project_id: string;
+  project_key: string;
+  number: number;
+  title: string;
+  description: string;
+  type: TaskType;
+  status: string;
+  priority: Priority;
+  assignee: string;
+  labels: string[];
+  due: string | null;
+  estimate: number | null;
+  sprint_id: string | null;
+  parent_id: string | null;
+  rank: number;
+  checklist: { text: string; done: boolean }[];
+  created_at: number;
+  updated_at: number;
+  created_by: string;
+  updated_by: string;
+  done_at: number | null;
+  deleted_at: number | null;
+  subtasks: number;
+  comment_count: number;
+};
+
+export type Brief = Pick<Task, "id" | "key" | "title" | "status" | "priority" | "assignee" | "due" | "done_at" | "type">;
+
+export type Comment = { id: string; task_id: string; author: string; body: string; created_at: number };
+
+export type TaskDetail = Task & {
+  comments: Comment[];
+  activity: { author: string; field: string; old: string | null; new: string | null; at: number }[];
+  children: Brief[];
+  parent: Brief | null;
+  sprint: Sprint | null;
+};
+
+export type NoteSummary = {
+  id: string;
+  project_id: string | null;
+  title: string;
+  preview: string;
+  pinned: boolean;
+  version: number;
+  updated_at: number;
+  updated_by: string;
+  deleted_at: number | null;
+};
+
+export type Note = Omit<NoteSummary, "preview"> & { body: string };
+
+export type ChangeEvent = { kind: "task" | "note" | "project" | "sprint"; type: string; id: string; project?: string; by?: string; client?: string | null };
+
+export function whoDid(by: string): string {
+  return by === "amy" ? "Amy" : by === "you" || by === "me" ? "You" : by;
+}
+
+export function person(a: string): string {
+  return a === "me" ? "Me" : a === "amy" ? "Amy" : a;
+}
+
+export function ago(ts: number): string {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)} days ago`;
+  return new Date(ts * 1000).toLocaleDateString();
+}
+
+export function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** "Today", "Tomorrow", "Fri 5 Dec", with how late it is. */
+export function dueLabel(due: string): { text: string; tone: "late" | "soon" | "" } {
+  const today = localToday();
+  const days = Math.round((Date.parse(due) - Date.parse(today)) / 86400000);
+  if (days === 0) return { text: "Today", tone: "soon" };
+  if (days === 1) return { text: "Tomorrow", tone: "soon" };
+  if (days === -1) return { text: "Yesterday", tone: "late" };
+  const d = new Date(`${due}T00:00:00`);
+  const text = d.toLocaleDateString(undefined, { weekday: days > -7 && days < 7 ? "short" : undefined, day: "numeric", month: "short", year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined });
+  return { text, tone: days < 0 ? "late" : "" };
+}

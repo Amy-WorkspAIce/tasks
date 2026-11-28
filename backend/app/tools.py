@@ -1,0 +1,429 @@
+"""Amy's tools for Tasks (served over MCP at /mcp).
+
+Tasks are addressed by key (WEB-12), projects by key (WEB), notes by title or id. Results are
+compact lines Amy can scan; errors say how to fix the call. Changes are made as "amy", so the
+activity log and the UI show what Amy did; only deleting asks first.
+"""
+
+import datetime as dt
+import time
+
+from app.mcp import McpTool, ToolFailed
+from app.service import PRIORITIES, TYPES, Tracker, TrackerError
+
+INSTRUCTIONS = (
+    "The user's tasks and notes: a to-do list and a Jira-style tracker in one. Projects (keys "
+    "like WEB) hold tasks (keys like WEB-12) that move through statuses on a board, with "
+    "priority, assignee, due date, labels, checklists, subtasks, comments and sprints. 'ME' "
+    "is the user's personal to-do project. Start with my_day for what's due, list_tasks to "
+    "find work, get_task for details. Assign tasks to 'me' (the user) or 'amy' (you). Notes "
+    "are Markdown pages, optionally in a project; mention task keys in them to link tasks."
+)
+
+TASK = {"type": "string", "description": "The task's key, like WEB-12"}
+PROJECT = {"type": "string", "description": "Project key, like WEB"}
+NOTE = {"type": "string", "description": "The note's title or id"}
+FIELDS = {
+    "title": {"type": "string"},
+    "description": {"type": "string", "description": "Markdown"},
+    "type": {"type": "string", "enum": list(TYPES)},
+    "status": {"type": "string", "description": "A status name of the project, like In progress"},
+    "priority": {"type": "string", "enum": list(PRIORITIES)},
+    "assignee": {
+        "type": "string",
+        "description": "'me' (the user), 'amy' (you), a name, or '' for nobody",
+    },
+    "labels": {"type": "array", "items": {"type": "string"}},
+    "due": {"type": "string", "description": "YYYY-MM-DD, or '' to clear"},
+    "estimate": {"type": "number", "description": "Story points or hours"},
+    "sprint": {"type": "string", "description": "Sprint name or id, or 'backlog'"},
+    "parent": {
+        "type": "string",
+        "description": "Key of the task (or epic) this belongs under, or ''",
+    },
+}
+
+
+def _ago(ts: float | None) -> str:
+    if not ts:
+        return ""
+    s = max(0, time.time() - ts)
+    if s < 90:
+        return "just now"
+    if s < 3600:
+        return f"{int(s // 60)} min ago"
+    if s < 86400:
+        return f"{int(s // 3600)} h ago"
+    return f"{int(s // 86400)} days ago"
+
+
+def _who(a: str) -> str:
+    return {"me": "the user", "amy": "Amy", "you": "the user", "": "nobody"}.get(a, a)
+
+
+def tools(tracker: Tracker) -> list[McpTool]:
+    db = tracker.db
+    names: dict[str, dict] = {}
+
+    def status_name(t: dict) -> str:
+        p = names.get(t["project_id"]) or db.project(t["project_id"])
+        names[t["project_id"]] = p
+        return next((s["name"] for s in p["statuses"] if s["id"] == t["status"]), t["status"])
+
+    def line(t: dict) -> str:
+        bits = [f"{t['key']} [{status_name(t)}]"]
+        if t["priority"] not in ("none", ""):
+            bits.append(f"!{t['priority']}")
+        if t["type"] != "task":
+            bits.append(f"({t['type']})")
+        bits.append(t["title"])
+        extra = []
+        if t["assignee"]:
+            extra.append(f"@{t['assignee']}")
+        if t["due"]:
+            extra.append(f"due {t['due']}")
+        if t["labels"]:
+            extra.append(" ".join(f"#{x}" for x in t["labels"]))
+        if t["checklist"]:
+            extra.append(
+                f"checklist {sum(i['done'] for i in t['checklist'])}/{len(t['checklist'])}"
+            )
+        if t.get("subtasks"):
+            extra.append(f"{t['subtasks']} subtasks")
+        return " ".join(bits) + (f" — {', '.join(extra)}" if extra else "")
+
+    def fields_of(args: dict) -> dict:
+        out = {k: args[k] for k in ("title", "description", "type", "status", "priority",
+                                     "assignee", "labels", "due", "estimate") if k in args}  # fmt: skip
+        if "sprint" in args:
+            out["sprint_id"] = args["sprint"]
+        if "parent" in args:
+            out["parent_id"] = args["parent"]
+        return out
+
+    def run(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except TrackerError as exc:
+            raise ToolFailed(str(exc)) from exc
+
+    async def my_day(args: dict) -> str:
+        who = str(args.get("assignee") or "me")
+        today = dt.date.today()
+        mine = tracker.list_tasks(assignee=who, include_done=False, limit=500)
+        unassigned_due = [t for t in tracker.list_tasks(due="today", include_done=False, limit=200)
+                          if not t["assignee"]]  # fmt: skip
+        overdue = [t for t in mine if t["due"] and t["due"] < today.isoformat()]
+        due_today = [t for t in mine if t["due"] == today.isoformat()] + unassigned_due
+        week = [
+            t
+            for t in mine
+            if t["due"]
+            and today.isoformat() < t["due"] <= (today + dt.timedelta(days=7)).isoformat()
+        ]
+        doing = [t for t in mine if tracker.category(db.project(t["project_id"]), t["status"]) == "doing"
+                 and t not in overdue and t not in due_today]  # fmt: skip
+        out = [f"Today is {today.isoformat()} ({today.strftime('%A')}). Tasks for {_who(who)}:"]
+        for title, items in (("Overdue", overdue), ("Due today", due_today),
+                             ("In progress", doing), ("Due in the next 7 days", week)):  # fmt: skip
+            if items:
+                out.append(f"\n{title}:")
+                out += [
+                    f"- {line(t)}"
+                    for t in sorted(items, key=lambda t: (t["due"] or "9", t["rank"]))[:40]
+                ]
+        undated = [t for t in mine if not t["due"] and t not in doing]
+        if undated:
+            out.append(f"\nOpen without a date: {len(undated)} (list_tasks shows them).")
+        return "\n".join(out) if len(out) > 1 else out[0] + " nothing open."
+
+    async def list_projects(args: dict) -> str:
+        ps = db.projects()
+        if not ps:
+            return "There are no projects."
+        out = []
+        for p in ps:
+            open_count = len(tracker.list_tasks(project=p["id"], include_done=False, limit=5000))
+            active = next((s for s in db.sprints(p["id"]) if s["state"] == "active"), None)
+            statuses = " → ".join(s["name"] for s in p["statuses"])
+            line_ = f"- {p['key']}: {p['name']} — {open_count} open; statuses {statuses}"
+            if active:
+                line_ += f'; active sprint "{active["name"]}" (ends {active["end"] or "?"})'
+            out.append(line_)
+        return "\n".join(out)
+
+    async def create_project(args: dict) -> str:
+        p = run(tracker.create_project, str(args.get("key") or ""), str(args.get("name") or ""),
+                str(args.get("description") or ""), args.get("statuses"), by="amy")  # fmt: skip
+        return f"Created project {p['key']} ({p['name']}), statuses: " + ", ".join(
+            s["name"] for s in p["statuses"]
+        )
+
+    async def list_tasks(args: dict) -> str:
+        found = run(tracker.list_tasks, project=args.get("project"), status=args.get("status"),
+                    assignee=args.get("assignee"), sprint=args.get("sprint"),
+                    query=str(args.get("query") or ""), due=args.get("due"), label=args.get("label"),
+                    priority=args.get("priority"), parent=args.get("parent"),
+                    include_done=bool(args.get("include_done")), limit=200)  # fmt: skip
+        if not found:
+            return "No tasks match."
+        more = " (first 200; narrow the filters to see the rest)" if len(found) == 200 else ""
+        return f"{len(found)} task(s){more}:\n" + "\n".join(f"- {line(t)}" for t in found)
+
+    async def get_task(args: dict) -> str:
+        t = tracker.detail(run(tracker.task, str(args.get("task") or "")))
+        out = [line(t), f"Project {t['project_key']} · created {_ago(t['created_at'])} by "
+               f"{_who(t['created_by'])} · updated {_ago(t['updated_at'])} by {_who(t['updated_by'])}"]  # fmt: skip
+        if t["sprint"]:
+            out.append(f"Sprint: {t['sprint']['name']} ({t['sprint']['state']})")
+        if t["estimate"] is not None:
+            out.append(f"Estimate: {t['estimate']:g}")
+        if t["parent"]:
+            out.append(f"Under: {t['parent']['key']} {t['parent']['title']}")
+        if t["description"]:
+            out.append(f"\nDescription:\n{t['description']}")
+        if t["checklist"]:
+            out.append("\nChecklist:")
+            out += [
+                f"{i + 1}. [{'x' if c['done'] else ' '}] {c['text']}"
+                for i, c in enumerate(t["checklist"])
+            ]
+        if t["children"]:
+            out.append("\nSubtasks:")
+            out += [
+                f"- {c['key']} {c['title']}{' (done)' if c['done_at'] else ''}"
+                for c in t["children"]
+            ]
+        if t["comments"]:
+            out.append("\nComments:")
+            out += [
+                f"- {_who(c['author'])}, {_ago(c['created_at'])}: {c['body']}"
+                for c in t["comments"][-20:]
+            ]
+        return "\n".join(out)
+
+    async def create_tasks(args: dict) -> str:
+        items = args.get("tasks")
+        if not isinstance(items, list) or not items:
+            raise ToolFailed(
+                'Give tasks as a list: [{"title": "Draft the plan", "project": "WEB"}].'
+            )
+        default = args.get("project")
+        made = []
+        for i, item in enumerate(items[:100]):
+            if not isinstance(item, dict):
+                raise ToolFailed(f"Task {i + 1} isn't an object.")
+            project = item.get("project") or default or "ME"
+            try:
+                t = tracker.create_task(project, fields_of(item), by="amy")
+            except TrackerError as exc:
+                done = f" (created so far: {', '.join(x['key'] for x in made)})" if made else ""
+                raise ToolFailed(f"Task {i + 1} ({item.get('title')!r}): {exc}{done}") from exc
+            made.append(t)
+        return f"Created {len(made)} task(s):\n" + "\n".join(f"- {line(t)}" for t in made)
+
+    async def update_task(args: dict) -> str:
+        ref = str(args.get("task") or "")
+        t = run(tracker.task, ref)
+        fields = fields_of(args)
+        checklist = list(t["checklist"])
+        if args.get("add_checklist_items"):
+            checklist += [{"text": str(x), "done": False} for x in args["add_checklist_items"]]
+        for n in args.get("check_items") or []:
+            if not isinstance(n, int) or not 1 <= n <= len(checklist):
+                raise ToolFailed(
+                    f"There's no checklist item {n}; items are numbered 1-{len(checklist)}."
+                )
+            checklist[n - 1] = {**checklist[n - 1], "done": True}
+        for n in args.get("uncheck_items") or []:
+            if isinstance(n, int) and 1 <= n <= len(checklist):
+                checklist[n - 1] = {**checklist[n - 1], "done": False}
+        if checklist != t["checklist"]:
+            fields["checklist"] = checklist
+        if not fields:
+            raise ToolFailed("Say what to change (status, assignee, due, priority, checklist...).")
+        t = run(tracker.update_task, t["id"], fields, by="amy")
+        return "Updated: " + line(t)
+
+    async def complete_task(args: dict) -> str:
+        t = run(
+            tracker.complete,
+            str(args.get("task") or ""),
+            args.get("done", True) is not False,
+            by="amy",
+        )
+        return "Done: " + line(t) if t["done_at"] else "Reopened: " + line(t)
+
+    async def add_comment(args: dict) -> str:
+        t = run(tracker.task, str(args.get("task") or ""))
+        run(tracker.comment, t["id"], str(args.get("text") or ""), by="amy")
+        return f"Commented on {t['key']}."
+
+    async def delete_task(args: dict) -> str:
+        t = run(tracker.delete_task, str(args.get("task") or ""), by="amy")
+        return f"Moved {t['key']} to the trash (the user can restore it for 30 days)."
+
+    async def list_sprints(args: dict) -> str:
+        p = run(tracker.project, str(args.get("project") or ""))
+        ss = db.sprints(p["id"], include_closed=bool(args.get("include_closed")))
+        if not ss:
+            return f"{p['key']} has no sprints. Create one with create_sprint."
+        out = []
+        for s in ss:
+            tasks = tracker.list_tasks(project=p["id"], sprint=s["id"], limit=5000)
+            done = sum(1 for t in tasks if t["done_at"])
+            pts = sum(t["estimate"] or 0 for t in tasks)
+            dates = f"{s['start'] or '?'} → {s['end'] or '?'}"
+            out.append(f"- {s['name']} [{s['state']}] {dates}: {done}/{len(tasks)} done"
+                       + (f", {pts:g} points" if pts else "") + (f" — goal: {s['goal']}" if s["goal"] else ""))  # fmt: skip
+        return "\n".join(out)
+
+    async def create_sprint(args: dict) -> str:
+        s = run(tracker.create_sprint, str(args.get("project") or ""), str(args.get("name") or ""),
+                str(args.get("goal") or ""), args.get("start"), args.get("end"), by="amy")  # fmt: skip
+        return f'Created sprint "{s["name"]}" (planned). Add tasks with update_task sprint="{s["name"]}".'
+
+    async def update_sprint(args: dict) -> str:
+        p = run(tracker.project, str(args.get("project") or ""))
+        s = run(tracker.sprint, str(args.get("sprint") or ""), p)
+        fields = {k: args[k] for k in ("name", "goal", "start", "end") if k in args}
+        action = args.get("action")
+        if action == "start":
+            fields["state"] = "active"
+        elif action == "complete":
+            fields["state"] = "closed"
+            fields["move_open_to"] = args.get("move_open_to") or "backlog"
+        s = run(tracker.update_sprint, s["id"], fields, by="amy")
+        return f'Sprint "{s["name"]}" is {s["state"]} ({s["start"] or "?"} → {s["end"] or "?"}).'
+
+    async def list_notes(args: dict) -> str:
+        pid = run(tracker.project, args["project"])["id"] if args.get("project") else None
+        found = db.notes(pid, str(args.get("query") or ""), limit=50)
+        if not found:
+            return "No notes match."
+        return "\n".join(
+            f'- "{n["title"]}" (id {n["id"]}){" 📌" if n["pinned"] else ""}, updated {_ago(n["updated_at"])} '
+            f"by {_who(n['updated_by'])}: {n['preview'][:120].strip()}"
+            for n in found
+        )
+
+    async def read_note(args: dict) -> str:
+        n = run(tracker.note, str(args.get("note") or ""))
+        project = db.project(n["project_id"])["key"] if n["project_id"] else "none"
+        return (f"# {n['title']}\nId {n['id']} · project {project} · version {n['version']} · updated "
+                f"{_ago(n['updated_at'])} by {_who(n['updated_by'])}\n\n{n['body'] or '(empty)'}")  # fmt: skip
+
+    async def create_note(args: dict) -> str:
+        n = run(tracker.create_note, str(args.get("title") or ""), str(args.get("body") or ""),
+                args.get("project") or None, by="amy")  # fmt: skip
+        return f'Created note "{n["title"]}" (id {n["id"]}).'
+
+    async def edit_note(args: dict) -> str:
+        n = run(tracker.note, str(args.get("note") or ""))
+        body = n["body"]
+        if args.get("find") is not None:
+            find = str(args["find"])
+            count = body.count(find) if find else 0
+            if count == 0:
+                raise ToolFailed("That text isn't in the note; read it again and copy it exactly.")
+            if count > 1 and not args.get("replace_all"):
+                raise ToolFailed(f"That text appears {count} times; include more around it.")
+            body = body.replace(find, str(args.get("replace") or ""))
+        if args.get("body") is not None:
+            body = str(args["body"])
+        if args.get("append"):
+            body = body.rstrip() + ("\n\n" if body.strip() else "") + str(args["append"])
+        fields: dict = {}
+        if body != n["body"]:
+            fields["body"] = body
+        for k in ("title", "pinned"):
+            if k in args:
+                fields[k] = args[k]
+        if "project" in args:
+            fields["project"] = args["project"] or None
+        if not fields:
+            raise ToolFailed(
+                "Say what to change: find/replace, append, body, title, pinned or project."
+            )
+        n = run(tracker.update_note, n["id"], fields, by="amy", new_revision=True)
+        return f'Saved note "{n["title"]}" (version {n["version"]}).'
+
+    async def delete_note(args: dict) -> str:
+        n = run(tracker.delete_note, str(args.get("note") or ""), by="amy")
+        return f'Moved note "{n["title"]}" to the trash.'
+
+    task_filters = {
+        "project": PROJECT, "status": {"type": "string"},
+        "assignee": {"type": "string", "description": "me, amy, a name, or none"},
+        "sprint": {"type": "string", "description": "Sprint id, 'active' or 'backlog'"},
+        "query": {"type": "string", "description": "Words in the title or description, or a key"},
+        "due": {"type": "string", "enum": ["overdue", "today", "week", "none"]},
+        "label": {"type": "string"}, "priority": {"type": "string", "enum": list(PRIORITIES)},
+        "parent": {"type": "string", "description": "Only subtasks of this task or epic"},
+        "include_done": {"type": "boolean", "description": "Include finished tasks (default false)"},
+    }  # fmt: skip
+    return [
+        McpTool("my_day", "My day", "What's overdue, due today, in progress and coming up this week, "
+                "for the user (or for 'amy').", my_day,
+                {"assignee": {"type": "string", "description": "me (default) or amy"}}, read_only=True),
+        McpTool("list_projects", "List projects", "Projects with their keys, statuses, open task "
+                "counts and active sprint.", list_projects, read_only=True),
+        McpTool("create_project", "Create a project", "Create a project. statuses default to To do → "
+                "In progress → In review → Done.", create_project,
+                {"key": {"type": "string", "description": "2-10 letters/digits, like WEB"},
+                 "name": {"type": "string"}, "description": {"type": "string"},
+                 "statuses": {"type": "array", "items": {"type": "string"}}}, ["key", "name"]),
+        McpTool("list_tasks", "Find tasks", "Find tasks by project, status, assignee, sprint, due date, "
+                "label, priority or words. Open tasks only unless include_done.", list_tasks,
+                task_filters, read_only=True),
+        McpTool("get_task", "Read a task", "A task with its description, checklist, subtasks and "
+                "comments.", get_task, {"task": TASK}, ["task"], read_only=True),
+        McpTool("create_tasks", "Create tasks", "Create one or more tasks (each may name its project; "
+                "the default is the user's ME list).", create_tasks,
+                {"project": PROJECT,
+                 "tasks": {"type": "array", "items": {"type": "object", "properties": {"project": PROJECT, **FIELDS},
+                                                      "required": ["title"]}}},
+                ["tasks"]),
+        McpTool("update_task", "Update a task", "Change a task's fields (status moves it on the board), "
+                "or its checklist: add_checklist_items, check_items / uncheck_items (1-based numbers "
+                "from get_task).", update_task,
+                {"task": TASK, **FIELDS,
+                 "add_checklist_items": {"type": "array", "items": {"type": "string"}},
+                 "check_items": {"type": "array", "items": {"type": "integer"}},
+                 "uncheck_items": {"type": "array", "items": {"type": "integer"}}},
+                ["task"]),
+        McpTool("complete_task", "Complete a task", "Mark a task done (done=false reopens it).",
+                complete_task, {"task": TASK, "done": {"type": "boolean"}}, ["task"]),
+        McpTool("add_comment", "Comment on a task", "Add a comment to a task.", add_comment,
+                {"task": TASK, "text": {"type": "string"}}, ["task", "text"]),
+        McpTool("delete_task", "Delete a task", "Move a task to the trash.", delete_task,
+                {"task": TASK}, ["task"], destructive=True),
+        McpTool("list_sprints", "List sprints", "A project's sprints with progress.", list_sprints,
+                {"project": PROJECT, "include_closed": {"type": "boolean"}}, ["project"], read_only=True),
+        McpTool("create_sprint", "Create a sprint", "Plan a sprint (dates YYYY-MM-DD, optional).",
+                create_sprint, {"project": PROJECT, "name": {"type": "string"}, "goal": {"type": "string"},
+                                "start": {"type": "string"}, "end": {"type": "string"}}, ["project"]),
+        McpTool("update_sprint", "Update a sprint", "Rename or re-date a sprint, start it, or complete "
+                "it (unfinished tasks go to the backlog or move_open_to another sprint).", update_sprint,
+                {"project": PROJECT, "sprint": {"type": "string", "description": "Name or id"},
+                 "action": {"type": "string", "enum": ["start", "complete"]},
+                 "move_open_to": {"type": "string"}, "name": {"type": "string"},
+                 "goal": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"}},
+                ["project", "sprint"]),
+        McpTool("list_notes", "Find notes", "Notes, pinned and most recent first, or found by words.",
+                list_notes, {"query": {"type": "string"}, "project": PROJECT}, read_only=True),
+        McpTool("read_note", "Read a note", "A note's Markdown.", read_note, {"note": NOTE}, ["note"],
+                read_only=True),
+        McpTool("create_note", "Create a note", "Write a Markdown note, optionally in a project.",
+                create_note, {"title": {"type": "string"}, "body": {"type": "string"}, "project": PROJECT},
+                ["title"]),
+        McpTool("edit_note", "Edit a note", "Change a note: find/replace text, append to it, replace "
+                "its body, rename, pin, or move it to a project.", edit_note,
+                {"note": NOTE, "find": {"type": "string"}, "replace": {"type": "string"},
+                 "replace_all": {"type": "boolean"}, "append": {"type": "string"},
+                 "body": {"type": "string"}, "title": {"type": "string"}, "pinned": {"type": "boolean"},
+                 "project": PROJECT},
+                ["note"]),
+        McpTool("delete_note", "Delete a note", "Move a note to the trash.", delete_note,
+                {"note": NOTE}, ["note"], destructive=True),
+    ]  # fmt: skip
