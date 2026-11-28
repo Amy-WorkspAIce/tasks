@@ -102,9 +102,47 @@ CREATE TABLE IF NOT EXISTS note_revisions (
     updated_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS note_revisions_by_note ON note_revisions(note_id, created_at);
+CREATE TABLE IF NOT EXISTS relations (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,                     -- blocks | duplicates | relates
+    other_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    author TEXT NOT NULL DEFAULT 'you',
+    created_at REAL NOT NULL,
+    UNIQUE (task_id, kind, other_id)
+);
+CREATE INDEX IF NOT EXISTS relations_by_other ON relations(other_id);
+CREATE TABLE IF NOT EXISTS time_entries (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    start REAL,                             -- timers: when it started
+    end REAL,                               -- NULL while the timer runs
+    minutes REAL,                           -- set when stopped, or logged by hand
+    day TEXT NOT NULL,                      -- YYYY-MM-DD the time counts for
+    note TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL DEFAULT 'you',
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS time_by_task ON time_entries(task_id);
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
-JSON_FIELDS = ("statuses", "labels", "checklist")
+# Columns added after v0.1: (table, column, definition). Added to older databases on start.
+MIGRATIONS = [
+    ("tasks", "repeat", "TEXT"),  # JSON recurrence rule, see app.recur
+    ("tasks", "series_id", "TEXT"),  # the first task of a recurring series
+    ("tasks", "next_id", "TEXT"),  # the occurrence completing this one created
+    ("tasks", "remind_at", "TEXT"),  # YYYY-MM-DDTHH:MM, local time
+    ("tasks", "reminded", "INTEGER NOT NULL DEFAULT 0"),
+    ("tasks", "custom", "TEXT NOT NULL DEFAULT '{}'"),
+    ("tasks", "links", "TEXT NOT NULL DEFAULT '[]'"),
+    ("projects", "fields", "TEXT NOT NULL DEFAULT '[]'"),
+]
+
+JSON_FIELDS = ("statuses", "labels", "checklist", "repeat", "custom", "links", "fields")
 COALESCE_SECONDS = 10 * 60
 MAX_REVISIONS = 100
 
@@ -122,6 +160,9 @@ def _row(row: sqlite3.Row | None) -> dict | None:
             out[f] = json.loads(out[f])
     if "pinned" in out:
         out["pinned"] = bool(out["pinned"])
+    for f in ("reminded", "blocked"):
+        if f in out:
+            out[f] = bool(out[f])
     return out
 
 
@@ -136,6 +177,10 @@ class Database:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            for table, column, definition in MIGRATIONS:
+                have = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+                if column not in have:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
     @contextmanager
     def connect(self):
@@ -219,7 +264,12 @@ class Database:
     TASK_SELECT = (
         "SELECT t.*, p.key AS project_key, p.key || '-' || t.number AS key, "
         "(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.deleted_at IS NULL) AS subtasks, "
-        "(SELECT count(*) FROM comments m WHERE m.task_id = t.id) AS comment_count "
+        "(SELECT count(*) FROM comments m WHERE m.task_id = t.id) AS comment_count, "
+        # Blocked: another open task blocks it.
+        "EXISTS (SELECT 1 FROM relations r JOIN tasks b ON b.id = r.task_id WHERE r.other_id = t.id "
+        "AND r.kind = 'blocks' AND b.done_at IS NULL AND b.deleted_at IS NULL) AS blocked, "
+        "(SELECT coalesce(sum(coalesce(e.minutes, (strftime('%s','now') - e.start) / 60.0)), 0) "
+        "FROM time_entries e WHERE e.task_id = t.id) AS minutes "
         "FROM tasks t JOIN projects p ON p.id = t.project_id"
     )
 
@@ -453,3 +503,99 @@ class Database:
             b = db.execute("DELETE FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < ?",
                            (cutoff,)).rowcount  # fmt: skip
         return a + b
+
+    # ---- relations ----
+
+    def add_relation(self, task_id: str, kind: str, other_id: str, author: str) -> None:
+        with self.connect() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO relations VALUES (?, ?, ?, ?, ?, ?)",
+                (new_id(), task_id, kind, other_id, author, time.time()),
+            )
+
+    def relations(self, tid: str) -> list[dict]:
+        """Both directions: rows where the task is either end."""
+        return self.rows(
+            "SELECT * FROM relations WHERE task_id = ? OR other_id = ? ORDER BY created_at",
+            (tid, tid),
+        )
+
+    def delete_relation(self, tid: str, rid: str) -> bool:
+        with self.connect() as db:
+            return (
+                db.execute(
+                    "DELETE FROM relations WHERE id = ? AND (task_id = ? OR other_id = ?)",
+                    (rid, tid, tid),
+                ).rowcount
+                > 0
+            )
+
+    # ---- time ----
+
+    def running_timer(self) -> dict | None:
+        return self.one(
+            "SELECT e.*, p.key || '-' || t.number AS key, t.title FROM time_entries e "
+            "JOIN tasks t ON t.id = e.task_id JOIN projects p ON p.id = t.project_id "
+            "WHERE e.end IS NULL AND e.start IS NOT NULL"
+        )
+
+    def add_time(
+        self, task_id: str, *, start=None, minutes=None, day: str, note: str, author: str
+    ) -> dict:
+        eid = new_id()
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO time_entries (id, task_id, start, minutes, day, note, author, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (eid, task_id, start, minutes, day, note, author, time.time()),
+            )
+        return self.one("SELECT * FROM time_entries WHERE id = ?", (eid,))
+
+    def stop_time(self, eid: str, now: float) -> dict:
+        with self.connect() as db:
+            db.execute(
+                "UPDATE time_entries SET end = ?, minutes = round((? - start) / 60.0, 2) WHERE id = ?",
+                (now, now, eid),
+            )
+        return self.one("SELECT * FROM time_entries WHERE id = ?", (eid,))
+
+    def time_entries(self, tid: str) -> list[dict]:
+        return self.rows(
+            "SELECT * FROM time_entries WHERE task_id = ? ORDER BY day DESC, created_at DESC",
+            (tid,),
+        )
+
+    def delete_time(self, tid: str, eid: str) -> bool:
+        with self.connect() as db:
+            return (
+                db.execute(
+                    "DELETE FROM time_entries WHERE id = ? AND task_id = ?", (eid, tid)
+                ).rowcount
+                > 0
+            )
+
+    def time_total(self, where: str, params: tuple) -> float:
+        """Minutes logged on the tasks matching ``where`` (running timers count so far)."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT coalesce(sum(coalesce(e.minutes, (? - e.start) / 60.0)), 0) FROM time_entries e "
+                f"JOIN tasks t ON t.id = e.task_id WHERE t.deleted_at IS NULL AND {where}",
+                (time.time(), *params),
+            ).fetchone()
+        return float(row[0] or 0)
+
+    # ---- settings ----
+
+    def settings(self) -> dict:
+        with self.connect() as db:
+            return {r[0]: json.loads(r[1]) for r in db.execute("SELECT key, value FROM settings")}
+
+    def set_setting(self, key: str, value) -> None:
+        with self.connect() as db:
+            if value is None:
+                db.execute("DELETE FROM settings WHERE key = ?", (key,))
+            else:
+                db.execute(
+                    "INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (key, json.dumps(value)),
+                )

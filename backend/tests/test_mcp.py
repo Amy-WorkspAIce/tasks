@@ -12,7 +12,8 @@ def test_protocol(client, mcp):
     assert set(tools) == {"my_day", "list_projects", "create_project", "list_tasks", "get_task",
                           "create_tasks", "update_task", "complete_task", "add_comment", "delete_task",
                           "list_sprints", "create_sprint", "update_sprint", "list_notes", "read_note",
-                          "create_note", "edit_note", "delete_note"}  # fmt: skip
+                          "create_note", "edit_note", "delete_note", "link_tasks", "unlink_tasks",
+                          "log_time", "start_timer", "stop_timer", "sprint_report"}  # fmt: skip
     destructive = {n for n, t in tools.items() if t["annotations"]["destructiveHint"]}
     assert destructive == {"delete_task", "delete_note"}
     assert tools["my_day"]["annotations"]["readOnlyHint"] is True

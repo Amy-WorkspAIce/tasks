@@ -46,8 +46,59 @@ list of 200 tasks stays readable. `my_day` is the starting point. `create_tasks`
 is the user and "amy" is Amy. Only deleting asks first; everything else is in the activity
 log and can be undone by hand.
 
+## Recurring tasks (app/recur.py)
+
+A rule is `{unit: day|week|month|year, every, days?, monthday?, from: due|done}`, stored as
+JSON on the task; words ("every monday and thursday", "every month on the last day") parse
+into it. Finishing a repeating task creates the next one (same details, checklist reset, next
+due date, the reminder shifted by the same number of days) and records it in `next_id`, so
+reopening and finishing again doesn't make a second one. On schedule (`from: due`) skips
+occurrences already in the past; `from: done` counts from the finishing day. Month days past
+a month's end land on its last day (31 means "last day").
+
+## Reminders (app/notify.py)
+
+`remind_at` is a local date and time (`YYYY-MM-DDTHH:MM`, the container's `TZ`). A loop
+checks once a minute: due reminders are marked sent, published as a `reminder` event (the
+page shows a toast with snooze, and a browser notification when allowed), and pushed to ntfy
+if a topic is set (`Title`, a `Click` link back when the app's address is set, bearer token if
+given). Changing `remind_at` or snoozing re-arms it. The optional daily digest goes out once
+per day at the chosen time, listing overdue and due-today tasks for the user. ntfy because
+it's free, open source, self-hostable and has phone apps; no account needed.
+
+## Time, relations, custom fields, links
+
+- `time_entries`: a timer is an entry with `start` and no `end` (one at a time: starting one
+  stops the other); stopping sets `minutes`. Manual entries have only `minutes`. Totals sum
+  both (running timers count up to now).
+- `relations (task_id, kind, other_id)` with kinds blocks, duplicates, relates; "blocked by"
+  and "duplicated by" are the same rows read from the other end. A task is `blocked` while a
+  task that blocks it is open (computed in the task query).
+- Custom fields: definitions on the project (`fields`), values on the task (`custom`, by field
+  id). Values are checked by type; tools accept field names. Filtering is `field.<name>=value`.
+- `links`: `{url, title, kind}`; kind (docs, sheets, slides, link) comes from the address
+  (`/w/` is Sheets; ports 8500/8510/8520 or the host name tell the rest).
+
+## Sprint reports
+
+Rebuilt from the activity log, so nothing extra is stored: a task joined the sprint when it
+was created in it or when its sprint changed to it, left when the sprint changed away (or the
+sprint closed), and finished at `done_at`. Each day's remaining work is the size (points, or
+task count when nothing is estimated) of tasks in the sprint and not done by the end of that
+day; the ideal line runs from what was committed at the start to zero at the end. The chart
+is our own SVG: one axis, the remaining line in a validated colorblind-safe color per theme,
+the ideal as a dashed neutral reference, a legend, a hover readout and a table.
+
+## AI helpers (app/assist.py)
+
+Through the AI Platform's OpenAI-compatible API (`AMY_AI_URL`, `AMY_AI_KEY`; the client is
+Tavern's). Five jobs: break down a task, draft a description, plan my day, summarize a
+sprint, and pull action items out of a note. Each returns suggestions the user reviews before
+anything is created. JSON answers are found inside whatever the model wraps them in. The
+model is the one picked in Settings, else the first chat model listed.
+
 ## Later
 
-- Recurring tasks, reminders (through the AI Platform's notifications), time tracking.
-- Task relations (blocks, duplicates), custom fields, burndown charts.
-- Links into Docs, Sheets and Slides; in-app AI ("break this down", "summarize the sprint").
+- Task templates, reminders for others (needs accounts), calendar view.
+- Cross-app: show a linked doc's title and status from its app (needs app-to-app keys from the
+  hub).

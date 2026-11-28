@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Route } from "../App";
-import { ago, whoDid, type Api, type Note, type NoteSummary, type Project } from "../api";
+import { ago, whoDid, type Api, type Note, type NoteSummary, type Priority, type Project } from "../api";
 import { Markdown } from "../components";
 import { Icon } from "../icons";
 
@@ -77,7 +77,7 @@ export function NotesView({ api, project, noteId, go, onError, openTask, version
       </aside>
       <div className="note-pane">
         {noteId ? (
-          <NoteEditor key={noteId} api={api} id={noteId} onError={onError} openTask={openTask} onChanged={load} onClose={() => open()} version={version} />
+          <NoteEditor key={noteId} api={api} id={noteId} projectKey={project?.key} onError={onError} openTask={openTask} onChanged={load} onClose={() => open()} version={version} />
         ) : (
           <div className="empty">
             <Icon name="note" size={28} />
@@ -89,9 +89,10 @@ export function NotesView({ api, project, noteId, go, onError, openTask, version
   );
 }
 
-function NoteEditor({ api, id, onError, openTask, onChanged, onClose, version }: {
+function NoteEditor({ api, id, projectKey, onError, openTask, onChanged, onClose, version }: {
   api: Api;
   id: string;
+  projectKey?: string;
   onError: (e: unknown) => void;
   openTask: (key: string) => void;
   onChanged: () => void;
@@ -107,6 +108,8 @@ function NoteEditor({ api, id, onError, openTask, onChanged, onClose, version }:
   const dirty = useRef(false);
   const latest = useRef({ title: "", body: "" });
   const first = useRef(true);
+  const [extracting, setExtracting] = useState(false);
+  const [found, setFound] = useState<{ title: string; due?: string; priority?: Priority; assignee?: string; pick: boolean }[] | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -184,6 +187,25 @@ function NoteEditor({ api, id, onError, openTask, onChanged, onClose, version }:
         </span>
         <span className="spacer" />
         <button
+          className="link"
+          disabled={extracting || !body.trim()}
+          title="Find the action items in this note and make them tasks (AI)"
+          onClick={async () => {
+            await save();
+            setExtracting(true);
+            try {
+              const r = await api.aiNoteTasks(id);
+              setFound(r.tasks.map((t) => ({ ...t, pick: true })));
+            } catch (e) {
+              onError(e);
+            } finally {
+              setExtracting(false);
+            }
+          }}
+        >
+          <Icon name="sparkle" /> {extracting ? "Reading…" : "Make tasks"}
+        </button>
+        <button
           className={`link ${note.pinned ? "on" : ""}`}
           title={note.pinned ? "Unpin" : "Pin to the top"}
           onClick={async () => {
@@ -213,6 +235,60 @@ function NoteEditor({ api, id, onError, openTask, onChanged, onClose, version }:
           <Icon name="trash" />
         </button>
       </div>
+      {found && (
+        <div className="suggest card">
+          {found.length === 0 ? (
+            <p className="muted small">No action items found in this note.</p>
+          ) : (
+            <>
+              <p className="muted small">Action items in this note. Untick any you don't want; they go to {projectKey ?? "My tasks"}.</p>
+              <ul>
+                {found.map((t, i) => (
+                  <li key={i}>
+                    <label>
+                      <input type="checkbox" checked={t.pick} onChange={() => setFound((f) => f!.map((x, j) => (j === i ? { ...x, pick: !x.pick } : x)))} />
+                      <span>
+                        {t.title}
+                        <span className="muted small">
+                          {t.due && ` · due ${t.due}`}
+                          {t.assignee && ` · ${t.assignee}`}
+                          {t.priority && ` · ${t.priority}`}
+                        </span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div className="head-actions">
+            {found.some((t) => t.pick) && (
+              <button
+                className="primary"
+                onClick={async () => {
+                  try {
+                    const made = [];
+                    for (const t of found.filter((x) => x.pick)) {
+                      const { pick: _pick, ...fields } = t;
+                      made.push(await api.createTask({ project: projectKey ?? "ME", ...fields }));
+                    }
+                    // Link the new tasks from the note.
+                    edit({ body: `${latest.current.body.trimEnd()}\n\nTasks: ${made.map((m) => m.key).join(", ")}\n` });
+                    setFound(null);
+                  } catch (e) {
+                    onError(e);
+                  }
+                }}
+              >
+                Create {found.filter((t) => t.pick).length}
+              </button>
+            )}
+            <button className="secondary" onClick={() => setFound(null)}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
       <input className="note-title" value={title} aria-label="Title" onChange={(e) => edit({ title: e.target.value })} />
       {mode === "write" ? (
         <textarea

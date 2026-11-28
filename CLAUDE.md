@@ -6,7 +6,10 @@ work in (ADR-0012 in the strategy repo). Read `docs/design.md` first.
 - Same stack as the other suite apps: Python/FastAPI backend, React/Vite/TS frontend, SQLite in
   `/data` (relational tables, see `app/db.py`), one container, port 8530.
 - All rules live in `app/service.py` (Tracker), shared by the API and the tools. Every task
-  change goes through it so the activity log stays complete.
+  change goes through it so the activity log stays complete (sprint reports are rebuilt from
+  it). Recurrence is `app/recur.py`, reminders and ntfy `app/notify.py`, AI helpers
+  `app/assist.py` (AI suggestions are always reviewed by the user before anything is made).
+- New task columns go in `db.MIGRATIONS` so older databases get them on start.
 - Amy reaches Tasks through MCP at `/mcp` (`app/mcp.py` is a small server of our own, not the
   SDK; `app/tools.py` holds the tools). The hub registers it with the AI Platform because
   `amy-app.json` has `"mcp": "/mcp"`. Keep tool results short and errors written as advice to

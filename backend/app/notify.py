@@ -1,0 +1,116 @@
+"""Reminders and the daily digest.
+
+A loop checks once a minute (``tick``): reminders whose time has come are sent to open pages
+as a server-sent event (the page shows a toast and, if allowed, a browser notification) and,
+if an ntfy topic is set in Settings, pushed to the user's phone through ntfy (free, and can be
+self-hosted). Once a day at the chosen time, the digest lists what's overdue or due today.
+Times are the container's local time, so set TZ.
+"""
+
+import asyncio
+import datetime as dt
+import logging
+from collections.abc import Callable
+
+import httpx
+
+from app.service import Tracker
+
+log = logging.getLogger(__name__)
+
+
+class NotifyError(Exception):
+    pass
+
+
+class Notifier:
+    def __init__(self, tracker: Tracker, http: Callable[[], httpx.AsyncClient]):
+        self.tracker = tracker
+        self.http = http
+
+    async def push(self, title: str, message: str, *, tags: str = "", click: str = "",
+                   priority: str = "default") -> bool:  # fmt: skip
+        """Send to ntfy if a topic is set. Returns whether it was sent."""
+        s = self.tracker.settings()
+        url = s.get("ntfy_url")
+        if not url:
+            return False
+        headers = {
+            "Title": title.encode("utf-8").decode("latin-1", "replace"),
+            "Priority": priority,
+        }
+        if tags:
+            headers["Tags"] = tags
+        if click:
+            headers["Click"] = click
+        if s.get("ntfy_token"):
+            headers["Authorization"] = f"Bearer {s['ntfy_token']}"
+        try:
+            resp = await self.http().post(
+                url, content=message.encode(), headers=headers, timeout=15
+            )
+        except httpx.HTTPError as exc:
+            raise NotifyError(f"Couldn't reach ntfy at {url}: {exc.__class__.__name__}") from exc
+        if resp.status_code >= 400:
+            raise NotifyError(f"ntfy answered {resp.status_code}: {resp.text[:200]}")
+        return True
+
+    def _link(self, key: str) -> str:
+        base = (self.tracker.settings().get("app_url") or "").rstrip("/")
+        return f"{base}/?task={key}" if base else ""
+
+    async def tick(self, now: dt.datetime | None = None) -> dict:
+        """Send what's due. Returns what was sent (for tests and logs)."""
+        now = now or dt.datetime.now()
+        sent: dict = {"reminders": [], "digest": None}
+        for t in self.tracker.due_reminders(now):
+            self.tracker.events.publish({
+                "kind": "reminder", "type": "due", "id": t["id"], "key": t["key"],
+                "title": t["title"], "due": t["due"], "by": "you",
+            })  # fmt: skip
+            due = f" (due {t['due']})" if t["due"] else ""
+            try:
+                await self.push(f"{t['key']}: {t['title']}", f"Reminder{due}", tags="bell",
+                                click=self._link(t["key"]), priority="high")  # fmt: skip
+            except NotifyError as exc:
+                log.warning("Reminder push failed: %s", exc)
+            sent["reminders"].append(t["key"])
+        s = self.tracker.settings()
+        if s.get("digest_enabled") and s.get("ntfy_url"):
+            at = s.get("digest_time") or "08:00"
+            today = now.date().isoformat()
+            if now.strftime("%H:%M") >= at and s.get("digest_sent") != today:
+                self.tracker.db.set_setting("digest_sent", today)
+                text = self.digest(now.date())
+                if text:
+                    try:
+                        await self.push("Today's tasks", text, tags="date")
+                        sent["digest"] = text
+                    except NotifyError as exc:
+                        log.warning("Digest push failed: %s", exc)
+        return sent
+
+    def digest(self, today: dt.date) -> str:
+        """Overdue and due-today tasks for the user (or nobody), as short lines."""
+        mine = [t for t in self.tracker.list_tasks(due="today", include_done=False, limit=200)
+                if t["assignee"] in ("me", "")]  # fmt: skip
+        if not mine:
+            return ""
+        late = [t for t in mine if t["due"] < today.isoformat()]
+        now = [t for t in mine if t["due"] == today.isoformat()]
+        lines = []
+        if late:
+            lines.append(f"Overdue ({len(late)}):")
+            lines += [f"• {t['key']} {t['title']} (due {t['due']})" for t in late[:15]]
+        if now:
+            lines.append(f"Due today ({len(now)}):")
+            lines += [f"• {t['key']} {t['title']}" for t in now[:15]]
+        return "\n".join(lines)
+
+    async def run(self) -> None:
+        while True:
+            try:
+                await self.tick()
+            except Exception:  # noqa: BLE001 - never stop the loop
+                log.exception("Checking reminders failed")
+            await asyncio.sleep(60 - dt.datetime.now().second + 1)

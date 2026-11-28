@@ -3,12 +3,15 @@
 import asyncio
 import datetime as dt
 import json
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import __version__, quick
+from app.assist import AssistError
+from app.notify import NotifyError
 from app.security import require_api_key
 from app.service import ALL, Tracker, TrackerError
 
@@ -37,8 +40,10 @@ async def health() -> dict:
 @router.get("/system")
 async def system(request: Request) -> dict:
     s = request.app.state.settings
+    now = dt.datetime.now().astimezone()
     return {"version": __version__, "ai": bool(s.ai_url and s.ai_key), "trash_days": s.trash_days,
-            "today": dt.date.today().isoformat()}  # fmt: skip
+            "today": now.date().isoformat(), "now": now.strftime("%Y-%m-%dT%H:%M"),
+            "timezone": now.tzname()}  # fmt: skip
 
 
 # ---- projects ----
@@ -55,6 +60,7 @@ class ProjectPatch(BaseModel):
     name: str | None = Field(default=None, max_length=120)
     description: str | None = Field(default=None, max_length=5000)
     statuses: list[dict | str] | None = None
+    fields: list[dict | str] | None = None  # custom field definitions
     archived: bool | None = None
 
 
@@ -133,6 +139,10 @@ class TaskFields(BaseModel):
     sprint_id: str | None = None
     parent_id: str | None = None
     checklist: list[dict | str] | None = None
+    repeat: str | dict | None = None  # words ("every monday") or a rule; null stops it
+    remind_at: str | None = None  # YYYY-MM-DDTHH:MM, local time
+    custom: dict | None = None  # custom field values, by field id or name
+    links: list[dict | str] | None = None
 
 
 class NewTask(TaskFields):
@@ -172,11 +182,14 @@ async def list_tasks(
     priority: str | None = None,
     parent: str | None = None,
     include_done: bool = True,
+    blocked: bool | None = None,
     limit: int = Query(2000, le=5000),
 ) -> list[dict]:
+    # Custom fields filter as field.<name or id>=value.
+    custom = {k[6:]: v for k, v in request.query_params.items() if k.startswith("field.")}
     return _run(_t(request).list_tasks, project=project, status=status, assignee=assignee,
                 sprint=sprint, query=q, due=due, label=label, priority=priority, parent=parent,
-                include_done=include_done, limit=limit)  # fmt: skip
+                include_done=include_done, custom=custom or None, blocked=blocked, limit=limit)  # fmt: skip
 
 
 @router.post("/tasks", status_code=201)
@@ -253,6 +266,206 @@ async def restore_task(request: Request, tid: str) -> dict:
     if not t.restore_task(tid):
         raise HTTPException(404, "No such task in the trash")
     return t.db.task(tid)
+
+
+class Snooze(BaseModel):
+    minutes: int | None = Field(default=None, ge=1, le=7 * 24 * 60)
+    until: str | None = None  # "tomorrow" (9:00)
+
+
+class Relation(BaseModel):
+    relation: str  # blocks, blocked_by, duplicates, duplicated_by, relates
+    other: str
+
+
+class TimeLog(BaseModel):
+    minutes: float
+    note: str = Field(default="", max_length=500)
+    day: str | None = None
+
+
+@router.post("/tasks/{ref}/snooze")
+async def snooze(request: Request, ref: str, body: Snooze) -> dict:
+    return _run(_t(request).snooze, ref, body.minutes, body.until)
+
+
+@router.post("/tasks/{ref}/relations", status_code=201)
+async def add_relation(request: Request, ref: str, body: Relation) -> dict:
+    t = _t(request)
+    return t.detail(_run(t.link, ref, body.relation, body.other, "you", _client(request)))
+
+
+@router.delete("/tasks/{ref}/relations/{rid}", status_code=204)
+async def delete_relation(request: Request, ref: str, rid: str) -> Response:
+    t = _t(request)
+    task = _run(t.task, ref)
+    if not t.db.delete_relation(task["id"], rid):
+        raise HTTPException(404, "No such link")
+    t.events.publish(
+        {
+            "kind": "task",
+            "type": "changed",
+            "id": task["id"],
+            "by": "you",
+            "client": _client(request),
+        }
+    )
+    return Response(status_code=204)
+
+
+@router.get("/timer")
+async def timer(request: Request) -> dict:
+    """The running timer, if any: {running: {task_id, key, title, start} | null, now}."""
+    return {"running": _t(request).db.running_timer(), "now": time.time()}
+
+
+@router.post("/tasks/{ref}/timer")
+async def start_timer(request: Request, ref: str) -> dict:
+    return _run(_t(request).start_timer, ref)
+
+
+@router.post("/timer/stop")
+async def stop_timer(request: Request) -> dict:
+    return {"stopped": _t(request).stop_timer()}
+
+
+@router.post("/tasks/{ref}/time", status_code=201)
+async def log_time(request: Request, ref: str, body: TimeLog) -> dict:
+    return _run(_t(request).log_time, ref, body.minutes, body.note, body.day)
+
+
+@router.delete("/tasks/{ref}/time/{eid}", status_code=204)
+async def delete_time(request: Request, ref: str, eid: str) -> Response:
+    t = _t(request)
+    if not t.db.delete_time(_run(t.task, ref)["id"], eid):
+        raise HTTPException(404, "No such time entry")
+    return Response(status_code=204)
+
+
+@router.get("/time")
+async def time_total(
+    request: Request, project: str | None = None, sprint: str | None = None
+) -> dict:
+    t = _t(request)
+    p = _run(t.project, project) if project else None
+    s = _run(t.sprint, sprint) if sprint else None
+    return {"minutes": t.time_totals(project=p, sprint=s)}
+
+
+@router.get("/sprints/{sid}/report")
+async def sprint_report(request: Request, sid: str) -> dict:
+    return _run(_t(request).sprint_report, sid)
+
+
+# ---- settings ----
+
+
+class SettingsPatch(BaseModel):
+    ntfy_url: str | None = Field(default=None, max_length=500)
+    ntfy_token: str | None = Field(default=None, max_length=500)
+    digest_enabled: bool | None = None
+    digest_time: str | None = None
+    app_url: str | None = Field(default=None, max_length=500)
+    ai_model: str | None = Field(default=None, max_length=200)
+
+
+def _settings_view(values: dict) -> dict:
+    out = {k: v for k, v in values.items() if k not in ("ntfy_token", "digest_sent")}
+    out["ntfy_token_set"] = bool(values.get("ntfy_token"))  # the token is write-only
+    return out
+
+
+@router.get("/settings")
+async def get_settings(request: Request) -> dict:
+    return _settings_view(_t(request).settings())
+
+
+@router.put("/settings")
+async def put_settings(request: Request, body: SettingsPatch) -> dict:
+    return _settings_view(_run(_t(request).set_settings, body.model_dump(exclude_unset=True)))
+
+
+@router.post("/settings/ntfy/test")
+async def test_ntfy(request: Request) -> dict:
+    try:
+        sent = await request.app.state.notifier.push(
+            "Tasks", "Notifications from Tasks work.", tags="white_check_mark"
+        )
+    except NotifyError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    if not sent:
+        raise HTTPException(400, "Set the ntfy topic address first.")
+    return {"sent": True}
+
+
+# ---- AI ----
+
+
+class AiTask(BaseModel):
+    task: str
+
+
+class AiSprint(BaseModel):
+    sprint: str
+
+
+class AiNote(BaseModel):
+    note: str
+
+
+async def _assist(request: Request, fn, *args):
+    try:
+        return await fn(*args)
+    except AssistError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@router.get("/ai/models")
+async def ai_models(request: Request) -> dict:
+    ai = request.app.state.ai
+    if not ai.configured:
+        return {"configured": False, "models": [], "selected": None}
+    from app.ai import AIError
+
+    try:
+        models = [m.id for m in await ai.chat_models()]
+    except AIError as exc:
+        return {"configured": True, "models": [], "selected": None, "error": str(exc)}
+    chosen = _t(request).settings().get("ai_model")
+    return {"configured": True, "models": models, "selected": chosen if chosen in models else None}
+
+
+@router.post("/ai/breakdown")
+async def ai_breakdown(request: Request, body: AiTask) -> dict:
+    task = _run(_t(request).task, body.task)
+    return {"subtasks": await _assist(request, request.app.state.assistant.breakdown, task)}
+
+
+@router.post("/ai/describe")
+async def ai_describe(request: Request, body: AiTask) -> dict:
+    task = _run(_t(request).task, body.task)
+    return {"description": await _assist(request, request.app.state.assistant.describe, task)}
+
+
+@router.post("/ai/sprint-summary")
+async def ai_sprint_summary(request: Request, body: AiSprint) -> dict:
+    report = _run(_t(request).sprint_report, body.sprint)
+    return {"summary": await _assist(request, request.app.state.assistant.sprint_summary, report)}
+
+
+@router.post("/ai/plan-day")
+async def ai_plan_day(request: Request) -> dict:
+    return {"plan": await _assist(request, request.app.state.assistant.plan_day, dt.date.today())}
+
+
+@router.post("/ai/note-tasks")
+async def ai_note_tasks(request: Request, body: AiNote) -> dict:
+    note = _run(_t(request).note, body.note)
+    return {
+        "tasks": await _assist(
+            request, request.app.state.assistant.note_tasks, note, dt.date.today()
+        )
+    }
 
 
 # ---- notes ----

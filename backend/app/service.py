@@ -6,7 +6,9 @@ import datetime as dt
 import re
 import time
 from collections import defaultdict
+from urllib.parse import urlsplit
 
+from app import recur
 from app.db import Database
 
 ALL = "*"
@@ -22,7 +24,17 @@ DEFAULT_STATUSES = [
 ]
 KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
 EDITABLE = ("title", "description", "type", "status", "priority", "assignee", "labels", "due",
-            "estimate", "sprint_id", "parent_id", "checklist")  # fmt: skip
+            "estimate", "sprint_id", "parent_id", "checklist", "repeat", "remind_at", "custom",
+            "links")  # fmt: skip
+FIELD_TYPES = ("text", "number", "date", "select", "checkbox")
+# Relations as seen from the task they're added to: stored as (kind, direction).
+RELATIONS = {
+    "blocks": ("blocks", 1), "blocked_by": ("blocks", -1), "duplicates": ("duplicates", 1),
+    "duplicated_by": ("duplicates", -1), "relates": ("relates", 1),
+}  # fmt: skip
+RELATION_NAMES = {("blocks", 1): "blocks", ("blocks", -1): "blocked by",
+                  ("duplicates", 1): "duplicates", ("duplicates", -1): "duplicated by",
+                  ("relates", 1): "relates to", ("relates", -1): "relates to"}  # fmt: skip
 
 
 class TrackerError(ValueError):
@@ -83,6 +95,61 @@ def _checklist(v) -> list[dict]:
         if text:
             out.append({"text": text, "done": bool(item.get("done"))})
     return out
+
+
+def _remind(v) -> str | None:
+    if v in (None, ""):
+        return None
+    text = str(v).strip().replace(" ", "T")
+    try:
+        return dt.datetime.fromisoformat(text[:16]).strftime("%Y-%m-%dT%H:%M")
+    except ValueError as exc:
+        raise TrackerError(f'"{v}" isn\'t a date and time; use YYYY-MM-DDTHH:MM.') from exc
+
+
+def link_kind(url: str) -> str:
+    """docs, sheets, slides or link, from the shape of a suite app's address."""
+    u = urlsplit(url)
+    host, path = (u.hostname or "").lower(), u.path
+    port = u.port
+    if path.startswith("/w/") or "sheets" in host or port == 8510:
+        return "sheets"
+    if "slides" in host or port == 8520:
+        return "slides"
+    if path.startswith("/d/") and ("docs" in host or port == 8500 or "slides" not in host):
+        return "docs"
+    return "link"
+
+
+DEFAULT_LINK_TITLES = {"docs": "Document", "sheets": "Spreadsheet", "slides": "Presentation"}
+
+
+def _links(v) -> list[dict]:
+    if v in (None, ""):
+        return []
+    if not isinstance(v, list):
+        raise TrackerError('links is a list: [{"url": "https://...", "title": "Spec"}].')
+    out = []
+    for item in v[:50]:
+        if isinstance(item, str):
+            item = {"url": item}
+        url = str((item or {}).get("url") or "").strip()
+        if not url.lower().startswith(("http://", "https://")):
+            raise TrackerError(f'"{url}" isn\'t a web address (http:// or https://).')
+        kind = (
+            item.get("kind")
+            if item.get("kind") in ("docs", "sheets", "slides", "link")
+            else link_kind(url)
+        )
+        title = (
+            str(item.get("title") or "").strip()[:200] or DEFAULT_LINK_TITLES.get(kind) or url[:200]
+        )
+        out.append({"url": url[:2000], "title": title, "kind": kind})
+    return out
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "field"
 
 
 def _show(v) -> str | None:
@@ -175,11 +242,85 @@ class Tracker:
                 if t["status"] not in ids:  # its status was removed: back to the first one
                     self.db.update_task(t["id"], {"status": statuses[0]["id"]}, by,
                                         [("status", t["status"], statuses[0]["id"])])  # fmt: skip
+        if fields.get("fields") is not None:
+            change["fields"] = self._field_defs(fields["fields"])
         if fields.get("archived") is not None:
             change["archived_at"] = time.time() if fields["archived"] else None
         p = self.db.update_project(p["id"], change)
         self._changed("project", "changed", p, by)
         return p
+
+    def _field_defs(self, defs) -> list[dict]:
+        if not isinstance(defs, list):
+            raise TrackerError('Custom fields are a list: [{"name": "Customer", "type": "text"}].')
+        out, seen = [], set()
+        for d in defs[:30]:
+            if isinstance(d, str):
+                d = {"name": d}
+            name = str(d.get("name") or "").strip()[:40]
+            if not name:
+                continue
+            ftype = d.get("type") or "text"
+            if ftype not in FIELD_TYPES:
+                raise TrackerError(f"A field type is one of: {', '.join(FIELD_TYPES)}.")
+            fid = str(d.get("id") or _slug(name))[:40]
+            while fid in seen:
+                fid += "-2"
+            seen.add(fid)
+            out_d = {"id": fid, "name": name, "type": ftype, "card": bool(d.get("card"))}
+            if ftype == "select":
+                opts = [str(o).strip()[:60] for o in (d.get("options") or []) if str(o).strip()]
+                if not opts:
+                    raise TrackerError(f'The select field "{name}" needs options.')
+                out_d["options"] = list(dict.fromkeys(opts))[:50]
+            out.append(out_d)
+        return out
+
+    def _custom(self, p: dict, values, current: dict | None) -> dict:
+        """Custom field values by field id (given by id or name), checked against the
+        project's definitions. None or "" clears a value."""
+        if not isinstance(values, dict):
+            raise TrackerError('custom_fields is an object: {"Customer": "Acme"}.')
+        defs = p.get("fields") or []
+        if values and not defs:
+            raise TrackerError(
+                f"{p['key']} has no custom fields; add them in the project's settings."
+            )
+        out = dict(current or {})
+        for key, v in values.items():
+            d = next(
+                (
+                    f
+                    for f in defs
+                    if key in (f["id"], f["name"]) or str(key).lower() == f["name"].lower()
+                ),
+                None,
+            )
+            if d is None:
+                names = ", ".join(f'"{f["name"]}"' for f in defs)
+                raise TrackerError(f'No field "{key}" in {p["key"]}. Its fields: {names}.')
+            if v in (None, ""):
+                out.pop(d["id"], None)
+                continue
+            if d["type"] == "number":
+                try:
+                    v = float(v)
+                except (TypeError, ValueError) as exc:
+                    raise TrackerError(f'"{d["name"]}" is a number.') from exc
+                v = int(v) if v.is_integer() else v
+            elif d["type"] == "date":
+                v = _date(v)
+            elif d["type"] == "checkbox":
+                v = v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes", "on")
+            elif d["type"] == "select":
+                match = next((o for o in d["options"] if o.lower() == str(v).strip().lower()), None)
+                if match is None:
+                    raise TrackerError(f'"{d["name"]}" is one of: {", ".join(d["options"])}.')
+                v = match
+            else:
+                v = str(v)[:500]
+            out[d["id"]] = v
+        return out
 
     # ---- tasks ----
 
@@ -198,6 +339,9 @@ class Tracker:
         sprint = self.db.sprint(t["sprint_id"]) if t["sprint_id"] else None
         return {
             **t,
+            "repeat_text": recur.describe(t.get("repeat")),
+            "relations": self.relations(t),
+            "time_entries": self.db.time_entries(t["id"]),
             "comments": self.db.comments(t["id"]),
             "activity": self.db.activity(t["id"]),
             "children": [_brief(s) for s in subs],
@@ -272,6 +416,17 @@ class Tracker:
                     v = par["id"]
             elif k == "checklist":
                 v = _checklist(v)
+            elif k == "repeat":
+                try:
+                    v = recur.normalize(v)
+                except recur.RepeatError as exc:
+                    raise TrackerError(str(exc)) from exc
+            elif k == "remind_at":
+                v = _remind(v)
+            elif k == "custom":
+                v = self._custom(p, v or {}, (current or {}).get("custom"))
+            elif k == "links":
+                v = _links(v)
             out[k] = v
         return out
 
@@ -303,6 +458,8 @@ class Tracker:
         if "title" not in clean:
             raise TrackerError("A task needs a title.")
         clean.setdefault("status", p["statuses"][0]["id"])
+        if clean.get("repeat") and not clean.get("due"):
+            clean["due"] = recur.first_due(clean["repeat"], dt.date.today()).isoformat()
         if self.category(p, clean["status"]) == "done":
             clean["done_at"] = time.time()
         t = self.db.insert_task(p["id"], clean, by)
@@ -330,18 +487,51 @@ class Tracker:
                 old = (self.db.task(old) or {}).get("key") if old else None
                 new = (self.db.task(new) or {}).get("key") if new else None
             log.append((k, _show(old), _show(new)))
+        if "remind_at" in change:
+            change["reminded"] = 0
+        if change.get("repeat") and not (change.get("due") or t["due"]):
+            change["due"] = recur.first_due(change["repeat"], dt.date.today()).isoformat()
+        finished = False
         if "status" in change:
             was = self.category(p, t["status"]) == "done"
             now = self.category(p, change["status"]) == "done"
             if now and not was:
                 change["done_at"] = time.time()
+                finished = True
             elif was and not now:
                 change["done_at"] = None
             if "rank" not in change:
                 change["rank"] = self.db.neighbours_rank(p["id"], change["status"], None, t["id"])
         t = self.db.update_task(t["id"], change, by, log)
+        if finished and t.get("repeat") and not t.get("next_id"):
+            nxt = self._next_occurrence(p, t, by)
+            t = self.db.update_task(
+                t["id"], {"next_id": nxt["id"]}, by, [("repeat", None, nxt["key"])]
+            )
         self._changed("task", "changed", t, by, client)
         return t
+
+    def _next_occurrence(self, p: dict, t: dict, by: str) -> dict:
+        """Finishing a repeating task schedules the next one: same details, a fresh
+        checklist, the next due date (and the reminder moved along with it)."""
+        today = dt.date.today()
+        due = dt.date.fromisoformat(t["due"]) if t["due"] else None
+        next_due = recur.next_due(t["repeat"], due, today, today)
+        fields = {k: t[k] for k in ("title", "description", "type", "priority", "assignee",
+                                     "labels", "estimate", "parent_id", "repeat", "custom",
+                                     "links")}  # fmt: skip
+        fields["checklist"] = [{**c, "done": False} for c in t["checklist"]]
+        fields["due"] = next_due.isoformat()
+        sprint = self.db.sprint(t["sprint_id"]) if t["sprint_id"] else None
+        if sprint and sprint["state"] != "closed":
+            fields["sprint_id"] = sprint["id"]
+        if t.get("remind_at"):
+            at = dt.datetime.fromisoformat(t["remind_at"])
+            shift = (next_due - due) if due else (next_due - at.date())
+            fields["remind_at"] = (at + shift).strftime("%Y-%m-%dT%H:%M")
+        nxt = self.create_task(p["id"], fields, by)
+        series = t.get("series_id") or t["id"]
+        return self.db.update_task(nxt["id"], {"series_id": series}, by, [])
 
     def move_task(self, ref: str, status: str, after: str | None, by: str = "you",
                   client: str | None = None) -> dict:  # fmt: skip
@@ -395,6 +585,7 @@ class Tracker:
                    assignee: str | None = None, sprint: str | None = None, query: str = "",
                    due: str | None = None, label: str | None = None, include_done: bool = True,
                    parent: str | None = None, priority: str | None = None,
+                   custom: dict | None = None, blocked: bool | None = None,
                    limit: int = 2000) -> list[dict]:  # fmt: skip
         where: list[str] = []
         params: list = []
@@ -452,7 +643,221 @@ class Tracker:
                 "(lower(t.title) LIKE ? OR lower(t.description) LIKE ? OR lower(p.key || '-' || t.number) = ?)"
             )
             params += [f"%{w}%", f"%{w}%", w]
-        return self.db.find_tasks(where, params, "t.rank, t.created_at", limit)
+        if blocked is not None:
+            where.append("blocked" if blocked else "NOT blocked")
+        found = self.db.find_tasks(
+            where, params, "t.rank, t.created_at", limit if not custom else 100_000
+        )
+        if custom:
+            if p is None:
+                raise TrackerError("Filtering by a custom field needs a project.")
+            want = self._custom(p, {k: v for k, v in custom.items() if v not in (None, "")}, {})
+            found = [t for t in found if all(
+                str(t["custom"].get(k)).lower() == str(v).lower() for k, v in want.items())][:limit]  # fmt: skip
+        return found
+
+    # ---- relations ----
+
+    def relations(self, t: dict) -> list[dict]:
+        out = []
+        for r in self.db.relations(t["id"]):
+            mine = r["task_id"] == t["id"]
+            other = self.db.task(r["other_id"] if mine else r["task_id"])
+            if other is None:
+                continue
+            out.append({"id": r["id"], "relation": RELATION_NAMES[(r["kind"], 1 if mine else -1)],
+                        "task": _brief(other)})  # fmt: skip
+        return out
+
+    def link(self, ref: str, relation: str, other_ref: str, by: str = "you",
+             client: str | None = None) -> dict:  # fmt: skip
+        rel = str(relation or "").lower().replace(" ", "_").replace("relates_to", "relates")
+        if rel not in RELATIONS:
+            raise TrackerError(
+                "relation is one of: blocks, blocked_by, duplicates, duplicated_by, relates."
+            )
+        t, other = self.task(ref), self.task(other_ref)
+        if t["id"] == other["id"]:
+            raise TrackerError("A task can't be linked to itself.")
+        kind, direction = RELATIONS[rel]
+        a, b = (t, other) if direction == 1 else (other, t)
+        self.db.add_relation(a["id"], kind, b["id"], by)
+        self.db.update_task(
+            t["id"], {}, by, [("relation", None, f"{rel.replace('_', ' ')} {other['key']}")]
+        )
+        self._changed("task", "changed", t, by, client)
+        self._changed("task", "changed", other, by, client)
+        return t
+
+    def unlink(self, ref: str, other_ref: str, by: str = "you", client: str | None = None) -> int:
+        t, other = self.task(ref), self.task(other_ref)
+        gone = 0
+        for r in self.db.relations(t["id"]):
+            if other["id"] in (r["task_id"], r["other_id"]):
+                gone += self.db.delete_relation(t["id"], r["id"])
+        if gone:
+            self.db.update_task(t["id"], {}, by, [("relation", other["key"], None)])
+            self._changed("task", "changed", t, by, client)
+            self._changed("task", "changed", other, by, client)
+        return gone
+
+    # ---- time ----
+
+    def start_timer(self, ref: str, by: str = "you") -> dict:
+        t = self.task(ref)
+        running = self.db.running_timer()
+        if running:
+            self.db.stop_time(running["id"], time.time())
+        e = self.db.add_time(
+            t["id"], start=time.time(), day=dt.date.today().isoformat(), note="", author=by
+        )
+        self.events.publish({"kind": "timer", "type": "started", "id": t["id"], "by": by})
+        return {**e, "key": t["key"], "title": t["title"], "stopped": running}
+
+    def stop_timer(self, by: str = "you") -> dict | None:
+        running = self.db.running_timer()
+        if not running:
+            return None
+        e = self.db.stop_time(running["id"], time.time())
+        self.events.publish(
+            {"kind": "timer", "type": "stopped", "id": running["task_id"], "by": by}
+        )
+        return {**e, "key": running["key"], "title": running["title"]}
+
+    def log_time(self, ref: str, minutes, note: str = "", day=None, by: str = "you") -> dict:
+        t = self.task(ref)
+        try:
+            m = float(minutes)
+        except (TypeError, ValueError) as exc:
+            raise TrackerError("minutes is a number.") from exc
+        if not 0 < m <= 24 * 60:
+            raise TrackerError("Log between 1 minute and 24 hours at a time.")
+        e = self.db.add_time(t["id"], minutes=round(m, 2), day=_date(day) or dt.date.today().isoformat(),
+                             note=str(note or "")[:500], author=by)  # fmt: skip
+        self._changed("task", "changed", t, by)
+        return e
+
+    def time_totals(self, project: dict | None = None, sprint: dict | None = None) -> float:
+        if sprint:
+            return self.db.time_total("t.sprint_id = ?", (sprint["id"],))
+        if project:
+            return self.db.time_total("t.project_id = ?", (project["id"],))
+        return self.db.time_total("1", ())
+
+    # ---- reminders ----
+
+    def due_reminders(self, now: dt.datetime) -> list[dict]:
+        """Reminders whose time has come, marked as sent."""
+        found = self.db.find_tasks(
+            ["t.remind_at IS NOT NULL", "t.remind_at <= ?", "t.reminded = 0", "t.done_at IS NULL"],
+            [now.strftime("%Y-%m-%dT%H:%M")], "t.remind_at", 100,
+        )  # fmt: skip
+        for t in found:
+            self.db.update_task(t["id"], {"reminded": 1}, "you", [])
+        return found
+
+    def snooze(self, ref: str, minutes: int | None = None, until: str | None = None,
+               now: dt.datetime | None = None, by: str = "you") -> dict:  # fmt: skip
+        now = now or dt.datetime.now()
+        if until == "tomorrow":
+            at = dt.datetime.combine(now.date() + dt.timedelta(days=1), dt.time(9, 0))
+        else:
+            at = now + dt.timedelta(minutes=int(minutes or 10))
+        return self.update_task(ref, {"remind_at": at.strftime("%Y-%m-%dT%H:%M")}, by)
+
+    # ---- sprint reports ----
+
+    def sprint_report(
+        self, ref: str, project: dict | None = None, today: dt.date | None = None
+    ) -> dict:
+        """Burndown and outcome of a sprint, rebuilt from the activity log: when each task
+        joined or left the sprint, and when it was done."""
+        s = self.sprint(ref, project)
+        today = today or dt.date.today()
+        with self.db.connect() as db:
+            ids = {r[0] for r in db.execute("SELECT id FROM tasks WHERE sprint_id = ?", (s["id"],))}
+            ids |= {r[0] for r in db.execute(
+                "SELECT DISTINCT task_id FROM activity WHERE field = 'sprint_id' AND (old = ? OR new = ?)",
+                (s["name"], s["name"]))}  # fmt: skip
+        start = dt.date.fromisoformat(s["start"]) if s["start"] else today
+        end = dt.date.fromisoformat(s["end"]) if s["end"] else max(today, start)
+        closed = dt.date.fromtimestamp(s["closed_at"]) if s.get("closed_at") else None
+        tasks = []
+        for tid in ids:
+            t = self.db.task(tid, deleted=True)
+            if t is None or t["project_id"] != s["project_id"] or t["deleted_at"]:
+                continue
+            joined, left = dt.date.fromtimestamp(t["created_at"]), None
+            for a in reversed(self.db.activity(tid)):  # oldest first
+                if a["field"] != "sprint_id":
+                    continue
+                day = dt.date.fromtimestamp(a["at"])
+                if a["new"] == s["name"]:
+                    joined, left = day, None
+                elif a["old"] == s["name"]:
+                    left = day
+            if t["sprint_id"] != s["id"] and left is None:
+                continue  # never really in it (a namesake in the log)
+            done_on = dt.date.fromtimestamp(t["done_at"]) if t["done_at"] else None
+            tasks.append({"task": t, "joined": joined, "left": left, "done": done_on})
+        use_points = any(x["task"]["estimate"] for x in tasks)
+        size = (lambda t: t["estimate"] or 0) if use_points else (lambda t: 1)  # noqa: E731
+        last = min(end, closed or today, today)
+        days = []
+        committed = sum(size(x["task"]) for x in tasks if x["joined"] <= start)
+        span = max(1, (end - start).days)
+        d = start
+        while d <= end:
+            remaining = None
+            if d <= last:
+                remaining = sum(
+                    size(x["task"]) for x in tasks
+                    if x["joined"] <= d and (x["left"] is None or x["left"] > d)
+                    and (x["done"] is None or x["done"] > d)
+                )  # fmt: skip
+            ideal = round(committed * (1 - (d - start).days / span), 2)
+            days.append({"date": d.isoformat(), "remaining": remaining, "ideal": max(ideal, 0)})
+            d += dt.timedelta(days=1)
+        briefs = lambda xs: [_brief(x["task"]) | {"estimate": x["task"]["estimate"]} for x in xs]  # noqa: E731
+        return {
+            "sprint": s,
+            "unit": "points" if use_points else "tasks",
+            "days": days,
+            "committed": committed,
+            "done": briefs(
+                [x for x in tasks if x["done"] and (x["left"] is None or x["done"] <= x["left"])]
+            ),
+            "not_done": briefs(
+                [x for x in tasks if not x["done"] or (x["left"] and x["done"] > x["left"])]
+            ),
+            "added": briefs([x for x in tasks if x["joined"] > start]),
+            "minutes": self.time_totals(sprint=s),
+        }
+
+    # ---- settings ----
+
+    SETTING_KEYS = (
+        "ntfy_url",
+        "ntfy_token",
+        "digest_enabled",
+        "digest_time",
+        "app_url",
+        "ai_model",
+    )
+
+    def settings(self) -> dict:
+        return self.db.settings()
+
+    def set_settings(self, values: dict) -> dict:
+        for k, v in values.items():
+            if k not in self.SETTING_KEYS:
+                continue
+            if k == "ntfy_url" and v and not str(v).lower().startswith(("http://", "https://")):
+                raise TrackerError("The ntfy address starts with http:// or https://.")
+            if k == "digest_time" and v and not re.fullmatch(r"\d{2}:\d{2}", str(v)):
+                raise TrackerError("The digest time is HH:MM.")
+            self.db.set_setting(k, v if v not in ("",) else None)
+        return self.settings()
 
     # ---- sprints ----
 
@@ -568,5 +973,5 @@ class Tracker:
 
 
 def _brief(t: dict) -> dict:
-    return {k: t[k] for k in ("id", "key", "title", "status", "priority", "assignee", "due",
-                              "done_at", "type")}  # fmt: skip
+    return {k: t.get(k) for k in ("id", "key", "title", "status", "priority", "assignee", "due",
+                                  "done_at", "type", "blocked")}  # fmt: skip

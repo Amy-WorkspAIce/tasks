@@ -6,13 +6,33 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
-## Features (v0.1)
+## Features (v0.2)
 
 - **My day**: what's overdue, due today, in progress and coming up, for you or for Amy. Check
   things off in place.
 - **Quick add**: one line becomes a task. `Pay rent friday !high #home @me +HOME` sets the due
   date, priority, label, assignee and project. Dates: today, tomorrow, a weekday, "in 3 days",
-  "next week", "dec 5", "5 dec", 2026-12-05.
+  "next week", "dec 5", "5 dec", 2026-12-05. `every monday`, `weekdays`, `every 2 weeks`,
+  `every month on the 1st`, `every 3 days after done` make it repeat; `remind 9am` or
+  `at 3pm` sets a reminder.
+- **Recurring tasks**: finishing one schedules the next (fresh checklist, next due date, the
+  reminder moved along), either on schedule or counted from when it was done.
+- **Reminders**: a toast with snooze (10 min, 1 hour, tomorrow) and a browser notification
+  when it's time, and a push to your phone through [ntfy](https://ntfy.sh) (free, can be
+  self-hosted) if you set a topic in Settings. Optional daily digest of what's overdue and due
+  today.
+- **Time tracking**: a timer per task (one at a time, shown in the sidebar) and time logged by
+  hand; totals per task, sprint and project.
+- **Linked tasks**: blocks / blocked by / duplicates / relates to. Blocked tasks are marked
+  until the blocker is done.
+- **Custom fields** per project (text, number, date, choice, yes/no), shown on the board if
+  you like and filterable.
+- **Documents and links** on tasks; links to Docs, Sheets and Slides get their icon.
+- **Burndown** for the active sprint (and every completed one) with a sprint report: done,
+  not done, added after the start, time logged.
+- **AI helpers** through the AI Platform: break a task down into subtasks, draft a
+  description with acceptance criteria, plan my day, summarize a sprint, and turn a note's
+  action items into tasks. Suggestions are shown for review before anything is created.
 - **Projects** with keys (WEB, so tasks are WEB-1, WEB-2...) and their own workflow
   (statuses, each counted as to do, in progress or done).
 - **Board**: columns by status; drag cards between and within columns; add cards in place;
@@ -29,8 +49,10 @@ plans, updates and checks off your work. Everything Amy changes shows in the tas
 - **Amy's tools (MCP)** at `/mcp`: `my_day`, `list_projects`, `create_project`, `list_tasks`,
   `get_task`, `create_tasks`, `update_task` (fields and checklist), `complete_task`,
   `add_comment`, `delete_task` (asks first), `list_sprints`, `create_sprint`, `update_sprint`
-  (start, complete), `list_notes`, `read_note`, `create_note`, `edit_note` (find/replace,
-  append, rewrite), `delete_note` (asks first).
+  (start, complete), `sprint_report` (burndown and outcome), `link_tasks`, `unlink_tasks`,
+  `log_time`, `start_timer`, `stop_timer`, `list_notes`, `read_note`, `create_note`,
+  `edit_note` (find/replace, append, rewrite), `delete_note` (asks first). Tasks take
+  `repeat`, `remind_at`, `custom_fields` and `links` too.
 
 ## Install
 
@@ -52,8 +74,8 @@ Then connect it in the AI Platform: *Settings → Connected apps → Add*, URL
 | `AMY_API_KEY` | generated into `/data/secrets/api_key` | Key for the web UI, API and MCP. |
 | `AMY_DATA_DIR` | `/data` | SQLite database and secrets. |
 | `AMY_TRASH_DAYS` | `30` | Days deleted tasks and notes are kept. |
-| `TZ` | UTC | Sets what "today" means for due dates and Amy's `my_day`. |
-| `AMY_AI_URL`, `AMY_AI_KEY` | | The AI Platform, for AI inside the app (coming). |
+| `TZ` | UTC | Sets what "today" means for due dates, reminders and Amy's `my_day`. |
+| `AMY_AI_URL`, `AMY_AI_KEY` | | The AI Platform, for the AI helpers (the hub sets them). |
 
 ## API
 
@@ -66,7 +88,7 @@ change events a tab causes):
 | GET/PATCH | `/api/projects/{key}` | One project with its open sprints; change name, description, statuses, `archived`. |
 | GET/POST | `/api/projects/{key}/sprints` | Sprints (`?closed=true` includes finished ones); plan one. |
 | PATCH | `/api/sprints/{id}` | Rename, re-date, `state: active` (start) or `closed` (complete, `move_open_to`). |
-| GET/POST | `/api/tasks` | Find (`project, status, assignee, sprint=id\|active\|backlog, q, due=overdue\|today\|week\|none, label, priority, parent, include_done`) or create. |
+| GET/POST | `/api/tasks` | Find (`project, status, assignee, sprint=id\|active\|backlog, q, due=overdue\|today\|week\|none, label, priority, parent, blocked, field.<name>=value, include_done`) or create. |
 | POST | `/api/quick` | `{text, project?}`: quick add. |
 | GET/PATCH/DELETE | `/api/tasks/{key}` | Details (comments, activity, subtasks), change fields, move to trash (`?forever=true` from the trash). |
 | POST | `/api/tasks/{key}/move` | `{status, after}`: place on the board after another task (top if null). |
@@ -75,6 +97,13 @@ change events a tab causes):
 | GET/POST | `/api/notes` | List (`project, q, trash`) or create. |
 | GET/PATCH/DELETE | `/api/notes/{id}` | Read, change (`title, body, pinned, project`), trash. |
 | GET/POST | `/api/notes/{id}/revisions[/{rev}/restore]` | History; restore a version. |
+| POST | `/api/tasks/{key}/snooze` | `{minutes}` or `{until: "tomorrow"}`. |
+| POST/DELETE | `/api/tasks/{key}/relations[/{id}]` | `{relation: blocks\|blocked_by\|duplicates\|duplicated_by\|relates, other}`. |
+| GET, POST | `/api/timer`, `/api/tasks/{key}/timer`, `/api/timer/stop` | The running timer; start one; stop it. |
+| POST/DELETE | `/api/tasks/{key}/time[/{id}]` | Log `{minutes, note?, day?}`; remove an entry. `GET /api/time?project=&sprint=` totals. |
+| GET | `/api/sprints/{id}/report` | Burndown per day (remaining, ideal), done, not done, added, time. |
+| GET/PUT | `/api/settings` | ntfy topic (+ write-only token), daily digest, app address, AI model. `POST /api/settings/ntfy/test`. |
+| GET, POST | `/api/ai/models`, `/api/ai/breakdown`, `/describe`, `/sprint-summary`, `/plan-day`, `/note-tasks` | AI helpers (suggestions only). |
 | GET | `/api/search?q=`, `/api/trash` | Tasks and notes that match; what's in the trash. |
 | GET | `/api/events` | Server-sent events: `{kind, type, id, project, by, client}`. |
 | POST | `/mcp` | MCP (Streamable HTTP, JSON responses). |

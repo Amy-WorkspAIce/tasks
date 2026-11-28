@@ -74,6 +74,7 @@ export function TaskRow({
         <span className="task-title">{task.title}</span>
         <span className="task-meta">
           {statusName && !done && <span className="chip">{statusName}</span>}
+          <Marks task={task} done={done} />
           {task.labels.map((l) => (
             <span key={l} className="label">
               #{l}
@@ -154,6 +155,36 @@ export function Markdown({ text, onTask, className = "" }: { text: string; onTas
     />
   );
 }
+
+/** Small signs on a task: blocked, repeating, a reminder set, time logged. */
+export function Marks({ task, done }: { task: Task; done: boolean }) {
+  return (
+    <>
+      {task.blocked && !done && (
+        <span className="blocked-mark" title="Blocked by an unfinished task">
+          <Icon name="block" size={12} /> Blocked
+        </span>
+      )}
+      {task.repeat && (
+        <span className="muted small" title="Repeats">
+          <Icon name="repeat" size={12} />
+        </span>
+      )}
+      {task.remind_at && !task.reminded && !done && (
+        <span className="muted small" title={`Reminder ${task.remind_at.replace("T", " ")}`}>
+          <Icon name="bell" size={12} />
+        </span>
+      )}
+      {task.links.length > 0 && (
+        <span className="muted small" title={task.links.map((l) => l.title).join(", ")}>
+          <Icon name="link" size={12} /> {task.links.length}
+        </span>
+      )}
+    </>
+  );
+}
+
+export const LINK_ICONS = { docs: "doc", sheets: "sheet", slides: "slides", link: "external" } as const;
 
 export function statusOf(projects: Project[], t: Task) {
   const p = projects.find((x) => x.id === t.project_id);

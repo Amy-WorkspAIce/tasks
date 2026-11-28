@@ -8,6 +8,7 @@ activity log and the UI show what Amy did; only deleting asks first.
 import datetime as dt
 import time
 
+from app import recur
 from app.mcp import McpTool, ToolFailed
 from app.service import PRIORITIES, TYPES, Tracker, TrackerError
 
@@ -17,7 +18,9 @@ INSTRUCTIONS = (
     "priority, assignee, due date, labels, checklists, subtasks, comments and sprints. 'ME' "
     "is the user's personal to-do project. Start with my_day for what's due, list_tasks to "
     "find work, get_task for details. Assign tasks to 'me' (the user) or 'amy' (you). Notes "
-    "are Markdown pages, optionally in a project; mention task keys in them to link tasks."
+    "are Markdown pages, optionally in a project; mention task keys in them to link tasks. "
+    "Tasks can repeat, carry reminders, links to documents, custom fields, and time logs, and "
+    "can block each other."
 )
 
 TASK = {"type": "string", "description": "The task's key, like WEB-12"}
@@ -41,7 +44,31 @@ FIELDS = {
         "type": "string",
         "description": "Key of the task (or epic) this belongs under, or ''",
     },
+    "repeat": {
+        "type": "string",
+        "description": "Make it recur: daily, weekdays, every monday, every 2 weeks, every month on "
+        "the 1st, yearly, every 3 days after done; '' stops it. Finishing it creates the next one.",
+    },
+    "remind_at": {"type": "string", "description": "YYYY-MM-DDTHH:MM (local time), or '' to clear"},
+    "custom_fields": {
+        "type": "object",
+        "description": 'The project\'s custom fields by name, like {"Customer": "Acme"} (\'\' clears one)',
+    },
+    "links": {
+        "type": "array",
+        "description": 'Links to documents, sheets, decks or pages: [{"url": "...", "title": "..."}] '
+        "(replaces the list)",
+        "items": {
+            "type": "object",
+            "properties": {"url": {"type": "string"}, "title": {"type": "string"}},
+        },
+    },
 }
+
+
+def _hm(minutes: float) -> str:
+    m = int(round(minutes))
+    return f"{m // 60}h {m % 60:02d}m" if m >= 60 else f"{m}m"
 
 
 def _ago(ts: float | None) -> str:
@@ -90,6 +117,12 @@ def tools(tracker: Tracker) -> list[McpTool]:
             )
         if t.get("subtasks"):
             extra.append(f"{t['subtasks']} subtasks")
+        if t.get("repeat"):
+            extra.append(f"repeats {recur.describe(t['repeat'])}")
+        if t.get("remind_at") and not t.get("reminded"):
+            extra.append(f"reminder {t['remind_at'].replace('T', ' ')}")
+        if t.get("blocked") and not t.get("done_at"):
+            extra.append("BLOCKED")
         return " ".join(bits) + (f" — {', '.join(extra)}" if extra else "")
 
     def fields_of(args: dict) -> dict:
@@ -99,6 +132,11 @@ def tools(tracker: Tracker) -> list[McpTool]:
             out["sprint_id"] = args["sprint"]
         if "parent" in args:
             out["parent_id"] = args["parent"]
+        for k in ("repeat", "remind_at", "links"):
+            if k in args:
+                out[k] = args[k]
+        if "custom_fields" in args:
+            out["custom"] = args["custom_fields"]
         return out
 
     def run(fn, *a, **kw):
@@ -149,6 +187,13 @@ def tools(tracker: Tracker) -> list[McpTool]:
             line_ = f"- {p['key']}: {p['name']} — {open_count} open; statuses {statuses}"
             if active:
                 line_ += f'; active sprint "{active["name"]}" (ends {active["end"] or "?"})'
+            if p.get("fields"):
+                line_ += "; custom fields " + ", ".join(
+                    f"{f['name']} ({f['type']}"
+                    + (f": {'/'.join(f['options'])}" if f.get("options") else "")
+                    + ")"
+                    for f in p["fields"]
+                )
             out.append(line_)
         return "\n".join(out)
 
@@ -164,7 +209,8 @@ def tools(tracker: Tracker) -> list[McpTool]:
                     assignee=args.get("assignee"), sprint=args.get("sprint"),
                     query=str(args.get("query") or ""), due=args.get("due"), label=args.get("label"),
                     priority=args.get("priority"), parent=args.get("parent"),
-                    include_done=bool(args.get("include_done")), limit=200)  # fmt: skip
+                    include_done=bool(args.get("include_done")), blocked=args.get("blocked"),
+                    custom=args.get("custom_fields"), limit=200)  # fmt: skip
         if not found:
             return "No tasks match."
         more = " (first 200; narrow the filters to see the rest)" if len(found) == 200 else ""
@@ -180,6 +226,25 @@ def tools(tracker: Tracker) -> list[McpTool]:
             out.append(f"Estimate: {t['estimate']:g}")
         if t["parent"]:
             out.append(f"Under: {t['parent']['key']} {t['parent']['title']}")
+        if t["repeat"]:
+            out.append(f"Repeats {t['repeat_text']}")
+        if t["custom"]:
+            p = db.project(t["project_id"])
+            names = {f["id"]: f["name"] for f in p.get("fields") or []}
+            out.append(
+                "Fields: " + "; ".join(f"{names.get(k, k)}: {v}" for k, v in t["custom"].items())
+            )
+        if t["relations"]:
+            out.append("Links: " + "; ".join(
+                f"{r['relation']} {r['task']['key']} {r['task']['title']}{' (done)' if r['task']['done_at'] else ''}"
+                for r in t["relations"]))  # fmt: skip
+        if t["links"]:
+            out.append(
+                "Pages: " + "; ".join(f"{x['title']} ({x['kind']}) {x['url']}" for x in t["links"])
+            )
+        if t["minutes"]:
+            out.append(f"Time logged: {_hm(t['minutes'])} in {len(t['time_entries'])} entr"
+                       f"{'y' if len(t['time_entries']) == 1 else 'ies'}")  # fmt: skip
         if t["description"]:
             out.append(f"\nDescription:\n{t['description']}")
         if t["checklist"]:
@@ -352,6 +417,64 @@ def tools(tracker: Tracker) -> list[McpTool]:
         n = run(tracker.delete_note, str(args.get("note") or ""), by="amy")
         return f'Moved note "{n["title"]}" to the trash.'
 
+    async def link_tasks(args: dict) -> str:
+        t = run(tracker.link, str(args.get("task") or ""), str(args.get("relation") or ""),
+                str(args.get("other") or ""), by="amy")  # fmt: skip
+        return f"Linked: {t['key']} {str(args.get('relation')).replace('_', ' ')} {str(args.get('other')).upper()}."
+
+    async def unlink_tasks(args: dict) -> str:
+        n = run(tracker.unlink, str(args.get("task") or ""), str(args.get("other") or ""), by="amy")
+        if not n:
+            raise ToolFailed("Those tasks aren't linked.")
+        return f"Removed {n} link(s)."
+
+    async def log_time(args: dict) -> str:
+        t = run(tracker.task, str(args.get("task") or ""))
+        run(tracker.log_time, t["id"], args.get("minutes"), str(args.get("note") or ""),
+            args.get("day"), by="amy")  # fmt: skip
+        total = db.task(t["id"])["minutes"]
+        return f"Logged {_hm(float(args['minutes']))} on {t['key']} (total {_hm(total)})."
+
+    async def start_timer(args: dict) -> str:
+        e = run(tracker.start_timer, str(args.get("task") or ""), by="amy")
+        stopped = e.get("stopped")
+        note = f" (stopped the timer on {stopped['key']})" if stopped else ""
+        return f"Timer running on {e['key']} {e['title']}{note}."
+
+    async def stop_timer(args: dict) -> str:
+        e = tracker.stop_timer(by="amy")
+        if not e:
+            return "No timer is running."
+        return f"Stopped the timer on {e['key']}: {_hm(e['minutes'] or 0)}."
+
+    async def sprint_report(args: dict) -> str:
+        p = run(tracker.project, str(args.get("project") or ""))
+        ref = str(args.get("sprint") or "")
+        if not ref:
+            active = next((x for x in db.sprints(p["id"]) if x["state"] == "active"), None)
+            if active is None:
+                raise ToolFailed(f"{p['key']} has no active sprint; name one.")
+            ref = active["id"]
+        r = run(tracker.sprint_report, ref, p)
+        s, unit = r["sprint"], r["unit"]
+        days = [d for d in r["days"] if d["remaining"] is not None]
+        left = days[-1]["remaining"] if days else r["committed"]
+        out = [f"Sprint {s['name']} [{s['state']}] {s['start'] or '?'} → {s['end'] or '?'}"
+               + (f" — goal: {s['goal']}" if s["goal"] else ""),
+               f"Committed {r['committed']:g} {unit}; {left:g} {unit} remaining"
+               + (f"; time logged {_hm(r['minutes'])}" if r["minutes"] else "")]  # fmt: skip
+        if days:
+            out.append("Burndown (remaining / ideal): " + ", ".join(
+                f"{d['date'][5:]} {d['remaining']:g}/{d['ideal']:g}" for d in days))  # fmt: skip
+        for title, key in (
+            ("Done", "done"),
+            ("Not done", "not_done"),
+            ("Added after the start", "added"),
+        ):
+            if r[key]:
+                out.append(f"{title}: " + "; ".join(f"{t['key']} {t['title']}" for t in r[key]))
+        return "\n".join(out)
+
     task_filters = {
         "project": PROJECT, "status": {"type": "string"},
         "assignee": {"type": "string", "description": "me, amy, a name, or none"},
@@ -361,6 +484,8 @@ def tools(tracker: Tracker) -> list[McpTool]:
         "label": {"type": "string"}, "priority": {"type": "string", "enum": list(PRIORITIES)},
         "parent": {"type": "string", "description": "Only subtasks of this task or epic"},
         "include_done": {"type": "boolean", "description": "Include finished tasks (default false)"},
+        "blocked": {"type": "boolean", "description": "Only blocked (true) or unblocked (false) tasks"},
+        "custom_fields": {"type": "object", "description": "Custom field values to match (needs project)"},
     }  # fmt: skip
     return [
         McpTool("my_day", "My day", "What's overdue, due today, in progress and coming up this week, "
@@ -426,4 +551,24 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 ["note"]),
         McpTool("delete_note", "Delete a note", "Move a note to the trash.", delete_note,
                 {"note": NOTE}, ["note"], destructive=True),
+        McpTool("link_tasks", "Link tasks", "Record that a task blocks, is blocked by, duplicates, is "
+                "duplicated by, or relates to another. Blocked tasks show as BLOCKED until the "
+                "blocker is done.", link_tasks,
+                {"task": TASK, "relation": {"type": "string", "enum": ["blocks", "blocked_by", "duplicates",
+                                                                       "duplicated_by", "relates"]},
+                 "other": TASK}, ["task", "relation", "other"]),
+        McpTool("unlink_tasks", "Unlink tasks", "Remove the links between two tasks.", unlink_tasks,
+                {"task": TASK, "other": TASK}, ["task", "other"]),
+        McpTool("log_time", "Log time", "Log time spent on a task.", log_time,
+                {"task": TASK, "minutes": {"type": "number"}, "note": {"type": "string"},
+                 "day": {"type": "string", "description": "YYYY-MM-DD (default today)"}},
+                ["task", "minutes"]),
+        McpTool("start_timer", "Start a timer", "Start timing work on a task (stops any other timer).",
+                start_timer, {"task": TASK}, ["task"]),
+        McpTool("stop_timer", "Stop the timer", "Stop the running timer and log its time.", stop_timer),
+        McpTool("sprint_report", "Sprint report", "A sprint's burndown (remaining work per day against "
+                "the ideal line), what got done, what didn't, scope added, and time logged. The "
+                "active sprint unless one is named.", sprint_report,
+                {"project": PROJECT, "sprint": {"type": "string", "description": "Name or id (optional)"}},
+                ["project"], read_only=True),
     ]  # fmt: skip

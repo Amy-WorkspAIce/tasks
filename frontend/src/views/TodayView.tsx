@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { localToday, type Api, type Project, type Task } from "../api";
-import { QuickAdd, statusOf, TaskRow } from "../components";
+import { Markdown, QuickAdd, statusOf, TaskRow } from "../components";
 import { Icon } from "../icons";
 
 type Props = {
@@ -16,6 +16,8 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
   const [who, setWho] = useState<"me" | "amy">("me");
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [doneNow, setDoneNow] = useState<Set<string>>(new Set());
+  const [plan, setPlan] = useState("");
+  const [planning, setPlanning] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -74,6 +76,26 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
             {tasks && ` · ${count ? `${count} due` : "nothing due"}`}
           </p>
         </div>
+        <div className="head-actions">
+        {who === "me" && (
+          <button
+            className="secondary"
+            disabled={planning}
+            title="Suggest an order for today (AI)"
+            onClick={async () => {
+              setPlanning(true);
+              try {
+                setPlan((await api.aiPlanDay()).plan);
+              } catch (e) {
+                onError(e);
+              } finally {
+                setPlanning(false);
+              }
+            }}
+          >
+            <Icon name="sparkle" /> {planning ? "Planning…" : "Plan my day"}
+          </button>
+        )}
         <div className="segmented" role="group" aria-label="Whose tasks">
           <button className={who === "me" ? "active" : ""} onClick={() => setWho("me")}>
             Mine
@@ -82,7 +104,21 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
             Amy's
           </button>
         </div>
+        </div>
       </div>
+      {plan && (
+        <div className="card ai-plan">
+          <div className="section-head">
+            <h2 className="label">
+              <Icon name="sparkle" size={14} /> Suggested plan
+            </h2>
+            <button className="link small" aria-label="Close the plan" onClick={() => setPlan("")}>
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+          <Markdown text={plan} onTask={openTask} />
+        </div>
+      )}
       <QuickAdd
         api={api}
         onError={onError}

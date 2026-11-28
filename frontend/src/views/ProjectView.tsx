@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Route } from "../App";
-import { person, type Api, type Project, type Sprint, type Status, type Task } from "../api";
-import { Assignee, Due, PriorityMark, QuickAdd, TaskRow, TypeMark } from "../components";
+import { hm, person, type Api, type FieldDef, type Project, type Sprint, type SprintReport, type Status, type Task } from "../api";
+import { Burndown } from "../Burndown";
+import { Assignee, Due, Marks, Markdown, PriorityMark, QuickAdd, TaskRow, TypeMark } from "../components";
 import { Icon } from "../icons";
 import { NotesView } from "./NotesView";
 
@@ -251,6 +252,7 @@ function Board({ api, project, tasks, sprint, onError, openTask, reload }: {
                     onClick={() => openTask(t.key)}
                   >
                     <span className="card-title">{t.title}</span>
+                    <CardFields fields={project.fields ?? []} task={t} />
                     {t.labels.length > 0 && (
                       <span className="card-labels">
                         {t.labels.map((l) => (
@@ -270,6 +272,7 @@ function Board({ api, project, tasks, sprint, onError, openTask, reload }: {
                         </span>
                       )}
                       {t.subtasks > 0 && <span className="muted small">{t.subtasks} sub</span>}
+                      <Marks task={t} done={s.category === "done"} />
                       {t.estimate !== null && <span className="points">{t.estimate}</span>}
                       <span className="spacer" />
                       <Due due={t.due} done={s.category === "done"} />
@@ -398,6 +401,7 @@ function Backlog({ api, project, tasks, onError, openTask, reload }: {
                 )}
               </div>
             </div>
+            {sprint?.state === "active" && <SprintInsight api={api} sprint={sprint} onError={onError} openTask={openTask} />}
             {!sprint && <QuickAdd api={api} project={project.key} onAdded={() => void reload()} onError={onError} placeholder={`Add to ${project.key}: Fix login bug !high #auth`} />}
             {items.length === 0 ? (
               <p className="muted small empty-line">{sprint ? "Plan it: move tasks here from the backlog." : "Nothing in the backlog."}</p>
@@ -432,7 +436,111 @@ function Backlog({ api, project, tasks, onError, openTask, reload }: {
           </section>
         );
       })}
+      <PastSprints api={api} project={project} onError={onError} openTask={openTask} />
     </div>
+  );
+}
+
+function CardFields({ fields, task }: { fields: FieldDef[]; task: Task }) {
+  const shown = fields.filter((f) => f.card && task.custom[f.id] !== undefined && task.custom[f.id] !== false);
+  if (!shown.length) return null;
+  return (
+    <span className="card-fields">
+      {shown.map((f) => (
+        <span key={f.id} className="chip" title={f.name}>
+          {f.type === "checkbox" ? f.name : `${f.name}: ${task.custom[f.id]}`}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A sprint's burndown and report, with an AI summary on request. */
+function SprintInsight({ api, sprint, onError, openTask }: { api: Api; sprint: Sprint; onError: (e: unknown) => void; openTask: (k: string) => void }) {
+  const [report, setReport] = useState<SprintReport | null>(null);
+  const [open, setOpen] = useState(sprint.state === "active");
+  const [summary, setSummary] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) api.sprintReport(sprint.id).then(setReport).catch(onError);
+  }, [api, sprint.id, open, onError]);
+  if (!open)
+    return (
+      <button className="link small" onClick={() => setOpen(true)}>
+        <Icon name="chart" size={14} /> Burndown and report
+      </button>
+    );
+  if (!report) return <p className="muted small">Loading the burndown…</p>;
+  const keys = (xs: SprintReport["done"]) =>
+    xs.map((t, i) => (
+      <span key={t.id}>
+        {i > 0 && ", "}
+        <button className="link small" onClick={() => openTask(t.key)}>
+          {t.key}
+        </button>
+      </span>
+    ));
+  return (
+    <div className="sprint-insight">
+      <Burndown report={report} />
+      <p className="small">
+        <strong>{report.done.length}</strong> done{report.done.length > 0 && <>: {keys(report.done)}</>} · <strong>{report.not_done.length}</strong> not done
+        {report.added.length > 0 && (
+          <>
+            {" "}· <strong>{report.added.length}</strong> added after the start: {keys(report.added)}
+          </>
+        )}
+        {report.minutes > 0 && ` · ${hm(report.minutes)} logged`}
+      </p>
+      <div className="head-actions">
+        <button
+          className="link small"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              setSummary((await api.aiSprintSummary(sprint.id)).summary);
+            } catch (e) {
+              onError(e);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <Icon name="sparkle" size={14} /> {busy ? "Summarizing…" : "Summarize with AI"}
+        </button>
+        {sprint.state !== "active" && (
+          <button className="link small" onClick={() => setOpen(false)}>
+            Hide
+          </button>
+        )}
+      </div>
+      {summary && <Markdown className="ai-answer" text={summary} onTask={openTask} />}
+    </div>
+  );
+}
+
+function PastSprints({ api, project, onError, openTask }: { api: Api; project: Project; onError: (e: unknown) => void; openTask: (k: string) => void }) {
+  const [closed, setClosed] = useState<Sprint[]>([]);
+  useEffect(() => {
+    api
+      .sprints(project.key, true)
+      .then((all) => setClosed(all.filter((s) => s.state === "closed")))
+      .catch(onError);
+  }, [api, project.key, onError]);
+  if (!closed.length) return null;
+  return (
+    <details className="past-sprints">
+      <summary className="label">Completed sprints ({closed.length})</summary>
+      {closed.map((s) => (
+        <section key={s.id} className="sprint-section closed">
+          <h3>
+            {s.name} <span className="muted small">{s.start ?? "?"} → {s.end ?? "?"}</span>
+          </h3>
+          <SprintInsight api={api} sprint={s} onError={onError} openTask={openTask} />
+        </section>
+      ))}
+    </details>
   );
 }
 
@@ -448,11 +556,18 @@ function ProjectSettings({ api, project, onError, onSaved, go }: {
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
   const [statuses, setStatuses] = useState<Status[]>(project.statuses);
+  const [fields, setFields] = useState<(FieldDef & { optionsText?: string })[]>(
+    (project.fields ?? []).map((f) => ({ ...f, optionsText: (f.options ?? []).join(", ") })),
+  );
   const [saved, setSaved] = useState(false);
 
   async function save() {
     try {
-      await api.updateProject(project.key, { name, description, statuses });
+      const defs = fields.map(({ optionsText, ...f }) => ({
+        ...f,
+        options: f.type === "select" ? (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) : undefined,
+      }));
+      await api.updateProject(project.key, { name, description, statuses, fields: defs });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
       onSaved();
@@ -509,6 +624,37 @@ function ProjectSettings({ api, project, onError, onSaved, go }: {
         </ul>
         <button className="link small" onClick={() => setStatuses((s) => [...s.slice(0, -1), { id: "", name: "New status", category: "doing" }, ...s.slice(-1)])}>
           <Icon name="plus" size={14} /> Add a status
+        </button>
+      </section>
+      <section className="card setting">
+        <h2>Custom fields</h2>
+        <p className="muted small">Extra details every task in {project.key} can have (customer, environment, deal size...). Tick "card" to show it on the board.</p>
+        <ul className="status-edit">
+          {fields.map((f, i) => {
+            const set = (patch: Partial<FieldDef & { optionsText: string }>) => setFields((x) => x.map((y, j) => (j === i ? { ...y, ...patch } : y)));
+            return (
+              <li key={i} className="field-edit">
+                <input value={f.name} aria-label="Field name" onChange={(e) => set({ name: e.target.value })} />
+                <select value={f.type} aria-label="Field type" onChange={(e) => set({ type: e.target.value as FieldDef["type"] })}>
+                  <option value="text">Text</option>
+                  <option value="number">Number</option>
+                  <option value="date">Date</option>
+                  <option value="select">Choice</option>
+                  <option value="checkbox">Yes/no</option>
+                </select>
+                {f.type === "select" && <input value={f.optionsText ?? ""} placeholder="Options, comma-separated" aria-label="Options" onChange={(e) => set({ optionsText: e.target.value })} />}
+                <label className="toggle small">
+                  <input type="checkbox" checked={!!f.card} onChange={(e) => set({ card: e.target.checked })} /> card
+                </label>
+                <button className="link danger" aria-label={`Remove ${f.name}`} onClick={() => setFields((x) => x.filter((_, j) => j !== i))}>
+                  <Icon name="close" size={14} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <button className="link small" onClick={() => setFields((x) => [...x, { id: "", name: "New field", type: "text", optionsText: "" }])}>
+          <Icon name="plus" size={14} /> Add a field
         </button>
       </section>
       <div className="head-actions">

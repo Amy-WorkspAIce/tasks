@@ -76,7 +76,7 @@ export class Api {
   projects = (archived = false) => this.request<Project[]>(`/api/projects${archived ? "?archived=true" : ""}`);
   project = (key: string) => this.request<Project & { sprints: Sprint[] }>(`/api/projects/${key}`);
   createProject = (body: { key: string; name: string; description?: string }) => this.send<Project>("POST", "/api/projects", body);
-  updateProject = (key: string, body: Partial<{ name: string; description: string; statuses: Status[]; archived: boolean }>) =>
+  updateProject = (key: string, body: Partial<{ name: string; description: string; statuses: Status[]; fields: FieldDef[]; archived: boolean }>) =>
     this.send<Project>("PATCH", `/api/projects/${key}`, body);
 
   sprints = (key: string, closed = false) => this.request<Sprint[]>(`/api/projects/${key}/sprints${closed ? "?closed=true" : ""}`);
@@ -110,11 +110,64 @@ export class Api {
   restoreNote = (id: string) => this.send<Note>("POST", `/api/notes/${id}/restore`);
   purgeNote = (id: string) => this.send<void>("DELETE", `/api/notes/${id}?forever=true`);
 
+  snooze = (ref: string, body: { minutes?: number; until?: "tomorrow" }) => this.send<Task>("POST", `/api/tasks/${ref}/snooze`, body);
+  addRelation = (ref: string, relation: RelationKind, other: string) =>
+    this.send<TaskDetail>("POST", `/api/tasks/${ref}/relations`, { relation, other });
+  deleteRelation = (ref: string, id: string) => this.send<void>("DELETE", `/api/tasks/${ref}/relations/${id}`);
+  timer = () => this.request<{ running: RunningTimer | null; now: number }>("/api/timer");
+  startTimer = (ref: string) => this.send<RunningTimer>("POST", `/api/tasks/${ref}/timer`);
+  stopTimer = () => this.send<{ stopped: RunningTimer | null }>("POST", "/api/timer/stop");
+  logTime = (ref: string, body: { minutes: number; note?: string; day?: string }) => this.send<TimeEntry>("POST", `/api/tasks/${ref}/time`, body);
+  deleteTime = (ref: string, id: string) => this.send<void>("DELETE", `/api/tasks/${ref}/time/${id}`);
+  sprintReport = (id: string) => this.request<SprintReport>(`/api/sprints/${id}/report`);
+  settings = () => this.request<AppSettings>("/api/settings");
+  saveSettings = (body: Partial<AppSettings & { ntfy_token: string | null }>) => this.send<AppSettings>("PUT", "/api/settings", body);
+  testNtfy = () => this.send<{ sent: boolean }>("POST", "/api/settings/ntfy/test");
+  aiModels = () => this.request<{ configured: boolean; models: string[]; selected: string | null; error?: string }>("/api/ai/models");
+  aiBreakdown = (task: string) => this.send<{ subtasks: { title: string; description: string }[] }>("POST", "/api/ai/breakdown", { task });
+  aiDescribe = (task: string) => this.send<{ description: string }>("POST", "/api/ai/describe", { task });
+  aiSprintSummary = (sprint: string) => this.send<{ summary: string }>("POST", "/api/ai/sprint-summary", { sprint });
+  aiPlanDay = () => this.send<{ plan: string }>("POST", "/api/ai/plan-day");
+  aiNoteTasks = (note: string) =>
+    this.send<{ tasks: { title: string; due?: string; priority?: Priority; assignee?: string }[] }>("POST", "/api/ai/note-tasks", { note });
+
   search = (q: string) => this.request<{ tasks: Task[]; notes: NoteSummary[] }>(`/api/search?q=${encodeURIComponent(q)}`);
   trash = () => this.request<{ tasks: Task[]; notes: NoteSummary[] }>("/api/trash");
 }
 
-export type SystemInfo = { version: string; ai: boolean; trash_days: number; today: string };
+export type SystemInfo = { version: string; ai: boolean; trash_days: number; today: string; now: string; timezone: string };
+
+export type FieldDef = { id: string; name: string; type: "text" | "number" | "date" | "select" | "checkbox"; options?: string[]; card?: boolean };
+
+export type RepeatRule = { unit: "day" | "week" | "month" | "year"; every: number; days?: number[]; monthday?: number; from: "due" | "done" };
+
+export type Link = { url: string; title: string; kind: "docs" | "sheets" | "slides" | "link" };
+
+export type RelationKind = "blocks" | "blocked_by" | "duplicates" | "duplicated_by" | "relates";
+
+export type TimeEntry = { id: string; task_id: string; start: number | null; end: number | null; minutes: number | null; day: string; note: string; author: string };
+
+export type RunningTimer = TimeEntry & { key: string; title: string };
+
+export type SprintReport = {
+  sprint: Sprint;
+  unit: "points" | "tasks";
+  days: { date: string; remaining: number | null; ideal: number }[];
+  committed: number;
+  done: Brief[];
+  not_done: Brief[];
+  added: Brief[];
+  minutes: number;
+};
+
+export type AppSettings = {
+  ntfy_url?: string | null;
+  ntfy_token_set?: boolean;
+  digest_enabled?: boolean;
+  digest_time?: string | null;
+  app_url?: string | null;
+  ai_model?: string | null;
+};
 
 export type Status = { id: string; name: string; category: "todo" | "doing" | "done" };
 
@@ -124,6 +177,7 @@ export type Project = {
   name: string;
   description: string;
   statuses: Status[];
+  fields: FieldDef[];
   archived_at: number | null;
 };
 
@@ -167,9 +221,17 @@ export type Task = {
   deleted_at: number | null;
   subtasks: number;
   comment_count: number;
+  repeat: RepeatRule | null;
+  series_id: string | null;
+  remind_at: string | null;
+  reminded: boolean;
+  custom: Record<string, string | number | boolean>;
+  links: Link[];
+  blocked: boolean;
+  minutes: number;
 };
 
-export type Brief = Pick<Task, "id" | "key" | "title" | "status" | "priority" | "assignee" | "due" | "done_at" | "type">;
+export type Brief = Pick<Task, "id" | "key" | "title" | "status" | "priority" | "assignee" | "due" | "done_at" | "type" | "blocked">;
 
 export type Comment = { id: string; task_id: string; author: string; body: string; created_at: number };
 
@@ -179,6 +241,9 @@ export type TaskDetail = Task & {
   children: Brief[];
   parent: Brief | null;
   sprint: Sprint | null;
+  repeat_text: string;
+  relations: { id: string; relation: string; task: Brief }[];
+  time_entries: TimeEntry[];
 };
 
 export type NoteSummary = {
@@ -195,7 +260,22 @@ export type NoteSummary = {
 
 export type Note = Omit<NoteSummary, "preview"> & { body: string };
 
-export type ChangeEvent = { kind: "task" | "note" | "project" | "sprint"; type: string; id: string; project?: string; by?: string; client?: string | null };
+export type ChangeEvent = {
+  kind: "task" | "note" | "project" | "sprint" | "reminder" | "timer";
+  type: string;
+  id: string;
+  project?: string;
+  by?: string;
+  client?: string | null;
+  key?: string;
+  title?: string;
+  due?: string | null;
+};
+
+export function hm(minutes: number): string {
+  const m = Math.round(minutes);
+  return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`;
+}
 
 export function whoDid(by: string): string {
   return by === "amy" ? "Amy" : by === "you" || by === "me" ? "You" : by;

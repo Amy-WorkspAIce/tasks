@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { ago, person, whoDid, type Api, type Project, type Sprint, type Task, type TaskDetail } from "../api";
-import { Markdown, PRIORITIES, PriorityMark } from "../components";
+import { ago, hm, localToday, person, whoDid, type Api, type FieldDef, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
+import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark } from "../components";
 import { Icon } from "../icons";
 
 type Props = {
@@ -16,8 +16,19 @@ type Props = {
 const FIELD_NAMES: Record<string, string> = {
   title: "title", description: "description", type: "type", status: "status", priority: "priority",
   assignee: "assignee", labels: "labels", due: "due date", estimate: "estimate", sprint_id: "sprint",
-  parent_id: "parent", checklist: "checklist",
+  parent_id: "parent", checklist: "checklist", repeat: "repeat", remind_at: "reminder", custom: "fields",
+  links: "links", relation: "link",
 };
+
+const REPEATS: [string, string][] = [
+  ["", "Doesn't repeat"],
+  ["daily", "Every day"],
+  ["weekdays", "Every weekday"],
+  ["weekly", "Every week"],
+  ["every 2 weeks", "Every 2 weeks"],
+  ["monthly", "Every month"],
+  ["yearly", "Every year"],
+];
 
 /** A task's details, editable in place; every change saves straight away. */
 export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask, version }: Props) {
@@ -30,6 +41,8 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
   const [newItem, setNewItem] = useState("");
   const [newSub, setNewSub] = useState("");
   const [missing, setMissing] = useState(false);
+  const [aiBusy, setAiBusy] = useState("");
+  const [suggested, setSuggested] = useState<{ title: string; description: string; pick: boolean }[] | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -77,6 +90,18 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
   const statuses = project?.statuses ?? [];
   const done = statuses.find((s) => s.id === task.status)?.category === "done";
   const checks = task.checklist;
+  const fields: FieldDef[] = project?.fields ?? [];
+
+  async function ai<T>(name: string, f: () => Promise<T>): Promise<T | undefined> {
+    setAiBusy(name);
+    try {
+      return await f();
+    } catch (e) {
+      onError(e);
+    } finally {
+      setAiBusy("");
+    }
+  }
 
   return (
     <Shell onClose={onClose} head={<span className="task-key">{task.key}</span>}>
@@ -160,6 +185,26 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
           />
         </label>
         <label>
+          <span>Repeat</span>
+          <RepeatInput value={task.repeat_text} onChange={(v) => void save({ repeat: v as never })} />
+        </label>
+        <label>
+          <span>Reminder</span>
+          <input
+            type="datetime-local"
+            value={task.remind_at ?? ""}
+            className={task.reminded ? "muted" : ""}
+            title={task.reminded ? "Already sent" : ""}
+            onChange={(e) => void save({ remind_at: e.target.value || null })}
+          />
+        </label>
+        {fields.map((f) => (
+          <label key={f.id}>
+            <span>{f.name}</span>
+            <FieldInput def={f} value={task.custom[f.id]} onChange={(v) => void save({ custom: { [f.id]: v } } as never)} />
+          </label>
+        ))}
+        <label>
           <span>Labels</span>
           <input
             defaultValue={task.labels.map((l) => `#${l}`).join(" ")}
@@ -185,11 +230,27 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
       <section className="drawer-section">
         <div className="section-head">
           <h3 className="label">Description</h3>
-          {!editingDesc && (
-            <button className="link small" onClick={() => setEditingDesc(true)}>
-              <Icon name="edit" size={14} /> Edit
+          <span className="head-actions">
+            <button
+              className="link small"
+              disabled={!!aiBusy}
+              title="Draft a description with acceptance criteria (AI)"
+              onClick={async () => {
+                const r = await ai("describe", () => api.aiDescribe(task.key));
+                if (r) {
+                  setDesc(r.description);
+                  setEditingDesc(true);
+                }
+              }}
+            >
+              <Icon name="sparkle" size={14} /> {aiBusy === "describe" ? "Writing…" : "Draft"}
             </button>
-          )}
+            {!editingDesc && (
+              <button className="link small" onClick={() => setEditingDesc(true)}>
+                <Icon name="edit" size={14} /> Edit
+              </button>
+            )}
+          </span>
         </div>
         {editingDesc ? (
           <>
@@ -267,7 +328,59 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
       </section>
 
       <section className="drawer-section">
-        <h3 className="label">Subtasks {task.children.length > 0 && <span className="muted">{task.children.length}</span>}</h3>
+        <div className="section-head">
+          <h3 className="label">Subtasks {task.children.length > 0 && <span className="muted">{task.children.length}</span>}</h3>
+          <button
+            className="link small"
+            disabled={!!aiBusy}
+            title="Suggest subtasks (AI)"
+            onClick={async () => {
+              const r = await ai("breakdown", () => api.aiBreakdown(task.key));
+              if (r) setSuggested(r.subtasks.map((x) => ({ ...x, pick: true })));
+            }}
+          >
+            <Icon name="sparkle" size={14} /> {aiBusy === "breakdown" ? "Thinking…" : "Break down"}
+          </button>
+        </div>
+        {suggested && (
+          <div className="suggest">
+            <p className="muted small">Suggested subtasks: untick any you don't want.</p>
+            <ul>
+              {suggested.map((x, i) => (
+                <li key={i}>
+                  <label>
+                    <input type="checkbox" checked={x.pick} onChange={() => setSuggested((s) => s!.map((y, j) => (j === i ? { ...y, pick: !y.pick } : y)))} />
+                    <span>
+                      {x.title}
+                      {x.description && <span className="muted small"> · {x.description}</span>}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div className="head-actions">
+              <button
+                className="primary"
+                onClick={async () => {
+                  if (!project) return;
+                  try {
+                    for (const x of suggested.filter((y) => y.pick))
+                      await api.createTask({ project: project.key, title: x.title, description: x.description, parent_id: task.id, sprint_id: task.sprint_id });
+                    setSuggested(null);
+                    void load();
+                  } catch (e) {
+                    onError(e);
+                  }
+                }}
+              >
+                Create {suggested.filter((y) => y.pick).length}
+              </button>
+              <button className="secondary" onClick={() => setSuggested(null)}>
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
         <ul className="subtasks">
           {task.children.map((c) => (
             <li key={c.id} className={c.done_at ? "done" : ""}>
@@ -295,6 +408,10 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
           <input value={newSub} onChange={(e) => setNewSub(e.target.value)} placeholder="Add a subtask" aria-label="New subtask" />
         </form>
       </section>
+
+      <Relations api={api} task={task} openTask={openTask} onError={onError} reload={load} />
+      <Pages task={task} save={save} />
+      <TimeSection api={api} task={task} onError={onError} reload={load} />
 
       <section className="drawer-section">
         <h3 className="label">Comments</h3>
@@ -445,4 +562,247 @@ function Shell({ children, onClose, head }: { children: React.ReactNode; onClose
       </aside>
     </>
   );
+}
+
+function RepeatInput({ value, onChange }: { value: string; onChange: (v: string | null) => void }) {
+  const preset = REPEATS.find(([, label]) => label.toLowerCase() === value.toLowerCase());
+  const [custom, setCustom] = useState(!!value && !preset);
+  if (custom)
+    return (
+      <input
+        autoFocus={!value}
+        defaultValue={value}
+        placeholder="every monday and thursday"
+        title="daily, weekdays, every monday, every 2 weeks, every month on the 1st, yearly, every 3 days after done"
+        onBlur={(e) => {
+          const v = e.target.value.trim();
+          if (!v) setCustom(false);
+          if (v !== value) onChange(v || null);
+        }}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+    );
+  return (
+    <select
+      value={preset ? preset[0] : value ? "__custom" : ""}
+      onChange={(e) => {
+        if (e.target.value === "__custom") setCustom(true);
+        else onChange(e.target.value || null);
+      }}
+    >
+      {REPEATS.map(([v, label]) => (
+        <option key={v} value={v}>
+          {label}
+        </option>
+      ))}
+      {value && !preset && <option value="__current">{value}</option>}
+      <option value="__custom">Custom…</option>
+    </select>
+  );
+}
+
+function FieldInput({ def, value, onChange }: { def: FieldDef; value: string | number | boolean | undefined; onChange: (v: string | number | boolean | null) => void }) {
+  if (def.type === "checkbox")
+    return <input type="checkbox" className="field-check" checked={!!value} onChange={(e) => onChange(e.target.checked)} />;
+  if (def.type === "select")
+    return (
+      <select value={String(value ?? "")} onChange={(e) => onChange(e.target.value || null)}>
+        <option value="">—</option>
+        {(def.options ?? []).map((o) => (
+          <option key={o}>{o}</option>
+        ))}
+      </select>
+    );
+  return (
+    <input
+      type={def.type === "number" ? "number" : def.type === "date" ? "date" : "text"}
+      defaultValue={value === undefined ? "" : String(value)}
+      key={String(value)}
+      onBlur={(e) => {
+        const v = e.target.value;
+        if (v !== String(value ?? "")) onChange(v === "" ? null : v);
+      }}
+    />
+  );
+}
+
+const RELATION_OPTIONS: [RelationKind, string][] = [
+  ["blocked_by", "is blocked by"],
+  ["blocks", "blocks"],
+  ["relates", "relates to"],
+  ["duplicates", "duplicates"],
+  ["duplicated_by", "is duplicated by"],
+];
+
+function Relations({ api, task, openTask, onError, reload }: { api: Api; task: TaskDetail; openTask: (k: string) => void; onError: (e: unknown) => void; reload: () => Promise<void> }) {
+  const [kind, setKind] = useState<RelationKind>("blocked_by");
+  const [other, setOther] = useState("");
+  return (
+    <section className="drawer-section">
+      <h3 className="label">Linked tasks {task.blocked && <span className="blocked-mark">Blocked</span>}</h3>
+      {task.relations.length > 0 && (
+        <ul className="subtasks">
+          {task.relations.map((r) => (
+            <li key={r.id} className={r.task.done_at ? "done" : ""}>
+              <span className="muted small rel-name">{r.relation}</span>
+              <button className="link" onClick={() => openTask(r.task.key)}>
+                <span className="task-key">{r.task.key}</span> {r.task.title}
+              </button>
+              <button
+                className="link small"
+                aria-label={`Remove the link to ${r.task.key}`}
+                onClick={async () => {
+                  try {
+                    await api.deleteRelation(task.key, r.id);
+                    void reload();
+                  } catch (e) {
+                    onError(e);
+                  }
+                }}
+              >
+                <Icon name="close" size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="inline-add rel-add"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!other.trim()) return;
+          try {
+            await api.addRelation(task.key, kind, other.trim().toUpperCase());
+            setOther("");
+            void reload();
+          } catch (err) {
+            onError(err);
+          }
+        }}
+      >
+        <select value={kind} onChange={(e) => setKind(e.target.value as RelationKind)} aria-label="Kind of link">
+          {RELATION_OPTIONS.map(([v, label]) => (
+            <option key={v} value={v}>
+              This task {label}
+            </option>
+          ))}
+        </select>
+        <input value={other} onChange={(e) => setOther(e.target.value)} placeholder="Task key, like WEB-12" aria-label="Other task" />
+      </form>
+    </section>
+  );
+}
+
+function Pages({ task, save }: { task: TaskDetail; save: (f: Partial<Task>) => Promise<void> }) {
+  const [url, setUrl] = useState("");
+  const [title, setTitle] = useState("");
+  return (
+    <section className="drawer-section">
+      <h3 className="label">Documents and links</h3>
+      {task.links.length > 0 && (
+        <ul className="subtasks">
+          {task.links.map((l, i) => (
+            <li key={i}>
+              <a className="link page-link" href={l.url} target="_blank" rel="noopener noreferrer">
+                <Icon name={LINK_ICONS[l.kind]} size={14} /> {l.title}
+              </a>
+              <button className="link small" aria-label={`Remove ${l.title}`} onClick={() => void save({ links: task.links.filter((_, j) => j !== i) })}>
+                <Icon name="close" size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="inline-add page-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!url.trim()) return;
+          void save({ links: [...task.links, { url: url.trim(), title: title.trim() }] as never });
+          setUrl("");
+          setTitle("");
+        }}
+      >
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Paste a link to a doc, sheet, deck or page" aria-label="Link address" />
+        {url && <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title (optional)" aria-label="Link title" />}
+        {url && (
+          <button className="secondary" type="submit">
+            Add
+          </button>
+        )}
+      </form>
+    </section>
+  );
+}
+
+function TimeSection({ api, task, onError, reload }: { api: Api; task: TaskDetail; onError: (e: unknown) => void; reload: () => Promise<void> }) {
+  const [minutes, setMinutes] = useState("");
+  const [note, setNote] = useState("");
+  const running = task.time_entries.find((e) => e.start !== null && e.end === null);
+  const act = async (f: () => Promise<unknown>) => {
+    try {
+      await f();
+      void reload();
+    } catch (e) {
+      onError(e);
+    }
+  };
+  return (
+    <section className="drawer-section">
+      <div className="section-head">
+        <h3 className="label">Time {task.minutes > 0 && <span className="muted">{hm(task.minutes)}</span>}</h3>
+        {running ? (
+          <button className="secondary" onClick={() => void act(() => api.stopTimer())}>
+            <Icon name="stop" size={14} /> Stop timer
+          </button>
+        ) : (
+          <button className="secondary" onClick={() => void act(() => api.startTimer(task.key))}>
+            <Icon name="timer" size={14} /> Start timer
+          </button>
+        )}
+      </div>
+      {task.time_entries.length > 0 && (
+        <ul className="time-list">
+          {task.time_entries.map((e) => (
+            <li key={e.id} className="small">
+              <span>{e.day}</span>
+              <strong>{e.end === null && e.start !== null ? "running" : hm(e.minutes ?? 0)}</strong>
+              <span className="muted">{e.note || (e.start !== null ? "timer" : "")}</span>
+              <span className="muted">{whoDid(e.author)}</span>
+              <button className="link small" aria-label="Delete time entry" onClick={() => void act(() => api.deleteTime(task.key, e.id))}>
+                <Icon name="close" size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="inline-add time-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const m = parseDuration(minutes);
+          if (!m) return onError(new Error('Enter time like "45", "1h 30m" or "1.5h".'));
+          void act(() => api.logTime(task.key, { minutes: m, note, day: localToday() }));
+          setMinutes("");
+          setNote("");
+        }}
+      >
+        <input value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="Log time: 45, 1h 30m" aria-label="Time spent" />
+        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="What on (optional)" aria-label="Note" />
+        <button className="secondary" type="submit" disabled={!minutes.trim()}>
+          Log
+        </button>
+      </form>
+    </section>
+  );
+}
+
+/** "45" / "45m" → 45, "1h 30m" → 90, "1.5h" → 90. */
+function parseDuration(text: string): number | null {
+  const t = text.trim().toLowerCase();
+  if (/^\d+(\.\d+)?$/.test(t)) return Number(t);
+  const h = /(\d+(?:\.\d+)?)\s*h/.exec(t);
+  const m = /(\d+)\s*m/.exec(t);
+  const total = (h ? Number(h[1]) * 60 : 0) + (m ? Number(m[1]) : 0);
+  return total > 0 ? total : null;
 }

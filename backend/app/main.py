@@ -12,9 +12,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__, routes, tools
+from app.ai import AIClient
+from app.assist import Assistant
 from app.config import Settings, get_settings
 from app.db import Database
 from app.mcp import McpServer
+from app.notify import Notifier
 from app.security import load_or_create_api_key
 from app.service import Events, Tracker
 
@@ -27,11 +30,13 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        sweeper = asyncio.create_task(_empty_trash_daily(app))
+        loops = [asyncio.create_task(_empty_trash_daily(app)),
+                 asyncio.create_task(app.state.notifier.run())]  # fmt: skip
         yield
-        sweeper.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await sweeper
+        for loop in loops:
+            loop.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await loop
         await app.state.http.aclose()
 
     app = FastAPI(title="Tasks", version=__version__, lifespan=lifespan)
@@ -40,6 +45,9 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.http = http or httpx.AsyncClient(timeout=30)
     app.state.tracker = Tracker(Database(settings.data_dir / "tasks.db"), Events())
     app.state.tracker.ensure_default()
+    app.state.notifier = Notifier(app.state.tracker, lambda: app.state.http)
+    app.state.ai = AIClient(settings.ai_url, settings.ai_key, app.state.http)
+    app.state.assistant = Assistant(app.state.tracker, app.state.ai)
     app.state.mcp = McpServer(
         "Tasks", __version__, tools.INSTRUCTIONS, tools.tools(app.state.tracker)
     )

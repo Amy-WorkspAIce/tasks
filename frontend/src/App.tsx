@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Api, AuthError, CLIENT, getApiKey, setApiKey, type Project } from "./api";
+import { Api, AuthError, CLIENT, getApiKey, hm, setApiKey, type Project, type RunningTimer } from "./api";
 import { follow } from "./events";
 import { Icon } from "./icons";
 import { SearchView, TrashView } from "./views/ListsView";
@@ -60,6 +60,7 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
+  const [reminders, setReminders] = useState<{ key: string; title: string; due?: string | null }[]>([]);
 
   useEffect(() => {
     fetch("/health")
@@ -96,6 +97,22 @@ export function App() {
   useEffect(() => {
     if (!key) return;
     return follow(api, (e) => {
+      if (e.kind === "reminder" && e.key) {
+        // A reminder: a toast here, and a system notification if the browser allows it.
+        setReminders((r) => [...r.filter((x) => x.key !== e.key), { key: e.key!, title: e.title ?? "", due: e.due }]);
+        try {
+          if ("Notification" in window && Notification.permission === "granted") {
+            const n = new Notification(`${e.key}: ${e.title}`, { body: e.due ? `Due ${e.due}` : "Reminder", tag: e.key });
+            n.onclick = () => {
+              window.focus();
+              openTask(e.key!);
+            };
+          }
+        } catch {
+          // Notifications unavailable (insecure origin or blocked): the toast is enough.
+        }
+        return;
+      }
       setVersion((v) => v + 1);
       if (e.kind === "project") loadProjects();
       if (e.by === "amy" && e.client !== CLIENT) {
@@ -103,7 +120,7 @@ export function App() {
         setTimeout(() => setToast(""), 4000);
       }
     });
-  }, [api, key, loadProjects]);
+  }, [api, key, loadProjects]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = useCallback((r: Route, replace = false) => {
     const t = taskParam();
@@ -160,6 +177,7 @@ export function App() {
           <Icon name="search" size={14} />
           <input type="search" placeholder="Search" aria-label="Search tasks and notes" value={search} onChange={(e) => setSearch(e.target.value)} />
         </form>
+        <SidebarTimer api={api} version={version} openTask={(k) => openTask(k)} onError={onError} />
         <nav>
           {navButton({ view: "today" }, "sun", "My day", route.view === "today")}
           {navButton({ view: "notes" }, "note", "Notes", route.view === "notes")}
@@ -232,6 +250,87 @@ export function App() {
           {toast}
         </div>
       )}
+      {reminders.length > 0 && (
+        <div className="reminders" role="alert">
+          {reminders.map((r) => {
+            const close = () => setReminders((x) => x.filter((y) => y.key !== r.key));
+            const snooze = async (body: { minutes?: number; until?: "tomorrow" }) => {
+              try {
+                await api.snooze(r.key, body);
+                close();
+              } catch (e) {
+                onError(e);
+              }
+            };
+            return (
+              <div key={r.key} className="reminder card">
+                <div className="reminder-head">
+                  <Icon name="bell" />
+                  <button className="link" onClick={() => openTask(r.key)}>
+                    <span className="task-key">{r.key}</span> {r.title}
+                  </button>
+                  <button className="link small" aria-label="Dismiss" onClick={close}>
+                    <Icon name="close" size={14} />
+                  </button>
+                </div>
+                <div className="reminder-actions">
+                  <span className="muted small">Snooze</span>
+                  <button className="secondary" onClick={() => void snooze({ minutes: 10 })}>10 min</button>
+                  <button className="secondary" onClick={() => void snooze({ minutes: 60 })}>1 hour</button>
+                  <button className="secondary" onClick={() => void snooze({ until: "tomorrow" })}>Tomorrow</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The running timer, if any: which task, how long so far, and a stop button. */
+function SidebarTimer({ api, version, openTask, onError }: { api: Api; version: number; openTask: (k: string) => void; onError: (e: unknown) => void }) {
+  const [running, setRunning] = useState<RunningTimer | null>(null);
+  const [offset, setOffset] = useState(0); // server clock minus this one
+  const [, tick] = useState(0);
+  useEffect(() => {
+    api
+      .timer()
+      .then((t) => {
+        setRunning(t.running);
+        setOffset(t.now - Date.now() / 1000);
+      })
+      .catch(() => {});
+  }, [api, version]);
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [running]);
+  if (!running || running.start === null) return null;
+  const secs = Math.max(0, Date.now() / 1000 + offset - running.start);
+  const clock = `${Math.floor(secs / 3600)}:${String(Math.floor((secs % 3600) / 60)).padStart(2, "0")}:${String(Math.floor(secs % 60)).padStart(2, "0")}`;
+  return (
+    <div className="side-timer" title={`Timing ${running.key} (${hm(secs / 60)})`}>
+      <Icon name="timer" size={14} />
+      <button className="link" onClick={() => openTask(running.key)}>
+        <span className="task-key">{running.key}</span> {running.title}
+      </button>
+      <span className="timer-clock">{clock}</span>
+      <button
+        className="link small"
+        aria-label="Stop the timer"
+        onClick={async () => {
+          try {
+            await api.stopTimer();
+            setRunning(null);
+          } catch (e) {
+            onError(e);
+          }
+        }}
+      >
+        <Icon name="stop" size={14} />
+      </button>
     </div>
   );
 }
