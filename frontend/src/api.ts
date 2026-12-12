@@ -74,7 +74,7 @@ export class Api {
   system = () => this.request<SystemInfo>("/api/system");
 
   projects = (archived = false) => this.request<Project[]>(`/api/projects${archived ? "?archived=true" : ""}`);
-  project = (key: string) => this.request<Project & { sprints: Sprint[] }>(`/api/projects/${key}`);
+  project = (key: string) => this.request<Project & { sprints: Sprint[]; watching?: boolean }>(`/api/projects/${key}`);
   createProject = (body: { key: string; name: string; description?: string }) => this.send<Project>("POST", "/api/projects", body);
   updateProject = (key: string, body: Partial<{ name: string; description: string; statuses: Status[]; fields: FieldDef[]; archived: boolean }>) =>
     this.send<Project>("PATCH", `/api/projects/${key}`, body);
@@ -121,6 +121,27 @@ export class Api {
   deleteTime = (ref: string, id: string) => this.send<void>("DELETE", `/api/tasks/${ref}/time/${id}`);
   sprintReport = (id: string) => this.request<SprintReport>(`/api/sprints/${id}/report`);
   settings = () => this.request<AppSettings>("/api/settings");
+
+  // ---- push: activity, watches, notifications, webhooks ----
+  activity = (q: { project?: string; task?: string; types?: string; before?: number; limit?: number } = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") p.set(k, String(v));
+    return this.request<{ events: PushEvent[]; last_id: number }>(`/api/activity?${p}`);
+  };
+  eventTypes = () => this.request<Record<string, string>>("/api/event-types");
+  watch = (target: string, events?: string[]) => this.send<Watch>("POST", "/api/watches", { target, events });
+  unwatch = (target: string) => this.send<void>("DELETE", `/api/watches?target=${encodeURIComponent(target)}`);
+  watches = () => this.request<Watch[]>("/api/watches?watcher=me");
+  notifications = (unread = false) => this.request<{ notifications: AppNotification[]; unread: number }>(`/api/notifications?unread=${unread}`);
+  readNotifications = (ids?: number[]) => this.send<{ unread: number }>("POST", "/api/notifications/read", { ids });
+  webhooks = () => this.request<Webhook[]>("/api/webhooks");
+  webhook = (id: string, reveal = false) => this.request<Webhook & { deliveries: Delivery[] }>(`/api/webhooks/${id}?reveal=${reveal}`);
+  createWebhook = (body: { name: string; url: string; events: string[]; project?: string | null }) => this.send<Webhook>("POST", "/api/webhooks", body);
+  updateWebhook = (id: string, body: Partial<{ name: string; url: string; events: string[]; project: string | null; active: boolean; rotate_secret: boolean }>) =>
+    this.send<Webhook>("PATCH", `/api/webhooks/${id}`, body);
+  deleteWebhook = (id: string) => this.send<void>("DELETE", `/api/webhooks/${id}`);
+  testWebhook = (id: string) => this.send<Delivery>("POST", `/api/webhooks/${id}/test`);
+  redeliver = (id: string) => this.send<Delivery>("POST", `/api/deliveries/${id}/redeliver`);
   saveSettings = (body: Partial<AppSettings & { ntfy_token: string | null }>) => this.send<AppSettings>("PUT", "/api/settings", body);
   testNtfy = () => this.send<{ sent: boolean }>("POST", "/api/settings/ntfy/test");
   aiModels = () => this.request<{ configured: boolean; models: string[]; selected: string | null; error?: string }>("/api/ai/models");
@@ -167,6 +188,56 @@ export type AppSettings = {
   digest_time?: string | null;
   app_url?: string | null;
   ai_model?: string | null;
+  watch_assigned?: boolean | null;
+};
+
+export type PushEvent = {
+  id: number;
+  type: string;
+  types: string[];
+  kind: string;
+  by: string;
+  at: string;
+  task?: { id: string; key: string; title: string; status_name: string; assignee: string; done: boolean };
+  project?: { id: string; key: string; name: string };
+  sprint?: { id: string; name: string };
+  note?: { id: string; title: string };
+  changes: { field: string; old: unknown; new: unknown }[];
+  comment?: { body: string };
+  link?: { relation?: string; other: string };
+  minutes?: number;
+};
+
+export type Watch = { id: string; watcher: string; target_type: "task" | "project"; target_id: string; events: string[]; target?: { key: string; title?: string; name?: string } | null };
+
+export type AppNotification = { id: number; title: string; message: string; task_key: string | null; created_at: number; read_at: number | null };
+
+export type Webhook = {
+  id: string;
+  name: string;
+  url: string;
+  secret: string;
+  events: string[];
+  project_id: string | null;
+  task_id: string | null;
+  active: boolean;
+  failures: number;
+  disabled_reason: string | null;
+  last_status: number | null;
+  last_at: number | null;
+  created_at: number;
+};
+
+export type Delivery = {
+  id: string;
+  event_id: number;
+  event_type?: string;
+  status: "pending" | "sending" | "ok" | "failed";
+  attempts: number;
+  next_at: number;
+  response_status: number | null;
+  error: string | null;
+  created_at: number;
 };
 
 export type Status = { id: string; name: string; category: "todo" | "doing" | "done" };
@@ -244,6 +315,8 @@ export type TaskDetail = Task & {
   repeat_text: string;
   relations: { id: string; relation: string; task: Brief }[];
   time_entries: TimeEntry[];
+  watchers?: string[];
+  watching?: boolean;
 };
 
 export type NoteSummary = {
@@ -261,7 +334,7 @@ export type NoteSummary = {
 export type Note = Omit<NoteSummary, "preview"> & { body: string };
 
 export type ChangeEvent = {
-  kind: "task" | "note" | "project" | "sprint" | "reminder" | "timer";
+  kind: "task" | "note" | "project" | "sprint" | "reminder" | "timer" | "notification";
   type: string;
   id: string;
   project?: string;
@@ -270,6 +343,8 @@ export type ChangeEvent = {
   key?: string;
   title?: string;
   due?: string | null;
+  watcher?: string;
+  message?: string;
 };
 
 export function hm(minutes: number): string {

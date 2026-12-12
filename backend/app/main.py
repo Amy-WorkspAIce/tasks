@@ -17,7 +17,8 @@ from app.assist import Assistant
 from app.config import Settings, get_settings
 from app.db import Database
 from app.mcp import McpServer
-from app.notify import Notifier
+from app.notify import Notifier, NotifyError
+from app.push import Push
 from app.security import load_or_create_api_key
 from app.service import Events, Tracker
 
@@ -30,8 +31,10 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        pushing = app.state.push.run(lambda: app.state.http, _pusher(app))
         loops = [asyncio.create_task(_empty_trash_daily(app)),
-                 asyncio.create_task(app.state.notifier.run())]  # fmt: skip
+                 asyncio.create_task(app.state.notifier.run()),
+                 asyncio.create_task(pushing)]  # fmt: skip
         yield
         for loop in loops:
             loop.cancel()
@@ -44,6 +47,10 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.api_key = load_or_create_api_key(settings)
     app.state.http = http or httpx.AsyncClient(timeout=30)
     app.state.tracker = Tracker(Database(settings.data_dir / "tasks.db"), Events())
+    events = app.state.tracker.events
+    app.state.push = Push(app.state.tracker.db, app.state.tracker.settings, events.publish,
+                          lambda e: events.publish_to("stream", e))  # fmt: skip
+    app.state.tracker.push = app.state.push
     app.state.tracker.ensure_default()
     app.state.notifier = Notifier(app.state.tracker, lambda: app.state.http)
     app.state.ai = AIClient(settings.ai_url, settings.ai_key, app.state.http)
@@ -66,9 +73,26 @@ async def _empty_trash_daily(app: FastAPI) -> None:
             gone = app.state.tracker.db.purge_older_than(app.state.settings.trash_days * 86400)
             if gone:
                 log.info("Emptied %d task(s) and note(s) from the trash", gone)
+            app.state.push.prune()
         except Exception:  # noqa: BLE001 - never stop the loop
             log.exception("Emptying the trash failed")
         await asyncio.sleep(86400)
+
+
+def _pusher(app: FastAPI):
+    """Notifications for the user also go to their phone through ntfy (when it's set up)."""
+
+    async def push_note(n: dict) -> None:
+        if n["watcher"] != "me":
+            return
+        base = (app.state.tracker.settings().get("app_url") or "").rstrip("/")
+        click = f"{base}/?task={n['task_key']}" if base and n["task_key"] else ""
+        try:
+            await app.state.notifier.push(n["title"], n["message"], tags="eyes", click=click)
+        except NotifyError as exc:
+            log.warning("Notification push failed: %s", exc)
+
+    return push_note
 
 
 def _mount_frontend(app: FastAPI, settings: Settings) -> None:

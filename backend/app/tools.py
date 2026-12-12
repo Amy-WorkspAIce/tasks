@@ -20,7 +20,8 @@ INSTRUCTIONS = (
     "find work, get_task for details. Assign tasks to 'me' (the user) or 'amy' (you). Notes "
     "are Markdown pages, optionally in a project; mention task keys in them to link tasks. "
     "Tasks can repeat, carry reminders, links to documents, custom fields, and time logs, and "
-    "can block each other."
+    "can block each other. recent_activity shows what changed (pass after= to catch up); "
+    "watch subscribes the user or you to a task or project, and notifications reads what came in."
 )
 
 TASK = {"type": "string", "description": "The task's key, like WEB-12"}
@@ -475,6 +476,124 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 out.append(f"{title}: " + "; ".join(f"{t['key']} {t['title']}" for t in r[key]))
         return "\n".join(out)
 
+    # ---- push: activity, watches, notifications, webhooks ----
+
+    def push():
+        if tracker.push is None:
+            raise ToolFailed("Activity isn't available.")
+        return tracker.push
+
+    def target(ref: str) -> tuple[str, dict]:
+        ref = str(ref or "").strip()
+        t = db.task(ref)
+        if t:
+            return "task", t
+        p = db.project(ref)
+        if p:
+            return "project", p
+        raise ToolFailed(
+            f'No task or project "{ref}". Give a task key (WEB-12) or a project key (WEB).'
+        )
+
+    def event_line(e: dict) -> str:
+        from app.push import describe
+
+        title, message = describe(e)
+        when = e.get("at", "")[:16].replace("T", " ")
+        return f"- #{e['id']} {when} UTC [{e['type']}] {title}: {message}"
+
+    async def recent_activity(args: dict) -> str:
+        pid = run(tracker.project, args["project"])["id"] if args.get("project") else None
+        tid = run(tracker.task, args["task"])["id"] if args.get("task") else None
+        types = None
+        if args.get("types"):
+            from app.push import PushError, clean_patterns
+
+            try:
+                types = clean_patterns(args["types"])
+            except PushError as exc:
+                raise ToolFailed(str(exc)) from exc
+        after = int(args["after"]) if args.get("after") is not None else None
+        limit = max(1, min(int(args.get("limit") or 30), 100))
+        events = push().events(after=after, project_id=pid, task_id=tid, types=types, limit=limit)
+        if not events:
+            return "Nothing happened" + (" since then." if after is not None else " yet.")
+        if after is None:
+            events = list(reversed(events))  # oldest first reads like a story
+        return (f"{len(events)} event(s), oldest first (pass after={events[-1]['id']} to see newer ones):\n"
+                + "\n".join(event_line(e) for e in events))  # fmt: skip
+
+    async def watch(args: dict) -> str:
+        from app.push import PushError
+
+        ttype, item = target(args.get("target"))
+        who = str(args.get("watcher") or "me").strip()
+        try:
+            push().watch(who, ttype, item["id"], args.get("events"))
+        except PushError as exc:
+            raise ToolFailed(str(exc)) from exc
+        name = item.get("key")
+        what = "task" if ttype == "task" else "project"
+        return f"Changes to {what} {name} by others now notify {_who(who)}."
+
+    async def unwatch(args: dict) -> str:
+        ttype, item = target(args.get("target"))
+        who = str(args.get("watcher") or "me").strip()
+        if not push().unwatch(who, ttype, item["id"]):
+            return f"{_who(who).capitalize()} wasn't watching {item.get('key')}."
+        return f"Stopped notifications about {item.get('key')} for {_who(who)}."
+
+    async def notifications(args: dict) -> str:
+        who = str(args.get("watcher") or "amy").strip()
+        items = push().notifications(
+            who, unread_only=args.get("unread_only", True) is not False, limit=50
+        )
+        if args.get("mark_read", True) is not False and items:
+            push().mark_read(who, [n["id"] for n in items])
+        if not items:
+            return f"No new notifications for {_who(who)}."
+        return f"{len(items)} notification(s) for {_who(who)}:\n" + "\n".join(
+            f"- {n['title']}: {n['message']} ({_ago(n['created_at'])})" for n in items
+        )
+
+    async def list_webhooks(args: dict) -> str:
+        hooks = push().webhooks()
+        if not hooks:
+            return "No webhooks yet."
+        out = []
+        for h in hooks:
+            state = "on" if h["active"] else f"off ({h['disabled_reason'] or 'switched off'})"
+            scope = []
+            if h["project_id"]:
+                scope.append(f"project {(db.project(h['project_id']) or {}).get('key', '?')}")
+            if h["task_id"]:
+                scope.append(f"task {(db.task(h['task_id'], deleted=True) or {}).get('key', '?')}")
+            out.append(f"- {h['name']} (id {h['id']}) → {h['url']} · events {', '.join(h['events'])}"
+                       + (f" · {', '.join(scope)}" if scope else "") + f" · {state}"
+                       + (f" · last answer {h['last_status']}" if h["last_status"] else ""))  # fmt: skip
+        return "\n".join(out)
+
+    async def create_webhook(args: dict) -> str:
+        from app.push import PushError
+
+        pid = run(tracker.project, args["project"])["id"] if args.get("project") else None
+        tid = run(tracker.task, args["task"])["id"] if args.get("task") else None
+        try:
+            h = push().create_webhook(str(args.get("name") or ""), str(args.get("url") or ""),
+                                      args.get("events"), pid, tid)  # fmt: skip
+        except PushError as exc:
+            raise ToolFailed(str(exc)) from exc
+        return (f"Created webhook {h['name']} (id {h['id']}) for {', '.join(h['events'])}. Its signing "
+                f"secret is {h['secret']}: the receiver checks X-Amy-Signature with it.")  # fmt: skip
+
+    async def delete_webhook(args: dict) -> str:
+        hid = str(args.get("webhook") or "")
+        hook = next((h for h in push().webhooks() if hid in (h["id"], h["name"])), None)
+        if hook is None:
+            raise ToolFailed(f'No webhook "{hid}". list_webhooks shows them.')
+        push().delete_webhook(hook["id"])
+        return f"Deleted webhook {hook['name']}."
+
     task_filters = {
         "project": PROJECT, "status": {"type": "string"},
         "assignee": {"type": "string", "description": "me, amy, a name, or none"},
@@ -571,4 +690,40 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 "active sprint unless one is named.", sprint_report,
                 {"project": PROJECT, "sprint": {"type": "string", "description": "Name or id (optional)"}},
                 ["project"], read_only=True),
+        McpTool("recent_activity", "Recent activity", "What changed lately, as events: who did what "
+                "to which task, sprint, note or project. Filter by project, task or event types "
+                "(task.*, task.status_changed, sprint.completed...); pass after=<last id> to see only "
+                "what's new since you last looked.", recent_activity,
+                {"project": PROJECT, "task": TASK,
+                 "types": {"type": "array", "items": {"type": "string"}},
+                 "after": {"type": "integer", "description": "Only events after this id"},
+                 "limit": {"type": "integer", "description": "At most this many (default 30, max 100)"}},
+                read_only=True),
+        McpTool("watch", "Watch a task or project", "Subscribe someone (the user 'me' by default, or "
+                "'amy' for yourself) to a task or a whole project: changes by others become "
+                "notifications (and a phone push for the user if ntfy is set up). Optionally only "
+                "some event types.", watch,
+                {"target": {"type": "string", "description": "Task key (WEB-12) or project key (WEB)"},
+                 "watcher": {"type": "string", "description": "me (default) or amy"},
+                 "events": {"type": "array", "items": {"type": "string"}}},
+                ["target"]),
+        McpTool("unwatch", "Stop watching", "Stop notifications about a task or project.", unwatch,
+                {"target": {"type": "string"}, "watcher": {"type": "string"}}, ["target"]),
+        McpTool("notifications", "Notifications", "Notifications about watched tasks and projects: "
+                "yours (watcher 'amy', the default) or the user's ('me'). Marks them read.",
+                notifications,
+                {"watcher": {"type": "string"}, "unread_only": {"type": "boolean"},
+                 "mark_read": {"type": "boolean"}}, read_only=False),
+        McpTool("list_webhooks", "List webhooks", "Webhooks: URLs that get every matching event "
+                "POSTed to them as it happens.", list_webhooks, read_only=True),
+        McpTool("create_webhook", "Create a webhook", "Send matching events to a URL as they happen "
+                "(JSON POST, signed with a secret, retried until accepted). events: types or "
+                "patterns, default all; project/task narrow it down.", create_webhook,
+                {"url": {"type": "string"}, "name": {"type": "string"},
+                 "events": {"type": "array", "items": {"type": "string"}},
+                 "project": PROJECT, "task": TASK},
+                ["url"]),
+        McpTool("delete_webhook", "Delete a webhook", "Stop sending events to a webhook and remove it.",
+                delete_webhook, {"webhook": {"type": "string", "description": "Its id or name"}},
+                ["webhook"], destructive=True),
     ]  # fmt: skip

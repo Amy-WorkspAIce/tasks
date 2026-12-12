@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WatchButton } from "./PushViews";
 import type { Route } from "../App";
 import { hm, person, type Api, type FieldDef, type Project, type Sprint, type SprintReport, type Status, type Task } from "../api";
 import { Burndown } from "../Burndown";
@@ -24,7 +25,7 @@ const DONE_SHOWN_DAYS = 14;
 
 /** One project: a board by status, a backlog with sprints, its notes and its settings. */
 export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTask, onProjectChanged, version }: Props) {
-  const [project, setProject] = useState<(Project & { sprints: Sprint[] }) | null>(null);
+  const [project, setProject] = useState<(Project & { sprints: Sprint[]; watching?: boolean }) | null>(null);
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [query, setQuery] = useState("");
   const [assignee, setAssignee] = useState("");
@@ -69,6 +70,7 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
         <div className="project-title">
           <span className="project-key">{project.key}</span>
           <h1>{project.name}</h1>
+          <WatchButton api={api} target={project.key} watching={!!project.watching} onError={onError} />
         </div>
         <nav className="tabs" aria-label="Project views">
           {tabLink("board", "board", "Board")}
@@ -325,7 +327,7 @@ function NewCard({ onSubmit, onCancel }: { onSubmit: (title: string) => Promise<
 
 function Backlog({ api, project, tasks, onError, openTask, reload }: {
   api: Api;
-  project: Project & { sprints: Sprint[] };
+  project: Project & { sprints: Sprint[]; watching?: boolean };
   tasks: Task[];
   onError: (e: unknown) => void;
   openTask: (key: string) => void;

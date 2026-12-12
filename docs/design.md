@@ -97,8 +97,55 @@ sprint, and pull action items out of a note. Each returns suggestions the user r
 anything is created. JSON answers are found inside whatever the model wraps them in. The
 model is the one picked in Settings, else the first chat model listed.
 
+## Push (app/push.py)
+
+Everything that changes goes through `Tracker._changed`, which builds a typed **event** and
+records it once in `event_log`:
+
+```json
+{"id": 812, "type": "task.completed", "types": ["task.completed", "task.status_changed", "task.updated"],
+ "kind": "task", "by": "amy", "at": "2026-12-12T09:30:00+00:00",
+ "task": {"key": "WEB-12", "title": "...", "status_name": "Done", "assignee": "me", "url": "..."},
+ "project": {"key": "WEB", "name": "Website"},
+ "changes": [{"field": "status", "old": "doing", "new": "done"}]}
+```
+
+A change can carry several types, most specific first, so a subscriber to `task.assigned` and
+one to `task.*` both get a change that also moved the task. `note.updated` is sent at most once
+a minute per note and author (autosaves would flood subscribers). From the log:
+
+- **Watches** (`watches`): a watcher (`me`, `amy`, a name) follows a task or project, optionally
+  only some types. Matching events by someone else become `notifications` (an inbox with unread
+  counts); the user's also go to ntfy and pop up in open pages. Tasks assigned to `me` are
+  watched implicitly (Settings: `watch_assigned`), and whoever a task is assigned to hears about
+  it.
+- **Webhooks** (`webhooks`, `deliveries`): each matching event becomes a delivery, sent by a
+  background loop (woken at once when there's news) as `POST` with the event JSON and headers
+  `X-Amy-Event`, `X-Amy-Delivery`, `X-Amy-Timestamp` and `X-Amy-Signature: sha256=<hex>`, the
+  HMAC-SHA256 of `<timestamp>.<body>` under the webhook's secret. Any 2xx is success; otherwise
+  it's retried after 1 min, 5 min, 30 min, 2 h and 6 h, then given up. Twenty failures in a row
+  switch the webhook off (switching it on again resets that). Each delivery is claimed before
+  sending, so two senders never send one twice; a restart resends anything caught mid-send.
+- **Stream** (`/api/stream`): subscribers get the full events live, with SSE `id:` lines;
+  reconnecting with `Last-Event-ID` replays what was missed (it subscribes first, then replays,
+  then skips anything replayed).
+
+Event log, deliveries and notifications are kept 30 days.
+
+Verifying a delivery (Python):
+
+```python
+import hashlib, hmac
+expected = "sha256=" + hmac.new(secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256).hexdigest()
+ok = hmac.compare_digest(expected, request.headers["X-Amy-Signature"])
+```
+
+Webhook URLs may point at the local network on purpose (self-hosted automations), so there is
+no address filtering; only someone with the app's key can add one.
+
 ## Later
 
 - Task templates, reminders for others (needs accounts), calendar view.
+- Per-person watches and notifications once the suite has accounts (today: `me` and `amy`).
 - Cross-app: show a linked doc's title and status from its app (needs app-to-app keys from the
   hub).

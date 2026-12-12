@@ -8,6 +8,7 @@ import { ProjectView } from "./views/ProjectView";
 import { SettingsView } from "./views/SettingsView";
 import { TaskDrawer } from "./views/TaskDrawer";
 import { TodayView } from "./views/TodayView";
+import { ActivityView, NotificationBell } from "./views/PushViews";
 
 type Tab = "board" | "backlog" | "notes" | "settings";
 export type Route =
@@ -16,6 +17,7 @@ export type Route =
   | { view: "notes"; id?: string }
   | { view: "search"; q: string }
   | { view: "trash" }
+  | { view: "activity" }
   | { view: "settings" };
 
 /** Routes are real paths (/p/WEB/backlog, /notes/<id>); an open task is ?task=WEB-12. */
@@ -26,6 +28,7 @@ function parse(path: string, search: string): Route {
   if (n) return { view: "notes", id: n[1] };
   if (path.startsWith("/search")) return { view: "search", q: new URLSearchParams(search).get("q") ?? "" };
   if (path.startsWith("/trash")) return { view: "trash" };
+  if (path.startsWith("/activity")) return { view: "activity" };
   if (path.startsWith("/settings")) return { view: "settings" };
   return { view: "today" };
 }
@@ -97,6 +100,26 @@ export function App() {
   useEffect(() => {
     if (!key) return;
     return follow(api, (e) => {
+      if (e.kind === "notification") {
+        // Someone else changed something you watch: the bell updates; a toast and a system
+        // notification say what.
+        if (e.watcher !== "me") return;
+        setVersion((v) => v + 1);
+        setToast(`${e.title}: ${e.message}`);
+        setTimeout(() => setToast(""), 5000);
+        try {
+          if ("Notification" in window && Notification.permission === "granted" && document.visibilityState !== "visible") {
+            const n = new Notification(e.title ?? "Tasks", { body: e.message, tag: `n${e.id}` });
+            n.onclick = () => {
+              window.focus();
+              if (e.key) openTask(e.key);
+            };
+          }
+        } catch {
+          // Notifications unavailable: the toast and the bell are enough.
+        }
+        return;
+      }
       if (e.kind === "reminder" && e.key) {
         // A reminder: a toast here, and a system notification if the browser allows it.
         setReminders((r) => [...r.filter((x) => x.key !== e.key), { key: e.key!, title: e.title ?? "", due: e.due }]);
@@ -166,7 +189,10 @@ export function App() {
           <Logo />
           {appVersion && <span className="version">v{appVersion}</span>}
         </div>
-        <p className="readout product">Tasks</p>
+        <div className="product-row">
+          <p className="readout product">Tasks</p>
+          <NotificationBell api={api} openTask={(k) => openTask(k)} version={version} />
+        </div>
         <form
           className="side-search"
           onSubmit={(e) => {
@@ -181,6 +207,7 @@ export function App() {
         <nav>
           {navButton({ view: "today" }, "sun", "My day", route.view === "today")}
           {navButton({ view: "notes" }, "note", "Notes", route.view === "notes")}
+          {navButton({ view: "activity" }, "pulse", "Activity", route.view === "activity")}
         </nav>
         <div className="side-head">
           <span className="label">Projects</span>
@@ -228,6 +255,7 @@ export function App() {
         {route.view === "notes" && <NotesView api={api} noteId={route.id} go={go} onError={onError} openTask={openTask} version={version} />}
         {route.view === "search" && <SearchView api={api} q={route.q} projects={projects} onError={onError} openTask={openTask} go={go} version={version} />}
         {route.view === "trash" && <TrashView api={api} onError={onError} version={version} />}
+        {route.view === "activity" && <ActivityView api={api} projects={projects} openTask={openTask} onError={onError} version={version} />}
         {route.view === "settings" && <SettingsView api={api} onSignOut={logout} />}
       </div>
       {task && (

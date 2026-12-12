@@ -48,8 +48,11 @@ class Events:
         self.queues: dict[str, set[asyncio.Queue]] = defaultdict(set)
 
     def publish(self, event: dict) -> None:
-        for q in list(self.queues.get(ALL, ())):
-            if not q.full():
+        self.publish_to(ALL, event)
+
+    def publish_to(self, channel: str, event: dict) -> None:
+        for q in list(self.queues.get(channel, ())):
+            if not q.full():  # a stalled listener misses events rather than stall us
                 q.put_nowait(event)
 
     def subscribe(self, channel: str = ALL) -> asyncio.Queue:
@@ -166,10 +169,101 @@ class Tracker:
     def __init__(self, db: Database, events: Events):
         self.db = db
         self.events = events
+        self.push = None  # app.push.Push, set by the app: the event log, webhooks, watches
+        self._note_events: dict[tuple[str, str], float] = {}
 
-    def _changed(self, kind: str, action: str, item: dict, by: str, client: str | None = None):
-        self.events.publish({"kind": kind, "type": action, "id": item.get("id"),
-                             "project": item.get("project_id"), "by": by, "client": client})  # fmt: skip
+    def _changed(
+        self,
+        kind: str,
+        action: str,
+        item: dict,
+        by: str,
+        client: str | None = None,
+        *,
+        changes: list[tuple] | None = None,
+        types: list[str] | None = None,
+        extra: dict | None = None,
+    ) -> None:
+        """Tell open pages, and record a typed event for subscribers (app.push)."""
+        event = None
+        if self.push is not None:
+            event = self._event(kind, action, item, by, changes or [], types, extra or {})
+            if event is not None:
+                event = self.push.record(event)
+        self.events.publish({
+            "kind": kind, "type": action, "id": item.get("id"),
+            "project": item.get("project_id") or (item.get("id") if kind == "project" else None),
+            "by": by, "client": client,
+            **({"event_id": event["id"], "types": event["types"]} if event else {}),
+        })  # fmt: skip
+
+    def _event(self, kind, action, item, by, changes, types, extra) -> dict | None:
+        """The event for a change: its types (most specific first), the item, what changed."""
+        fields = [c[0] for c in changes]
+        if types is None:
+            verb = {"created": "created", "deleted": "deleted", "restored": "restored"}.get(action)
+            if kind == "task" and verb is None:
+                types = []
+                if "status" in fields:
+                    types += [t for t in ("task.completed", "task.reopened") if extra.get(t)]
+                    types.append("task.status_changed")
+                for f, t in (("assignee", "task.assigned"), ("priority", "task.priority_changed"),
+                             ("due", "task.due_changed"), ("sprint_id", "task.sprint_changed")):  # fmt: skip
+                    if f in fields:
+                        types.append(t)
+                types.append("task.updated")
+            elif kind == "project" and verb is None:
+                types = ["project.archived" if extra.get("archived") else "project.updated"]
+            elif kind == "sprint" and verb is None:
+                types = [extra.get("sprint_type", "sprint.updated")]
+            else:
+                types = [f"{kind}.{verb or 'updated'}"]
+        if kind == "note" and types == ["note.updated"]:
+            # Autosaves would flood subscribers: at most one note.updated a minute per author.
+            key, now = (item.get("id", ""), by), time.time()
+            if now - self._note_events.get(key, 0) < 60:
+                return None
+            self._note_events[key] = now
+        if kind == "task" and "task.updated" not in types and types[0] not in (
+            "task.created", "task.deleted", "task.restored", "task.reminder"):  # fmt: skip
+            types = [*types, "task.updated"]
+        event: dict = {"type": types[0], "types": types, "kind": kind, "by": by,
+                       "changes": [{"field": f, "old": None if o == "" else o, "new": None if n == "" else n} for f, o, n in changes]}  # fmt: skip
+        project_id = item.get("project_id") if kind != "project" else item.get("id")
+        if kind == "task":
+            t = self.db.task(item.get("id", ""), deleted=True) or item
+            project_id = t.get("project_id")
+            event["task"] = self._task_payload(t)
+        elif kind == "sprint":
+            event["sprint"] = {
+                k: item.get(k) for k in ("id", "name", "goal", "start", "end", "state")
+            }
+        elif kind == "note":
+            event["note"] = {k: item.get(k) for k in ("id", "title", "project_id", "pinned")}
+        if project_id:
+            p = self.db.project(project_id)
+            if p:
+                event["project"] = {"id": p["id"], "key": p["key"], "name": p["name"]}
+        event.update({k: v for k, v in extra.items() if k not in ("task.completed", "task.reopened",
+                                                                  "archived", "sprint_type")})  # fmt: skip
+        return event
+
+    def _task_payload(self, t: dict) -> dict:
+        p = self.db.project(t["project_id"]) if t.get("project_id") else None
+        status = next(
+            (s for s in (p or {}).get("statuses", []) if s["id"] == t.get("status")), None
+        )
+        base = (self.settings().get("app_url") or "").rstrip("/")
+        return {
+            "id": t.get("id"), "key": t.get("key"), "title": t.get("title"),
+            "status": t.get("status"), "status_name": status["name"] if status else t.get("status"),
+            "status_category": status["category"] if status else None,
+            "type": t.get("type"), "priority": t.get("priority"), "assignee": t.get("assignee"),
+            "due": t.get("due"), "labels": t.get("labels"), "estimate": t.get("estimate"),
+            "sprint_id": t.get("sprint_id"), "parent_id": t.get("parent_id"),
+            "done": bool(t.get("done_at")), "deleted": bool(t.get("deleted_at")),
+            "url": f"{base}/?task={t.get('key')}" if base and t.get("key") else None,
+        }  # fmt: skip
 
     # ---- projects ----
 
@@ -247,7 +341,9 @@ class Tracker:
         if fields.get("archived") is not None:
             change["archived_at"] = time.time() if fields["archived"] else None
         p = self.db.update_project(p["id"], change)
-        self._changed("project", "changed", p, by)
+        self._changed("project", "changed", p, by,
+                      changes=[(k, None, None) for k in change if k != "updated_at"],
+                      extra={"archived": bool(fields.get("archived"))})  # fmt: skip
         return p
 
     def _field_defs(self, defs) -> list[dict]:
@@ -491,7 +587,7 @@ class Tracker:
             change["reminded"] = 0
         if change.get("repeat") and not (change.get("due") or t["due"]):
             change["due"] = recur.first_due(change["repeat"], dt.date.today()).isoformat()
-        finished = False
+        finished = reopened = False
         if "status" in change:
             was = self.category(p, t["status"]) == "done"
             now = self.category(p, change["status"]) == "done"
@@ -500,6 +596,7 @@ class Tracker:
                 finished = True
             elif was and not now:
                 change["done_at"] = None
+                reopened = True
             if "rank" not in change:
                 change["rank"] = self.db.neighbours_rank(p["id"], change["status"], None, t["id"])
         t = self.db.update_task(t["id"], change, by, log)
@@ -508,7 +605,8 @@ class Tracker:
             t = self.db.update_task(
                 t["id"], {"next_id": nxt["id"]}, by, [("repeat", None, nxt["key"])]
             )
-        self._changed("task", "changed", t, by, client)
+        self._changed("task", "changed", t, by, client, changes=log,
+                      extra={"task.completed": finished, "task.reopened": reopened})  # fmt: skip
         return t
 
     def _next_occurrence(self, p: dict, t: dict, by: str) -> dict:
@@ -544,7 +642,7 @@ class Tracker:
         if sid != t["status"]:
             t = self.update_task(t["id"], {"status": sid}, by, client)
         t = self.db.update_task(t["id"], {"rank": rank}, by, [])
-        self._changed("task", "changed", t, by, client)
+        self._changed("task", "changed", t, by, client, types=["task.moved"])
         return t
 
     def complete(
@@ -566,7 +664,8 @@ class Tracker:
         if not body:
             raise TrackerError("A comment needs some text.")
         c = self.db.add_comment(t["id"], by, body)
-        self._changed("task", "changed", t, by, client)
+        self._changed("task", "changed", t, by, client, types=["task.commented"],
+                      extra={"comment": {"id": c["id"], "author": by, "body": body}})  # fmt: skip
         return c
 
     def delete_task(self, ref: str, by: str = "you") -> dict:
@@ -578,7 +677,7 @@ class Tracker:
     def restore_task(self, tid: str, by: str = "you") -> bool:
         ok = self.db.set_deleted("tasks", tid, False)
         if ok:
-            self._changed("task", "created", {"id": tid}, by)
+            self._changed("task", "restored", {"id": tid}, by)
         return ok
 
     def list_tasks(self, *, project: str | None = None, status: str | None = None,
@@ -685,8 +784,10 @@ class Tracker:
         self.db.update_task(
             t["id"], {}, by, [("relation", None, f"{rel.replace('_', ' ')} {other['key']}")]
         )
-        self._changed("task", "changed", t, by, client)
-        self._changed("task", "changed", other, by, client)
+        link = {"relation": rel, "task": t["key"], "other": other["key"]}
+        self._changed("task", "changed", t, by, client, types=["task.linked"], extra={"link": link})
+        self._changed("task", "changed", other, by, client, types=["task.linked"],
+                      extra={"link": {**link, "task": other["key"], "other": t["key"], "relation": f"{rel} (from {t['key']})"}})  # fmt: skip
         return t
 
     def unlink(self, ref: str, other_ref: str, by: str = "you", client: str | None = None) -> int:
@@ -697,8 +798,12 @@ class Tracker:
                 gone += self.db.delete_relation(t["id"], r["id"])
         if gone:
             self.db.update_task(t["id"], {}, by, [("relation", other["key"], None)])
-            self._changed("task", "changed", t, by, client)
-            self._changed("task", "changed", other, by, client)
+            link = {"task": t["key"], "other": other["key"]}
+            self._changed(
+                "task", "changed", t, by, client, types=["task.unlinked"], extra={"link": link}
+            )
+            self._changed("task", "changed", other, by, client, types=["task.unlinked"],
+                          extra={"link": {"task": other["key"], "other": t["key"]}})  # fmt: skip
         return gone
 
     # ---- time ----
@@ -734,7 +839,8 @@ class Tracker:
             raise TrackerError("Log between 1 minute and 24 hours at a time.")
         e = self.db.add_time(t["id"], minutes=round(m, 2), day=_date(day) or dt.date.today().isoformat(),
                              note=str(note or "")[:500], author=by)  # fmt: skip
-        self._changed("task", "changed", t, by)
+        self._changed("task", "changed", t, by, types=["task.time_logged"],
+                      extra={"minutes": round(m, 2), "note": str(note or "")[:500]})  # fmt: skip
         return e
 
     def time_totals(self, project: dict | None = None, sprint: dict | None = None) -> float:
@@ -843,6 +949,7 @@ class Tracker:
         "digest_time",
         "app_url",
         "ai_model",
+        "watch_assigned",
     )
 
     def settings(self) -> dict:
@@ -921,7 +1028,11 @@ class Tracker:
             raise TrackerError("A sprint's state goes planned → active → closed.")
         if change:
             s = self.db.update_sprint(s["id"], change)
-        self._changed("sprint", "changed", s, by)
+        kind = {"active": "sprint.started", "closed": "sprint.completed"}.get(
+            change.get("state"), "sprint.updated"
+        )
+        self._changed("sprint", "changed", s, by, extra={"sprint_type": kind},
+                      changes=[(k, None, None) for k in change if k not in ("state", "closed_at")])  # fmt: skip
         return s
 
     # ---- notes ----
@@ -962,7 +1073,7 @@ class Tracker:
                 self.project(fields["project"])["id"] if fields["project"] else None
             )
         n = self.db.update_note(n["id"], change, by, new_revision)
-        self._changed("note", "changed", n, by, client)
+        self._changed("note", "changed", n, by, client, changes=[(k, None, None) for k in change])
         return n
 
     def delete_note(self, ref: str, by: str = "you") -> dict:

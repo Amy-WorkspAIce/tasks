@@ -1,6 +1,6 @@
 [project]
 name = "amy-tasks"
-version = "0.2.1"
+version = "0.3.0"
 description = "Tasks: to-dos, a project tracker and notes for Amy-WorkspAIce."
 requires-python = ">=3.11"
 dependencies = [
@@ -36,6 +36,7 @@ ignore = ["S101"]
 "tests/*" = ["S105", "S106", "E501"]
 # SQL reads better on one line; column names and clauses in f-strings come from fixed strings.
 "app/db.py" = ["E501", "S608"]
+"app/push.py" = ["E501", "S608"]
 # The tool table and the function table read better with one entry per line.
 "app/tools.py" = ["E501"]
 "app/service.py" = ["E501"]

@@ -68,6 +68,11 @@ class Notifier:
                 "kind": "reminder", "type": "due", "id": t["id"], "key": t["key"],
                 "title": t["title"], "due": t["due"], "by": "you",
             })  # fmt: skip
+            if self.tracker.push is not None:
+                event = self.tracker._event(
+                    "task", "changed", t, "system", [], ["task.reminder"], {}
+                )
+                self.tracker.push.record({**event, "notify": False})
             due = f" (due {t['due']})" if t["due"] else ""
             try:
                 await self.push(f"{t['key']}: {t['title']}", f"Reminder{due}", tags="bell",

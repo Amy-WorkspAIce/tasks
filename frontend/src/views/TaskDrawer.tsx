@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { WatchButton } from "./PushViews";
 import { ago, hm, localToday, person, whoDid, type Api, type FieldDef, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
 import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark } from "../components";
 import { Icon } from "../icons";
@@ -104,7 +105,16 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
   }
 
   return (
-    <Shell onClose={onClose} head={<span className="task-key">{task.key}</span>}>
+    <Shell
+      onClose={onClose}
+      head={
+        <>
+          <span className="task-key">{task.key}</span>
+          <span className="spacer" />
+          <WatchButton api={api} target={task.key} watching={!!task.watching} onError={onError} />
+        </>
+      }
+    >
       <textarea
         className="drawer-title"
         rows={1}

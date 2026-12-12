@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from app import __version__, quick
 from app.assist import AssistError
 from app.notify import NotifyError
+from app.push import EVENT_TYPES, Push, PushError, clean_patterns, matches
 from app.security import require_api_key
 from app.service import ALL, Tracker, TrackerError
 
@@ -78,7 +79,15 @@ async def create_project(request: Request, body: NewProject) -> dict:
 async def get_project(request: Request, ref: str) -> dict:
     t = _t(request)
     p = _run(t.project, ref)
-    return {**p, "sprints": t.db.sprints(p["id"])}
+    watchers = [
+        w["watcher"] for w in _push(request).watches(target_type="project", target_id=p["id"])
+    ]
+    return {
+        **p,
+        "sprints": t.db.sprints(p["id"]),
+        "watchers": watchers,
+        "watching": "me" in watchers,
+    }
 
 
 @router.patch("/projects/{ref}")
@@ -216,7 +225,12 @@ async def quick_add(request: Request, body: Quick) -> dict:
 @router.get("/tasks/{ref}")
 async def get_task(request: Request, ref: str) -> dict:
     t = _t(request)
-    return t.detail(_run(t.task, ref))
+    task = _run(t.task, ref)
+    out = t.detail(task)
+    watches = _push(request).watches(target_type="task", target_id=task["id"])
+    out["watchers"] = [w["watcher"] for w in watches]
+    out["watching"] = "me" in out["watchers"]
+    return out
 
 
 @router.patch("/tasks/{ref}")
@@ -367,6 +381,7 @@ class SettingsPatch(BaseModel):
     digest_time: str | None = None
     app_url: str | None = Field(default=None, max_length=500)
     ai_model: str | None = Field(default=None, max_length=200)
+    watch_assigned: bool | None = None  # notify me about tasks assigned to me (default on)
 
 
 def _settings_view(values: dict) -> dict:
@@ -591,6 +606,286 @@ async def events(request: Request) -> StreamingResponse:
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})  # fmt: skip
+
+
+# ---- push: event log, stream, watches, notifications, webhooks ----
+
+
+def _push(request: Request) -> Push:
+    return request.app.state.push
+
+
+def _target(t: Tracker, ref: str) -> tuple[str, dict]:
+    """A watch or webhook target: a task key (WEB-12) or a project key (WEB)."""
+    ref = (ref or "").strip()
+    task = t.db.task(ref)
+    if task:
+        return "task", task
+    project = t.db.project(ref)
+    if project:
+        return "project", project
+    raise HTTPException(404, f'No task or project "{ref}"')
+
+
+def _types(types: str | None) -> list[str] | None:
+    if not types:
+        return None
+    try:
+        return clean_patterns(types)
+    except PushError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _scope(t: Tracker, project: str | None, task: str | None) -> tuple[str | None, str | None]:
+    pid = _run(t.project, project)["id"] if project else None
+    tid = _run(t.task, task)["id"] if task else None
+    return pid, tid
+
+
+@router.get("/event-types")
+async def event_types() -> dict:
+    """Every event type, with what it means. Subscriptions take these or patterns (task.*)."""
+    return EVENT_TYPES
+
+
+@router.get("/activity")
+async def activity(
+    request: Request,
+    project: str | None = None,
+    task: str | None = None,
+    types: str | None = Query(
+        None, description="Comma-separated types or patterns, e.g. task.*,sprint.started"
+    ),
+    after: int | None = Query(None, description="Only events after this id (oldest first)"),
+    before: int | None = Query(None, description="Only events before this id (newest first)"),
+    limit: int = Query(100, ge=1, le=500),
+) -> dict:
+    """The event log: what happened, by whom, with what changed. Page with after/before."""
+    t = _t(request)
+    pid, tid = _scope(t, project, task)
+    events = _push(request).events(after=after, before=before, project_id=pid, task_id=tid,
+                                   types=_types(types), limit=limit)  # fmt: skip
+    return {"events": events, "last_id": _push(request).last_id()}
+
+
+@router.get("/stream")
+async def stream(
+    request: Request,
+    project: str | None = None,
+    task: str | None = None,
+    types: str | None = None,
+    after: int | None = None,
+    notifications: str | None = Query(
+        None, description="Also send this watcher's notifications (me, amy...)"
+    ),
+) -> StreamingResponse:
+    """Server-sent events for integrations: each event's full payload, with its id and type.
+    Reconnecting with Last-Event-ID (or ?after=) first sends what was missed (30 days kept)."""
+    t = _t(request)
+    pid, tid = _scope(t, project, task)
+    patterns = _types(types)
+    push = _push(request)
+    hub = t.events
+    last = request.headers.get("last-event-id")
+    start = int(last) if last and last.isdigit() else after
+
+    def wanted(e: dict) -> bool:
+        if e.get("kind") == "notification":
+            return bool(notifications) and e.get("watcher") == notifications
+        if pid and (e.get("project") or {}).get("id") != pid:
+            return False
+        if tid and (e.get("task") or {}).get("id") != tid:
+            return False
+        return not patterns or matches(patterns, e.get("types") or [e.get("type")])
+
+    def frame(e: dict) -> str:
+        if e.get("kind") == "notification":
+            return f"event: notification\ndata: {json.dumps(e)}\n\n"
+        return f"id: {e['id']}\nevent: {e['type']}\ndata: {json.dumps(e)}\n\n"
+
+    async def gen():
+        q = hub.subscribe("stream")  # subscribe first, so nothing falls between replay and live
+        sent = 0
+        try:
+            yield "retry: 3000\n\n"
+            if start is not None:
+                cursor = start
+                while True:
+                    page = push.events(
+                        after=cursor, project_id=pid, task_id=tid, types=patterns, limit=500
+                    )
+                    for e in page:
+                        yield frame(e)
+                        sent = max(sent, e["id"])
+                    if len(page) < 500:
+                        break
+                    cursor = page[-1]["id"]
+                # Everything up to here was sent or filtered out: skip it if it comes again live.
+                sent = max(sent, push.last_id())
+            while not await request.is_disconnected():
+                try:
+                    e = await asyncio.wait_for(q.get(), 15)
+                except TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                if e.get("kind") != "notification" and e.get("id", 0) <= sent:
+                    continue
+                if wanted(e):
+                    yield frame(e)
+        finally:
+            hub.unsubscribe("stream", q)
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})  # fmt: skip
+
+
+class WatchIn(BaseModel):
+    target: str = Field(description="A task key (WEB-12) or a project key (WEB)")
+    watcher: str = Field(default="me", max_length=60)
+    events: list[str] | None = None
+
+
+@router.get("/watches")
+async def list_watches(
+    request: Request, watcher: str | None = None, target: str | None = None
+) -> list[dict]:
+    t = _t(request)
+    ttype, item = _target(t, target) if target else (None, None)
+    out = _push(request).watches(watcher, ttype, item["id"] if item else None)
+    for w in out:
+        if w["target_type"] == "task":
+            x = t.db.task(w["target_id"], deleted=True)
+            w["target"] = {"key": x["key"], "title": x["title"]} if x else None
+        else:
+            x = t.db.project(w["target_id"])
+            w["target"] = {"key": x["key"], "name": x["name"]} if x else None
+    return out
+
+
+@router.post("/watches", status_code=201)
+async def add_watch(request: Request, body: WatchIn) -> dict:
+    ttype, item = _target(_t(request), body.target)
+    try:
+        return _push(request).watch(body.watcher.strip() or "me", ttype, item["id"], body.events)
+    except PushError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.delete("/watches", status_code=204)
+async def remove_watch(request: Request, target: str, watcher: str = "me") -> Response:
+    ttype, item = _target(_t(request), target)
+    if not _push(request).unwatch(watcher, ttype, item["id"]):
+        raise HTTPException(404, "Not watching that")
+    return Response(status_code=204)
+
+
+@router.get("/notifications")
+async def notifications(request: Request, watcher: str = "me", unread: bool = False,
+                        limit: int = Query(50, le=200)) -> dict:  # fmt: skip
+    p = _push(request)
+    return {"notifications": p.notifications(watcher, unread, limit), "unread": p.unread(watcher)}
+
+
+class ReadIn(BaseModel):
+    watcher: str = "me"
+    ids: list[int] | None = None  # none: all of them
+
+
+@router.post("/notifications/read")
+async def read_notifications(request: Request, body: ReadIn) -> dict:
+    p = _push(request)
+    p.mark_read(body.watcher, body.ids)
+    return {"unread": p.unread(body.watcher)}
+
+
+class WebhookIn(BaseModel):
+    name: str = Field(default="", max_length=80)
+    url: str = Field(max_length=2000)
+    events: list[str] | None = None
+    project: str | None = None  # only events of this project (key)
+    task: str | None = None  # only events of this task (key)
+
+
+class WebhookPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    url: str | None = Field(default=None, max_length=2000)
+    events: list[str] | None = None
+    project: str | None = None
+    task: str | None = None
+    active: bool | None = None
+    rotate_secret: bool | None = None
+
+
+def _hook_scope(t: Tracker, body) -> dict:
+    out = {}
+    fields = body.model_fields_set
+    if "project" in fields:
+        out["project_id"] = _run(t.project, body.project)["id"] if body.project else None
+    if "task" in fields:
+        out["task_id"] = _run(t.task, body.task)["id"] if body.task else None
+    return out
+
+
+@router.get("/webhooks")
+async def list_webhooks(request: Request) -> list[dict]:
+    return _push(request).webhooks()
+
+
+@router.post("/webhooks", status_code=201)
+async def create_webhook(request: Request, body: WebhookIn) -> dict:
+    """Returns the secret once; it signs every delivery (X-Amy-Signature)."""
+    scope = _hook_scope(_t(request), body)
+    try:
+        return _push(request).create_webhook(body.name, body.url, body.events, **scope)
+    except PushError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/webhooks/{hid}")
+async def get_webhook(request: Request, hid: str, reveal: bool = False) -> dict:
+    hook = _push(request).webhook(hid, reveal)
+    if hook is None:
+        raise HTTPException(404, "No such webhook")
+    return {**hook, "deliveries": _push(request).deliveries(hid)}
+
+
+@router.patch("/webhooks/{hid}")
+async def update_webhook(request: Request, hid: str, body: WebhookPatch) -> dict:
+    fields = body.model_dump(exclude_unset=True, exclude={"project", "task"})
+    fields |= _hook_scope(_t(request), body)
+    try:
+        return _push(request).update_webhook(hid, fields)
+    except KeyError:
+        raise HTTPException(404, "No such webhook") from None
+    except PushError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.delete("/webhooks/{hid}", status_code=204)
+async def delete_webhook(request: Request, hid: str) -> Response:
+    if not _push(request).delete_webhook(hid):
+        raise HTTPException(404, "No such webhook")
+    return Response(status_code=204)
+
+
+@router.post("/webhooks/{hid}/test")
+async def test_webhook(request: Request, hid: str) -> dict:
+    """Send a ping now and report how it went."""
+    push = _push(request)
+    try:
+        d = push.ping(hid)
+    except KeyError:
+        raise HTTPException(404, "No such webhook") from None
+    await push.deliver_due(request.app.state.http)
+    return push.db.one("SELECT * FROM deliveries WHERE id = ?", (d["id"],))
+
+
+@router.post("/deliveries/{did}/redeliver")
+async def redeliver(request: Request, did: str) -> dict:
+    try:
+        return _push(request).redeliver(did)
+    except KeyError:
+        raise HTTPException(404, "No such delivery") from None
 
 
 # ---- MCP ----

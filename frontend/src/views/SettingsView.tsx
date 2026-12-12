@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getPref, setPref, type Api, type AppSettings, type SystemInfo } from "../api";
+import { PushSettings } from "./PushViews";
 
 type Theme = "dark" | "light" | "system";
 
@@ -55,6 +56,8 @@ export function SettingsView({ api, onSignOut }: { api: Api; onSignOut: () => vo
           ))}
         </div>
       </section>
+
+      <PushSettings api={api} />
 
       <section className="card setting">
         <h2>API key</h2>

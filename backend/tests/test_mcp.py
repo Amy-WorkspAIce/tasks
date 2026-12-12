@@ -13,9 +13,11 @@ def test_protocol(client, mcp):
                           "create_tasks", "update_task", "complete_task", "add_comment", "delete_task",
                           "list_sprints", "create_sprint", "update_sprint", "list_notes", "read_note",
                           "create_note", "edit_note", "delete_note", "link_tasks", "unlink_tasks",
-                          "log_time", "start_timer", "stop_timer", "sprint_report"}  # fmt: skip
+                          "log_time", "start_timer", "stop_timer", "sprint_report",
+                          "recent_activity", "watch", "unwatch", "notifications",
+                          "list_webhooks", "create_webhook", "delete_webhook"}  # fmt: skip
     destructive = {n for n, t in tools.items() if t["annotations"]["destructiveHint"]}
-    assert destructive == {"delete_task", "delete_note"}
+    assert destructive == {"delete_task", "delete_note", "delete_webhook"}
     assert tools["my_day"]["annotations"]["readOnlyHint"] is True
     assert mcp.rpc("ping", headers={"Origin": "http://evil.example"}).status_code == 403
 

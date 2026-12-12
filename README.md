@@ -6,7 +6,18 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
-## Features (v0.2)
+## Features (v0.3)
+
+- **Push: watch, get told, hook in.** Every change is an event (`task.status_changed`,
+  `task.assigned`, `task.commented`, `sprint.started`... see `/api/event-types`), kept for 30 days:
+  - **Watch** a task or a whole project (the eye button): when someone else (like Amy) changes
+    it, the bell shows it, open pages pop a notice, and ntfy pushes it to your phone. Tasks
+    assigned to you are watched without asking.
+  - **Activity**: a feed of everything that changed, by project.
+  - **Webhooks** (Settings): other systems get matching events POSTed as JSON, signed with a
+    secret, retried with backoff until accepted, with a delivery log, resend and a test button.
+  - **Stream** (`/api/stream`): live server-sent events for programs, filtered by project, task
+    or event type, that pick up where they left off after a disconnect.
 
 - **My day**: what's overdue, due today, in progress and coming up, for you or for Amy. Check
   things off in place.
@@ -51,8 +62,9 @@ plans, updates and checks off your work. Everything Amy changes shows in the tas
   `add_comment`, `delete_task` (asks first), `list_sprints`, `create_sprint`, `update_sprint`
   (start, complete), `sprint_report` (burndown and outcome), `link_tasks`, `unlink_tasks`,
   `log_time`, `start_timer`, `stop_timer`, `list_notes`, `read_note`, `create_note`,
-  `edit_note` (find/replace, append, rewrite), `delete_note` (asks first). Tasks take
-  `repeat`, `remind_at`, `custom_fields` and `links` too.
+  `edit_note` (find/replace, append, rewrite), `delete_note` (asks first), `recent_activity`,
+  `watch`, `unwatch`, `notifications`, `list_webhooks`, `create_webhook`, `delete_webhook` (asks
+  first). Tasks take `repeat`, `remind_at`, `custom_fields` and `links` too.
 
 ## Install
 
@@ -105,7 +117,17 @@ change events a tab causes):
 | GET/PUT | `/api/settings` | ntfy topic (+ write-only token), daily digest, app address, AI model. `POST /api/settings/ntfy/test`. |
 | GET, POST | `/api/ai/models`, `/api/ai/breakdown`, `/describe`, `/sprint-summary`, `/plan-day`, `/note-tasks` | AI helpers (suggestions only). |
 | GET | `/api/search?q=`, `/api/trash` | Tasks and notes that match; what's in the trash. |
-| GET | `/api/events` | Server-sent events: `{kind, type, id, project, by, client}`. |
+| GET | `/api/events` | Server-sent events for the app's own pages: `{kind, type, id, project, by, client, event_id, types}`. |
+| GET | `/api/stream` | Server-sent events for integrations: each event's full payload with `id:` and `event: <type>`. Filters: `project`, `task`, `types` (comma-separated, patterns like `task.*`), `notifications=me`. Resumes from `Last-Event-ID` or `?after=`. |
+| GET | `/api/activity` | The event log: `project`, `task`, `types`, `after` (oldest first) or `before` (newest first), `limit`. |
+| GET | `/api/event-types` | Every event type and what it means. |
+| GET/POST/DELETE | `/api/watches` | Watches: `{target: "WEB-12" or "WEB", watcher: "me", events?}`; delete with `?target=&watcher=`. |
+| GET | `/api/notifications` | `?watcher=me&unread=true`: notifications and the unread count. |
+| POST | `/api/notifications/read` | `{watcher, ids?}`: mark some (or all) read. |
+| GET/POST | `/api/webhooks` | Webhooks; create with `{name, url, events, project?, task?}` (the answer has the secret, once). |
+| GET/PATCH/DELETE | `/api/webhooks/{id}` | One webhook with its recent deliveries (`?reveal=true` shows the secret); change, switch on/off, `rotate_secret`; delete. |
+| POST | `/api/webhooks/{id}/test` | Send a `ping` now and return how it went. |
+| POST | `/api/deliveries/{id}/redeliver` | Send a delivery again. |
 | POST | `/mcp` | MCP (Streamable HTTP, JSON responses). |
 
 ## Develop
