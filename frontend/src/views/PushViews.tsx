@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ago, whoDid, type Api, type AppNotification, type Delivery, type Project, type PushEvent, type Webhook } from "../api";
+import { ago, isMe, whoDid, type Api, type AppNotification, type Delivery, type Project, type PushEvent, type Webhook } from "../api";
 import { Icon } from "../icons";
 
 /** One line describing an event: "Amy moved WEB-3 to In review". */
@@ -14,7 +14,7 @@ export function describe(e: PushEvent): string {
   if (t.has("task.status_changed")) return `${who} moved ${key} to ${e.task?.status_name}`;
   if (t.has("task.assigned")) {
     const to = change("assignee")?.new as string | null;
-    return to ? `${who} assigned ${key} to ${to === "me" ? "you" : to === "amy" ? "Amy" : to}` : `${who} unassigned ${key}`;
+    return to ? `${who} assigned ${key} to ${isMe(to) ? "you" : to === "amy" ? "Amy" : to}` : `${who} unassigned ${key}`;
   }
   if (t.has("task.commented")) return `${who} commented on ${key}`;
   if (t.has("task.linked")) return `${who} linked ${key} (${e.link?.relation ?? ""} ${e.link?.other ?? ""})`;

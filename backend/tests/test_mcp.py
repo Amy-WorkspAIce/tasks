@@ -15,7 +15,7 @@ def test_protocol(client, mcp):
                           "create_note", "edit_note", "delete_note", "link_tasks", "unlink_tasks",
                           "log_time", "start_timer", "stop_timer", "sprint_report",
                           "recent_activity", "watch", "unwatch", "notifications",
-                          "list_webhooks", "create_webhook", "delete_webhook"}  # fmt: skip
+                          "list_webhooks", "create_webhook", "delete_webhook", "share"}  # fmt: skip
     destructive = {n for n, t in tools.items() if t["annotations"]["destructiveHint"]}
     assert destructive == {"delete_task", "delete_note", "delete_webhook"}
     assert tools["my_day"]["annotations"]["readOnlyHint"] is True

@@ -170,7 +170,20 @@ class Tracker:
         self.db = db
         self.events = events
         self.push = None  # app.push.Push, set by the app: the event log, webhooks, watches
+        self.access = None  # app.access.Access, set by the app: accounts and sharing
         self._note_events: dict[tuple[str, str], float] = {}
+
+    def me(self) -> str:
+        """Who "me" is for the current request (the owner for Amy and scripts)."""
+        return self.access.me() if self.access else "me"
+
+    def _need(self, kind: str, item: dict, role: str = "editor") -> None:
+        if self.access is not None:
+            self.access.need(kind, item, role)
+
+    def visible(self):
+        """What the current person may see (app.access.Visible), or None for everything."""
+        return self.access.visible() if self.access else None
 
     def _changed(
         self,
@@ -269,17 +282,50 @@ class Tracker:
 
     def ensure_default(self) -> None:
         if not self.db.projects() and not self.db.projects(archived=True):
-            self.create_project("ME", "My tasks", "Your own to-dos.", by="you")
+            self.create_project("ME", "My tasks", "Your own to-dos.", by="you", personal=True)
 
-    def project(self, ref: str) -> dict:
-        p = self.db.project((ref or "").strip())
+    def ensure_personal(self, username: str) -> dict:
+        """Someone's own to-do list, made the first time they sign in."""
+        p = self.access.personal_project(username)
         if p is None:
-            keys = ", ".join(f'{x["key"]} ("{x["name"]}")' for x in self.db.projects())
+            key = self.access.personal_key(username)
+            p = self.create_project(key, "My tasks", "Your own to-dos.", by=username,
+                                    owner=username, personal=True)  # fmt: skip
+        return p
+
+    def default_project(self) -> str:
+        """Where a quick add without a project goes: your own list."""
+        if self.access is not None:
+            p = self.access.personal_project(self.me())
+            if p:
+                return p["key"]
+        ps = self.projects()
+        return "ME" if any(x["key"] == "ME" for x in ps) else (ps[0]["key"] if ps else "ME")
+
+    def projects(self, archived: bool = False) -> list[dict]:
+        """The projects the current person can see."""
+        vis = self.visible()
+        return [p for p in self.db.projects(archived) if vis is None or p["id"] in vis.projects]
+
+    def project(self, ref: str, need: str = "guest") -> dict:
+        p = self.db.project((ref or "").strip())
+        if p is not None and self.access is not None:
+            from app.access import AccessError
+
+            try:
+                self.access.need("project", p, need)
+            except AccessError as exc:
+                if exc.status != 404:
+                    raise
+                p = None
+        if p is None:
+            keys = ", ".join(f'{x["key"]} ("{x["name"]}")' for x in self.projects())
             raise TrackerError(f'No project "{ref}". Projects: {keys or "none yet"}.')
         return p
 
     def create_project(self, key: str, name: str, description: str = "", statuses=None,
-                       by: str = "you") -> dict:  # fmt: skip
+                       by: str = "you", owner: str | None = None,
+                       personal: bool = False) -> dict:  # fmt: skip
         key = (key or "").strip().upper()
         if not KEY.match(key):
             raise TrackerError(
@@ -288,8 +334,11 @@ class Tracker:
         if self.db.project(key):
             raise TrackerError(f"There is already a project with the key {key}.")
         name = (name or "").strip()[:120] or key
+        if owner is None and self.access is not None:
+            owner = self.access.owner() if self.me() == "me" else self.me()
         p = self.db.insert_project(key, name, (description or "")[:5000],
-                                   self._statuses(statuses) if statuses else DEFAULT_STATUSES)  # fmt: skip
+                                   self._statuses(statuses) if statuses else DEFAULT_STATUSES,
+                                   owner=owner, personal=personal)  # fmt: skip
         self._changed("project", "created", p, by)
         return p
 
@@ -321,7 +370,11 @@ class Tracker:
         return out
 
     def update_project(self, ref: str, fields: dict, by: str = "you") -> dict:
-        p = self.project(ref)
+        # Editors change columns and fields; renaming and archiving is the owner's.
+        owners = {"name", "description", "archived"} & {
+            k for k, v in fields.items() if v is not None
+        }
+        p = self.project(ref, "owner" if owners else "editor")
         change: dict = {}
         if fields.get("name") is not None:
             change["name"] = str(fields["name"]).strip()[:120] or p["name"]
@@ -420,8 +473,17 @@ class Tracker:
 
     # ---- tasks ----
 
-    def task(self, ref: str) -> dict:
+    def task(self, ref: str, need: str = "viewer") -> dict:
         t = self.db.task(ref)
+        if t is not None and self.access is not None:
+            from app.access import AccessError
+
+            try:
+                self.access.need("task", t, need)
+            except AccessError as exc:
+                if exc.status != 404:
+                    raise
+                t = None
         if t is None:
             raise TrackerError(
                 f'No task "{ref}". Use list_tasks to find it (keys look like WEB-12).'
@@ -430,8 +492,12 @@ class Tracker:
 
     def detail(self, t: dict) -> dict:
         """A task with its comments, activity, subtasks and parent."""
-        subs = self.db.find_tasks(["t.parent_id = ?"], [t["id"]], "t.rank", 200)
+        subs = self._visible_tasks(
+            self.db.find_tasks(["t.parent_id = ?"], [t["id"]], "t.rank", 200)
+        )
         parent = self.db.task(t["parent_id"]) if t["parent_id"] else None
+        if parent and not self._visible_tasks([parent]):
+            parent = None
         sprint = self.db.sprint(t["sprint_id"]) if t["sprint_id"] else None
         return {
             **t,
@@ -467,8 +533,10 @@ class Tracker:
             elif k == "status":
                 v = self.status_id(p, v)
             elif k == "assignee":
-                v = str(v or "").strip()[:60]
+                v = str(v or "").strip().lstrip("@")[:60]
                 v = v.lower() if v.lower() in ("me", "amy") else v
+                if v == "me":
+                    v = self.me()
             elif k == "labels":
                 v = _labels(v)
             elif k == "due":
@@ -547,9 +615,15 @@ class Tracker:
     def category(p: dict, status: str) -> str:
         return next((s["category"] for s in p["statuses"] if s["id"] == status), "todo")
 
+    def _visible_tasks(self, tasks: list[dict]) -> list[dict]:
+        vis = self.visible()
+        if vis is None:
+            return tasks
+        return [t for t in tasks if t["project_id"] in vis.projects or t["id"] in vis.tasks]
+
     def create_task(self, project_ref: str, fields: dict, by: str = "you",
                     client: str | None = None) -> dict:  # fmt: skip
-        p = self.project(project_ref)
+        p = self.project(project_ref, "editor")
         clean = self._clean(p, {"type": "task", "priority": "none", **fields})
         if "title" not in clean:
             raise TrackerError("A task needs a title.")
@@ -565,8 +639,8 @@ class Tracker:
     def update_task(
         self, ref: str, fields: dict, by: str = "you", client: str | None = None
     ) -> dict:
-        t = self.task(ref)
-        p = self.project(t["project_id"])
+        t = self.task(ref, "editor")
+        p = self.db.project(t["project_id"])
         clean = self._clean(p, fields, current=t)
         change = {k: v for k, v in clean.items() if t.get(k) != v}
         if not change:
@@ -634,8 +708,8 @@ class Tracker:
     def move_task(self, ref: str, status: str, after: str | None, by: str = "you",
                   client: str | None = None) -> dict:  # fmt: skip
         """Put a task in a status column, right after another task (at the top if None)."""
-        t = self.task(ref)
-        p = self.project(t["project_id"])
+        t = self.task(ref, "editor")
+        p = self.db.project(t["project_id"])
         sid = self.status_id(p, status)
         after_id = self.db.task(after)["id"] if after and self.db.task(after) else None
         rank = self.db.neighbours_rank(p["id"], sid, after_id, t["id"])
@@ -648,8 +722,8 @@ class Tracker:
     def complete(
         self, ref: str, done: bool = True, by: str = "you", client: str | None = None
     ) -> dict:
-        t = self.task(ref)
-        p = self.project(t["project_id"])
+        t = self.task(ref, "editor")
+        p = self.db.project(t["project_id"])
         want = "done" if done else "todo"
         target = (
             next(s["id"] for s in p["statuses"] if s["category"] == want)
@@ -659,7 +733,7 @@ class Tracker:
         return self.update_task(t["id"], {"status": target}, by, client)
 
     def comment(self, ref: str, body: str, by: str = "you", client: str | None = None) -> dict:
-        t = self.task(ref)
+        t = self.task(ref, "editor")
         body = (body or "").strip()[:20_000]
         if not body:
             raise TrackerError("A comment needs some text.")
@@ -669,12 +743,16 @@ class Tracker:
         return c
 
     def delete_task(self, ref: str, by: str = "you") -> dict:
-        t = self.task(ref)
+        t = self.task(ref, "editor")
         self.db.set_deleted("tasks", t["id"], True)
         self._changed("task", "deleted", t, by)
         return t
 
     def restore_task(self, tid: str, by: str = "you") -> bool:
+        t = self.db.task(tid, deleted=True)
+        if t is None or t["deleted_at"] is None:
+            return False
+        self._need("task", t)
         ok = self.db.set_deleted("tasks", tid, False)
         if ok:
             self._changed("task", "restored", {"id": tid}, by)
@@ -693,6 +771,12 @@ class Tracker:
             p = self.project(project)
             where.append("t.project_id = ?")
             params.append(p["id"])
+        vis = self.visible()
+        if vis is not None:
+            pids, tids = list(vis.projects), list(vis.tasks)
+            where.append(f"(t.project_id IN ({','.join('?' * len(pids)) or 'NULL'}) "
+                         f"OR t.id IN ({','.join('?' * len(tids)) or 'NULL'}))")  # fmt: skip
+            params += pids + tids
         if status:
             if p is None:
                 raise TrackerError("Filtering by status needs a project.")
@@ -700,6 +784,8 @@ class Tracker:
             params.append(self.status_id(p, status))
         if assignee:
             a = assignee.strip().lstrip("@")
+            if a.lower() == "me":
+                a = self.me()
             if a.lower() in ("none", "nobody", "unassigned"):
                 where.append("t.assignee = ''")
             else:
@@ -762,7 +848,7 @@ class Tracker:
         for r in self.db.relations(t["id"]):
             mine = r["task_id"] == t["id"]
             other = self.db.task(r["other_id"] if mine else r["task_id"])
-            if other is None:
+            if other is None or not self._visible_tasks([other]):
                 continue
             out.append({"id": r["id"], "relation": RELATION_NAMES[(r["kind"], 1 if mine else -1)],
                         "task": _brief(other)})  # fmt: skip
@@ -775,7 +861,7 @@ class Tracker:
             raise TrackerError(
                 "relation is one of: blocks, blocked_by, duplicates, duplicated_by, relates."
             )
-        t, other = self.task(ref), self.task(other_ref)
+        t, other = self.task(ref, "editor"), self.task(other_ref)
         if t["id"] == other["id"]:
             raise TrackerError("A task can't be linked to itself.")
         kind, direction = RELATIONS[rel]
@@ -791,7 +877,7 @@ class Tracker:
         return t
 
     def unlink(self, ref: str, other_ref: str, by: str = "you", client: str | None = None) -> int:
-        t, other = self.task(ref), self.task(other_ref)
+        t, other = self.task(ref, "editor"), self.task(other_ref)
         gone = 0
         for r in self.db.relations(t["id"]):
             if other["id"] in (r["task_id"], r["other_id"]):
@@ -809,7 +895,7 @@ class Tracker:
     # ---- time ----
 
     def start_timer(self, ref: str, by: str = "you") -> dict:
-        t = self.task(ref)
+        t = self.task(ref, "editor")
         running = self.db.running_timer()
         if running:
             self.db.stop_time(running["id"], time.time())
@@ -830,7 +916,7 @@ class Tracker:
         return {**e, "key": running["key"], "title": running["title"]}
 
     def log_time(self, ref: str, minutes, note: str = "", day=None, by: str = "you") -> dict:
-        t = self.task(ref)
+        t = self.task(ref, "editor")
         try:
             m = float(minutes)
         except (TypeError, ValueError) as exc:
@@ -970,7 +1056,7 @@ class Tracker:
 
     def create_sprint(self, project_ref: str, name: str = "", goal: str = "", start=None,
                       end=None, by: str = "you") -> dict:  # fmt: skip
-        p = self.project(project_ref)
+        p = self.project(project_ref, "editor")
         n = len(self.db.sprints(p["id"], include_closed=True)) + 1
         s = self.db.insert_sprint(p["id"], (name or "").strip()[:80] or f"{p['key']} Sprint {n}",
                                   (goal or "")[:1000], _date(start), _date(end))  # fmt: skip
@@ -988,12 +1074,15 @@ class Tracker:
                 ),
                 None,
             )
+        if s is not None:
+            self.project(s["project_id"], "viewer")  # "No project" if it isn't theirs
         if s is None:
             raise TrackerError(f'No sprint "{ref}". Use list_sprints.')
         return s
 
     def update_sprint(self, ref: str, fields: dict, by: str = "you") -> dict:
         s = self.sprint(ref)
+        self.project(s["project_id"], "editor")
         change: dict = {}
         for k in ("name", "goal"):
             if fields.get(k) is not None:
@@ -1040,8 +1129,10 @@ class Tracker:
     def note(self, ref: str) -> dict:
         ref = (ref or "").strip()
         n = self.db.note(ref)
+        if n is not None and self.access is not None and self.access.note_role(n) is None:
+            n = None
         if n is None:
-            found = self.db.notes(query="")
+            found = self.db.notes(query="", visible=self.visible())
             exact = [x for x in found if x["title"].lower() == ref.lower()]
             near = exact or [x for x in found if ref.lower() and ref.lower() in x["title"].lower()]
             n = self.db.note(near[0]["id"]) if near else None
@@ -1051,9 +1142,14 @@ class Tracker:
 
     def create_note(self, title: str, body: str = "", project: str | None = None, by: str = "you",
                     client: str | None = None) -> dict:  # fmt: skip
-        pid = self.project(project)["id"] if project else None
+        pid = self.project(project, "editor")["id"] if project else None
+        owner = self.me() if self.access is not None else None
         n = self.db.insert_note(
-            (title or "").strip()[:300] or "Untitled", (body or "")[:200_000], pid, by
+            (title or "").strip()[:300] or "Untitled",
+            (body or "")[:200_000],
+            pid,
+            by,
+            owner=None if owner == "me" else owner,
         )
         self._changed("note", "created", n, by, client)
         return n
@@ -1061,6 +1157,7 @@ class Tracker:
     def update_note(self, ref: str, fields: dict, by: str = "you", client: str | None = None,
                     new_revision: bool = False) -> dict:  # fmt: skip
         n = self.note(ref)
+        self._need("note", n)
         change: dict = {}
         if fields.get("title") is not None:
             change["title"] = str(fields["title"]).strip()[:300] or n["title"]
@@ -1070,7 +1167,7 @@ class Tracker:
             change["pinned"] = bool(fields["pinned"])
         if "project" in fields:
             change["project_id"] = (
-                self.project(fields["project"])["id"] if fields["project"] else None
+                self.project(fields["project"], "editor")["id"] if fields["project"] else None
             )
         n = self.db.update_note(n["id"], change, by, new_revision)
         self._changed("note", "changed", n, by, client, changes=[(k, None, None) for k in change])
@@ -1078,6 +1175,7 @@ class Tracker:
 
     def delete_note(self, ref: str, by: str = "you") -> dict:
         n = self.note(ref)
+        self._need("note", n)
         self.db.set_deleted("notes", n["id"], True)
         self._changed("note", "deleted", n, by)
         return n

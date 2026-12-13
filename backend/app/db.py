@@ -140,6 +140,10 @@ MIGRATIONS = [
     ("tasks", "custom", "TEXT NOT NULL DEFAULT '{}'"),
     ("tasks", "links", "TEXT NOT NULL DEFAULT '[]'"),
     ("projects", "fields", "TEXT NOT NULL DEFAULT '[]'"),
+    # v0.4 accounts (app.access): who owns it; personal = someone's own to-do list.
+    ("projects", "owner", "TEXT"),
+    ("projects", "personal", "INTEGER NOT NULL DEFAULT 0"),
+    ("notes", "owner", "TEXT"),
 ]
 
 JSON_FIELDS = ("statuses", "labels", "checklist", "repeat", "custom", "links", "fields")
@@ -211,14 +215,15 @@ class Database:
         """By id or key (case-insensitive)."""
         return self.one("SELECT * FROM projects WHERE id = ? OR key = ?", (ref, ref))
 
-    def insert_project(self, key: str, name: str, description: str, statuses: list) -> dict:
+    def insert_project(self, key: str, name: str, description: str, statuses: list,
+                       owner: str | None = None, personal: bool = False) -> dict:  # fmt: skip
         now = time.time()
         pid = new_id()
         with self.connect() as db:
             db.execute(
-                "INSERT INTO projects (id, key, name, description, statuses, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (pid, key, name, description, json.dumps(statuses), now, now),
+                "INSERT INTO projects (id, key, name, description, statuses, created_at, updated_at, "
+                "owner, personal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (pid, key, name, description, json.dumps(statuses), now, now, owner, int(personal)),
             )
         return self.project(pid)
 
@@ -396,9 +401,15 @@ class Database:
     # ---- notes ----
 
     def notes(self, project_id: str | None = None, query: str = "", trash: bool = False,
-              limit: int = 500) -> list[dict]:  # fmt: skip
+              limit: int = 500, visible=None) -> list[dict]:  # fmt: skip
+        """visible: an app.access.Visible to limit them to, or None for all."""
         where = ["deleted_at IS NOT NULL" if trash else "deleted_at IS NULL"]
         params: list = []
+        if visible is not None:
+            ids, pids = list(visible.notes), list(visible.projects)
+            where.append(f"(id IN ({','.join('?' * len(ids)) or 'NULL'}) "
+                         f"OR project_id IN ({','.join('?' * len(pids)) or 'NULL'}))")  # fmt: skip
+            params += ids + pids
         if project_id is not None:
             where.append("project_id IS ?" if project_id == "" else "project_id = ?")
             params.append(None if project_id == "" else project_id)
@@ -406,7 +417,7 @@ class Database:
             where.append("(lower(title) LIKE ? OR lower(body) LIKE ?)")
             params += [f"%{w}%", f"%{w}%"]
         sql = (
-            "SELECT id, project_id, title, substr(body, 1, 240) AS preview, pinned, version, "
+            "SELECT id, project_id, owner, title, substr(body, 1, 240) AS preview, pinned, version, "
             f"created_at, updated_at, updated_by, deleted_at FROM notes WHERE {' AND '.join(where)} "
             "ORDER BY pinned DESC, updated_at DESC LIMIT ?"
         )
@@ -418,14 +429,15 @@ class Database:
             return None
         return row
 
-    def insert_note(self, title: str, body: str, project_id: str | None, author: str) -> dict:
+    def insert_note(self, title: str, body: str, project_id: str | None, author: str,
+                    owner: str | None = None) -> dict:  # fmt: skip
         now = time.time()
         nid = new_id()
         with self.connect() as db:
             db.execute(
-                "INSERT INTO notes (id, project_id, title, body, created_at, updated_at, updated_by) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (nid, project_id, title, body, now, now, author),
+                "INSERT INTO notes (id, project_id, title, body, created_at, updated_at, updated_by, owner) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (nid, project_id, title, body, now, now, author, owner),
             )
             db.execute("INSERT INTO note_revisions VALUES (?, ?, 1, ?, ?, ?, ?, ?)",
                        (new_id(), nid, title, body, author, now, now))  # fmt: skip

@@ -571,3 +571,31 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .deliveries th, .deliveries td { text-align: left; padding: 4px var(--space-2); border-bottom: 1px solid var(--line); vertical-align: top; }
 .secret-row { flex-wrap: wrap; gap: var(--space-2); }
 .secret-row code { overflow-wrap: anywhere; }
+
+/* ---- accounts and sharing ---- */
+.share { padding: 2px var(--space-2); font-size: 12px; gap: var(--space-1); }
+.share.active { border-color: var(--magenta); color: var(--magenta); }
+.project-title .share { align-self: center; }
+.role-badge { align-self: center; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em; color: var(--ink-muted); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 1px 6px; white-space: nowrap; }
+.project-title .role-badge { margin-left: var(--space-2); }
+.shared-mark { margin-left: var(--space-1); color: var(--ink-muted); display: inline-flex; vertical-align: middle; }
+.side-account { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); color: var(--ink-muted); font-size: 13px; border-top: 1px solid var(--line); margin-top: var(--space-2); }
+.side-account span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.share-dialog { width: min(460px, calc(100vw - 32px)); }
+.share-head { display: flex; align-items: center; justify-content: space-between; }
+.share-list { list-style: none; margin: var(--space-3) 0; padding: 0; display: grid; gap: var(--space-2); }
+.share-list li { display: flex; align-items: center; gap: var(--space-2); }
+.share-list select { width: auto; }
+.share-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.avatar { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--night-200, var(--line)); color: var(--cyan); font-family: var(--font-mono); font-size: 12px; flex: none; }
+.share-add { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.share-add input { flex: 1; min-width: 0; }
+.share-add select { width: auto; }
+.share-everyone { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); font-size: 13px; }
+.share-everyone select { width: auto; margin-left: auto; }
+.shared-page section { margin-bottom: var(--space-6); }
+.shared-list { list-style: none; margin: var(--space-2) 0 0; padding: 0; border-top: 1px solid var(--line); }
+.shared-list li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.shared-list li.is-done button { text-decoration: line-through; color: var(--ink-muted); }
+.plain-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.plain-fieldset:disabled { opacity: 0.85; }

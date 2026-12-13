@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { WatchButton } from "./PushViews";
-import { ago, hm, localToday, person, whoDid, type Api, type FieldDef, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
+import { ShareButton } from "./ShareViews";
+import { ago, hm, isMe, localToday, person, whoDid, type Api, type FieldDef, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
 import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark } from "../components";
 import { Icon } from "../icons";
 
@@ -44,6 +45,15 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
   const [missing, setMissing] = useState(false);
   const [aiBusy, setAiBusy] = useState("");
   const [suggested, setSuggested] = useState<{ title: string; description: string; pick: boolean }[] | null>(null);
+  const [people, setPeople] = useState<string[]>([]);
+  const [ownProject, setOwnProject] = useState<Project | null>(null); // a shared task's project
+
+  useEffect(() => {
+    api
+      .users()
+      .then((u) => setPeople(u.map((x) => x.username)))
+      .catch(() => {});
+  }, [api]);
 
   const load = useCallback(async () => {
     try {
@@ -52,7 +62,9 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
       setTitle(t.title);
       if (!editingDesc) setDesc(t.description);
       setMissing(false);
-      setSprints(await api.sprints(t.project_key));
+      if (!projects.some((p) => p.id === t.project_id)) setOwnProject(await api.project(t.project_key).catch(() => null));
+      // Someone with just this task shared can't see the project's sprints.
+      setSprints(await api.sprints(t.project_key).catch(() => []));
     } catch {
       setMissing(true);
     }
@@ -87,7 +99,8 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
     );
   if (!task) return <Shell onClose={onClose}><p className="muted">Loading…</p></Shell>;
 
-  const project = projects.find((p) => p.id === task.project_id);
+  const project = projects.find((p) => p.id === task.project_id) ?? (ownProject?.id === task.project_id ? ownProject : undefined);
+  const readOnly = task.role === "viewer";
   const statuses = project?.statuses ?? [];
   const done = statuses.find((s) => s.id === task.status)?.category === "done";
   const checks = task.checklist;
@@ -111,9 +124,12 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
         <>
           <span className="task-key">{task.key}</span>
           <span className="spacer" />
+          {readOnly && <span className="role-badge">View only</span>}
           <WatchButton api={api} target={task.key} watching={!!task.watching} onError={onError} />
+          <ShareButton api={api} type="task" target={task.key} shared={task.shared} onError={onError} />
         </>
       }
+      readOnly={readOnly}
     >
       <textarea
         className="drawer-title"
@@ -138,7 +154,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
         </label>
         <label>
           <span>Assignee</span>
-          <AssigneeInput value={task.assignee} onChange={(v) => void save({ assignee: v })} />
+          <AssigneeInput value={task.assignee} people={people} onChange={(v) => void save({ assignee: v })} />
         </label>
         <label>
           <span>Priority</span>
@@ -525,8 +541,10 @@ function statusText(a: { field: string; old: string | null; new: string | null }
   return [a.old, a.new];
 }
 
-function AssigneeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [custom, setCustom] = useState(value !== "" && value !== "me" && value !== "amy");
+function AssigneeInput({ value, people, onChange }: { value: string; people: string[]; onChange: (v: string) => void }) {
+  const others = people.filter((p) => !isMe(p));
+  const known = value === "" || isMe(value) || value === "amy" || others.includes(value);
+  const [custom, setCustom] = useState(!known);
   if (custom)
     return (
       <input
@@ -542,7 +560,7 @@ function AssigneeInput({ value, onChange }: { value: string; onChange: (v: strin
     );
   return (
     <select
-      value={value}
+      value={isMe(value) ? "me" : value}
       onChange={(e) => {
         if (e.target.value === "__other") setCustom(true);
         else onChange(e.target.value);
@@ -551,12 +569,17 @@ function AssigneeInput({ value, onChange }: { value: string; onChange: (v: strin
       <option value="">Nobody</option>
       <option value="me">Me</option>
       <option value="amy">Amy</option>
+      {others.map((p) => (
+        <option key={p} value={p}>
+          {p}
+        </option>
+      ))}
       <option value="__other">Someone else…</option>
     </select>
   );
 }
 
-function Shell({ children, onClose, head }: { children: React.ReactNode; onClose: () => void; head?: React.ReactNode }) {
+function Shell({ children, onClose, head, readOnly = false }: { children: React.ReactNode; onClose: () => void; head?: React.ReactNode; readOnly?: boolean }) {
   return (
     <>
       <div className="drawer-scrim" onClick={onClose} />
@@ -568,7 +591,12 @@ function Shell({ children, onClose, head }: { children: React.ReactNode; onClose
             <Icon name="close" />
           </button>
         </div>
-        <div className="drawer-body">{children}</div>
+        <div className="drawer-body">
+          {/* Viewers read: a disabled fieldset turns every control off at once. */}
+          <fieldset className="plain-fieldset" disabled={readOnly}>
+            {children}
+          </fieldset>
+        </div>
       </aside>
     </>
   );

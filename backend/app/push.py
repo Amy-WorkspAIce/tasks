@@ -241,6 +241,11 @@ class Push:
         self.settings = settings
         self.publish = publish  # the app's own pages
         self.stream = stream or (lambda _e: None)  # /api/stream subscribers: full events
+        # Set by the app (app.access): who counts as a person to notify, whether a watcher may
+        # still see an event, and who "me" is (the owner, for changes made with the API key).
+        self.is_person: Callable[[str], bool] = lambda name: name == "me"
+        self.can_notify: Callable[[str, dict], bool] = lambda _watcher, _event: True
+        self.me: Callable[[], str] = lambda: "me"
         self.wake: asyncio.Event | None = None
         self.loop: asyncio.AbstractEventLoop | None = None
         with db.connect() as conn:
@@ -313,25 +318,28 @@ class Push:
                 watchers.setdefault(w["watcher"], []).extend(json.loads(w["events"]))
         # Your own tasks are watched without asking (Settings can turn that off).
         if (
-            task.get("assignee") == "me"
+            self.is_person(task.get("assignee") or "")
             and self.settings().get("watch_assigned", True) is not False
         ):
-            watchers.setdefault("me", []).append("task.*")
+            watchers.setdefault(task["assignee"], []).append("task.*")
         if "task.assigned" in event["types"]:
             for c in event.get("changes", []):
                 if (
                     c["field"] == "assignee"
                     and c.get("new")
+                    and self.is_person(c["new"])
                     and self.settings().get("watch_assigned", True) is not False
                 ):
                     watchers.setdefault(c["new"], []).append("task.assigned")
         made = []
         by = event.get("by") or ""
         for watcher, patterns in watchers.items():
-            if by == watcher or (by == "you" and watcher == "me"):
+            if by == watcher or (by == "you" and watcher in ("me", self.me())):
                 continue  # nobody is told about their own changes
             if not matches(patterns, event["types"]):
                 continue
+            if not self.can_notify(watcher, event):
+                continue  # they can't see it (any more)
             title, message = describe(event)
             cur = conn.execute(
                 "INSERT INTO notifications (watcher, event_id, title, message, task_key, created_at) "
@@ -352,8 +360,10 @@ class Push:
     # ---- reading ----
 
     def events(self, *, after: int | None = None, project_id: str | None = None, task_id: str | None = None,
-               types: list[str] | None = None, before: int | None = None, limit: int = 100) -> list[dict]:  # fmt: skip
-        """Logged events, oldest first after ``after`` (or newest first before ``before``)."""
+               types: list[str] | None = None, before: int | None = None, limit: int = 100,
+               keep: Callable[[dict], bool] | None = None) -> list[dict]:  # fmt: skip
+        """Logged events, oldest first after ``after`` (or newest first before ``before``).
+        ``keep`` filters them further (what the reader may see)."""
         where, params = ["id > ?"], [after or 0]
         if before:
             where.append("id < ?")
@@ -368,11 +378,13 @@ class Push:
         # Filter by type in Python (patterns), reading a little more to fill the page.
         rows = self.db.rows(
             f"SELECT payload FROM event_log WHERE {' AND '.join(where)} ORDER BY id {order} LIMIT ?",
-            (*params, limit * 5 if types else limit),
+            (*params, limit * 5 if types or keep else limit),
         )
         out = [json.loads(r["payload"]) for r in rows]
         if types:
             out = [e for e in out if matches(types, e["types"])]
+        if keep:
+            out = [e for e in out if keep(e)]
         return out[:limit]
 
     def last_id(self) -> int:

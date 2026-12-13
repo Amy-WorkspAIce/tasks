@@ -9,6 +9,7 @@
   "health": "/health",
   "data": "/data",
   "key_env": "AMY_API_KEY",
+  "identity_env": "AMY_HUB_SECRET",
   "mcp": "/mcp",
   "requires": {
     "ai": {

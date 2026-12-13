@@ -2,7 +2,8 @@
 
 On first start, if no ``AMY_API_KEY`` is configured, a key is generated, stored in
 ``<data_dir>/secrets/api_key`` and printed once to the logs. Every request to ``/api``
-must send it as ``Authorization: Bearer <key>``.
+must send it as ``Authorization: Bearer <key>``, or a session token from signing in through
+the hub (see app.access).
 """
 
 import hmac
@@ -14,6 +15,7 @@ from pathlib import Path
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.access import SERVICE, Actor, use
 from app.config import Settings
 
 log = logging.getLogger(__name__)
@@ -47,16 +49,25 @@ def _write_private(path: Path, content: str) -> None:
         f.write(content)
 
 
-def require_api_key(
+async def require_api_key(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
-) -> None:
+) -> Actor:
+    """The API key (the service: Amy, scripts) or a session from signing in through the hub.
+    Sets who the request acts for (app.access.current)."""
     expected: str = request.app.state.api_key
-    if credentials is None or not hmac.compare_digest(
-        credentials.credentials.encode(), expected.encode()
-    ):
+    token = credentials.credentials if credentials else ""
+    actor = None
+    if token and hmac.compare_digest(token.encode(), expected.encode()):
+        actor = SERVICE
+    elif token.startswith("tks_"):
+        actor = request.app.state.access.session(token)
+    if actor is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing or invalid API key",
+            detail="Missing or invalid API key, or your sign-in expired: open Tasks from the hub.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    request.state.actor = actor
+    use(actor)
+    return actor

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Api, AuthError, CLIENT, getApiKey, hm, setApiKey, type Project, type RunningTimer } from "./api";
+import { Api, AuthError, CLIENT, getApiKey, hm, isMe, person, setApiKey, setCurrentUser, type Me, type Project, type RunningTimer } from "./api";
 import { follow } from "./events";
 import { Icon } from "./icons";
 import { SearchView, TrashView } from "./views/ListsView";
@@ -9,6 +9,7 @@ import { SettingsView } from "./views/SettingsView";
 import { TaskDrawer } from "./views/TaskDrawer";
 import { TodayView } from "./views/TodayView";
 import { ActivityView, NotificationBell } from "./views/PushViews";
+import { SharedView } from "./views/ShareViews";
 
 type Tab = "board" | "backlog" | "notes" | "settings";
 export type Route =
@@ -18,6 +19,7 @@ export type Route =
   | { view: "search"; q: string }
   | { view: "trash" }
   | { view: "activity" }
+  | { view: "shared" }
   | { view: "settings" };
 
 /** Routes are real paths (/p/WEB/backlog, /notes/<id>); an open task is ?task=WEB-12. */
@@ -29,6 +31,7 @@ function parse(path: string, search: string): Route {
   if (path.startsWith("/search")) return { view: "search", q: new URLSearchParams(search).get("q") ?? "" };
   if (path.startsWith("/trash")) return { view: "trash" };
   if (path.startsWith("/activity")) return { view: "activity" };
+  if (path.startsWith("/shared")) return { view: "shared" };
   if (path.startsWith("/settings")) return { view: "settings" };
   return { view: "today" };
 }
@@ -50,13 +53,14 @@ function pathOf(r: Route): string {
 
 const taskParam = () => new URLSearchParams(location.search).get("task");
 
-export function App() {
+export function App({ signInError = "" }: { signInError?: string }) {
   const [key, setKey] = useState(getApiKey);
+  const [me, setMe] = useState<Me | null>(null);
   const api = useMemo(() => new Api(key), [key]);
   const [route, setRoute] = useState<Route>(() => parse(location.pathname, location.search));
   const [task, setTask] = useState<string | null>(taskParam);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(signInError);
   const [toast, setToast] = useState("");
   const [version, setVersion] = useState(0);
   const [appVersion, setAppVersion] = useState("");
@@ -81,6 +85,8 @@ export function App() {
   const logout = useCallback(() => {
     setApiKey("");
     setKey("");
+    setMe(null);
+    setCurrentUser("me");
   }, []);
 
   const onError = useCallback(
@@ -96,6 +102,19 @@ export function App() {
   }, [api, key, onError]);
   useEffect(loadProjects, [loadProjects]);
 
+  // Who you are: your hub account, or the API key (which sees everything).
+  useEffect(() => {
+    if (!key) return;
+    api
+      .me()
+      .then((m) => {
+        setCurrentUser(m.username, m.owner);
+        setMe(m);
+        setVersion((v) => v + 1); // re-render names as "You"/"Me"
+      })
+      .catch(onError);
+  }, [api, key, onError]);
+
   // Changes from Amy or other tabs: views reload; Amy's changes get a short notice.
   useEffect(() => {
     if (!key) return;
@@ -103,7 +122,7 @@ export function App() {
       if (e.kind === "notification") {
         // Someone else changed something you watch: the bell updates; a toast and a system
         // notification say what.
-        if (e.watcher !== "me") return;
+        if (!isMe(e.watcher)) return;
         setVersion((v) => v + 1);
         setToast(`${e.title}: ${e.message}`);
         setTimeout(() => setToast(""), 5000);
@@ -137,7 +156,7 @@ export function App() {
         return;
       }
       setVersion((v) => v + 1);
-      if (e.kind === "project") loadProjects();
+      if (e.kind === "project" || e.kind === "share") loadProjects();
       if (e.by === "amy" && e.client !== CLIENT) {
         setToast(`Amy ${e.type === "created" ? "added" : e.type === "deleted" ? "deleted" : "updated"} a ${e.kind}`);
         setTimeout(() => setToast(""), 4000);
@@ -208,6 +227,7 @@ export function App() {
           {navButton({ view: "today" }, "sun", "My day", route.view === "today")}
           {navButton({ view: "notes" }, "note", "Notes", route.view === "notes")}
           {navButton({ view: "activity" }, "pulse", "Activity", route.view === "activity")}
+          {me?.accounts && !me.service && navButton({ view: "shared" }, "users", "Shared with me", route.view === "shared")}
         </nav>
         <div className="side-head">
           <span className="label">Projects</span>
@@ -219,12 +239,34 @@ export function App() {
           {projects.map((p) => (
             <button key={p.id} className={route.view === "project" && route.key === p.key ? "active" : ""} onClick={() => go({ view: "project", key: p.key, tab: "board" })}>
               <span className="project-key small">{p.key}</span> {p.name}
+              {p.role && p.role !== "owner" && (
+                <span className="shared-mark" title={`${person(p.owner ?? "")}'s project: you're ${p.role === "editor" ? "an editor" : "a viewer"}`}>
+                  <Icon name="users" size={12} />
+                </span>
+              )}
             </button>
           ))}
         </nav>
         <nav className="side-foot">
           {navButton({ view: "trash" }, "trash", "Trash", route.view === "trash")}
           {navButton({ view: "settings" }, "settings", "Settings", route.view === "settings")}
+          {me && !me.service && (
+            <div className="side-account">
+              <Icon name="user" size={14} />
+              <span title={me.role === "admin" ? "Hub admin" : "Hub member"}>{me.username}</span>
+              <button
+                className="link small"
+                aria-label="Sign out"
+                title="Sign out"
+                onClick={async () => {
+                  await api.signOut().catch(() => {});
+                  logout();
+                }}
+              >
+                <Icon name="logout" size={14} />
+              </button>
+            </div>
+          )}
         </nav>
       </aside>
       {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
@@ -255,6 +297,16 @@ export function App() {
         {route.view === "notes" && <NotesView api={api} noteId={route.id} go={go} onError={onError} openTask={openTask} version={version} />}
         {route.view === "search" && <SearchView api={api} q={route.q} projects={projects} onError={onError} openTask={openTask} go={go} version={version} />}
         {route.view === "trash" && <TrashView api={api} onError={onError} version={version} />}
+        {route.view === "shared" && (
+          <SharedView
+            api={api}
+            onError={onError}
+            openTask={openTask}
+            goProject={(k) => go({ view: "project", key: k, tab: "board" })}
+            goNote={(id) => go({ view: "notes", id })}
+            version={version}
+          />
+        )}
         {route.view === "activity" && <ActivityView api={api} projects={projects} openTask={openTask} onError={onError} version={version} />}
         {route.view === "settings" && <SettingsView api={api} onSignOut={logout} />}
       </div>
@@ -434,8 +486,8 @@ function KeyPrompt({ error, onSubmit }: { error: string; onSubmit: (key: string)
         <p className="readout product">Tasks</p>
       </div>
       <p className="muted">
-        Installed from the hub? Use its <strong>Open</strong> button and you're signed in automatically. Otherwise enter Tasks' API key:
-        it's printed in the container logs on first start and saved to <code>/data/secrets/api_key</code>.
+        Installed from the hub? Use its <strong>Open</strong> button: you're signed in with your hub account. Otherwise enter Tasks' API key
+        (it sees everything): it's printed in the container logs on first start and saved to <code>/data/secrets/api_key</code>.
       </p>
       <input type="password" autoFocus placeholder="amy-..." value={value} onChange={(e) => setValue(e.target.value)} />
       <button type="submit" className="primary">

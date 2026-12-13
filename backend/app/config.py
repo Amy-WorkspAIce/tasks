@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     # data_dir if unset (the hub sets it).
     api_key: str | None = None
 
+    # Signs the hub's sign-in tokens (the hub generates it): people open Tasks from the hub
+    # with their own account. Without it the app has a single user (whoever has the key).
+    hub_secret: str | None = None
+
     # The AI Platform, for AI features inside the app (optional). The hub passes these in.
     ai_url: str | None = None
     ai_key: str | None = None

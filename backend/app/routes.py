@@ -10,6 +10,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import __version__, quick
+from app.access import ITEM_TYPES, Access, AccessError, Actor
 from app.assist import AssistError
 from app.notify import NotifyError
 from app.push import EVENT_TYPES, Push, PushError, clean_patterns, matches
@@ -28,14 +29,150 @@ def _t(request: Request) -> Tracker:
 def _run(fn, *args, **kwargs):
     try:
         return fn(*args, **kwargs)
+    except AccessError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
     except TrackerError as exc:
         status = 404 if str(exc).startswith("No ") else 400
         raise HTTPException(status, str(exc)) from exc
 
 
+def _actor(request: Request) -> Actor:
+    return request.state.actor
+
+
+def _access(request: Request) -> Access:
+    return request.app.state.access
+
+
+def _by(request: Request) -> str:
+    """Who a change is by: the signed-in person; for the API key its owner (or "you" before
+    anyone signed in)."""
+    actor = _actor(request)
+    if actor.service:
+        return _access(request).owner() or "you"
+    return actor.username
+
+
+def _admin(request: Request) -> None:
+    if not _actor(request).admin:
+        raise HTTPException(403, "Only hub admins can change this.")
+
+
+def _me(request: Request) -> str:
+    return _access(request).me(_actor(request))
+
+
 @public.get("/health")
 async def health() -> dict:
     return {"status": "ok", "version": __version__}
+
+
+# ---- accounts and sharing ----
+
+
+class HubSignIn(BaseModel):
+    token: str = Field(max_length=4000)
+
+
+@public.post("/api/auth/hub")
+async def sign_in(request: Request, body: HubSignIn) -> dict:
+    """Exchange the hub's sign-in token (from its Open button) for a Tasks session."""
+    access = _access(request)
+    session, actor, claimed = _run(access.sign_in, body.token)
+    _t(request).ensure_personal(actor.username)
+    return {"session": session, "user": {"username": actor.username, "role": actor.role},
+            "claimed": claimed}  # fmt: skip
+
+
+@router.post("/auth/sign-out")
+async def sign_out(request: Request) -> dict:
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer tks_"):
+        _access(request).sign_out(auth[7:])
+    return {"signed_out": True}
+
+
+@router.get("/me")
+async def me(request: Request) -> dict:
+    """Who you are here: an account from the hub, or the API key (sees everything)."""
+    actor, access = _actor(request), _access(request)
+    personal = access.personal_project(_me(request))
+    return {"username": _me(request), "role": actor.role, "service": actor.service,
+            "owner": access.owner(), "accounts": access.accounts,
+            "personal_project": personal["key"] if personal else None}  # fmt: skip
+
+
+@router.get("/users")
+async def users(request: Request) -> list[dict]:
+    """People who have signed in to Tasks (to share with or assign to)."""
+    return _access(request).users()
+
+
+@router.get("/shared")
+async def shared_with_me(request: Request) -> dict:
+    """Projects, tasks and notes other people shared with you."""
+    return _access(request).shared_with_me(_actor(request))
+
+
+def _item(request: Request, item_type: str, ref: str) -> dict:
+    t = _t(request)
+    if item_type == "project":
+        return _run(t.project, ref)
+    if item_type == "task":
+        return _run(t.task, ref)
+    if item_type == "note":
+        return _note(request, ref)
+    raise HTTPException(400, f"You can share a {', a '.join(ITEM_TYPES)}.")
+
+
+class ShareIn(BaseModel):
+    username: str = Field(max_length=40, description="A hub username, or everyone")
+    role: str | None = Field(default="viewer", description="viewer or editor; null stops sharing")
+
+
+class TransferIn(BaseModel):
+    username: str = Field(max_length=40)
+
+
+@router.get("/shares/{item_type}/{ref}")
+async def get_shares(request: Request, item_type: str, ref: str) -> dict:
+    item = _item(request, item_type, ref)
+    access = _access(request)
+    owner = item.get("owner")
+    if item_type == "task":
+        owner = (_t(request).db.project(item["project_id"]) or {}).get("owner")
+    return {"owner": owner, "role": access.role(item_type, item, _actor(request)),
+            "can_share": access.can_share(item_type, item, _actor(request)),
+            "shares": access.shares(item_type, item["id"])}  # fmt: skip
+
+
+@router.put("/shares/{item_type}/{ref}")
+async def put_share(request: Request, item_type: str, ref: str, body: ShareIn) -> dict:
+    """Share with someone (or everyone) as viewer or editor; role null stops sharing."""
+    item = _item(request, item_type, ref)
+    shares = _run(
+        _access(request).share, item_type, item, body.username, body.role, _actor(request)
+    )
+    _t(request).events.publish({"kind": "share", "type": "changed", "id": item["id"],
+                                "item_type": item_type, "by": _by(request)})  # fmt: skip
+    return {"shares": shares}
+
+
+@router.delete("/shares/{item_type}/{ref}")
+async def delete_share(request: Request, item_type: str, ref: str, username: str) -> dict:
+    item = _item(request, item_type, ref)
+    shares = _run(_access(request).share, item_type, item, username, None, _actor(request))
+    _t(request).events.publish({"kind": "share", "type": "changed", "id": item["id"],
+                                "item_type": item_type, "by": _by(request)})  # fmt: skip
+    return {"shares": shares}
+
+
+@router.post("/shares/{item_type}/{ref}/transfer")
+async def transfer(request: Request, item_type: str, ref: str, body: TransferIn) -> dict:
+    """Give a project or note to someone else; you keep editor access."""
+    item = _item(request, item_type, ref)
+    _run(_access(request).transfer, item_type, item, body.username.strip(), _actor(request))
+    return {"owner": body.username.strip()}
 
 
 @router.get("/system")
@@ -67,12 +204,15 @@ class ProjectPatch(BaseModel):
 
 @router.get("/projects")
 async def projects(request: Request, archived: bool = False) -> list[dict]:
-    return _t(request).db.projects(archived)
+    """The projects you can see, each with your role (owner, editor or viewer)."""
+    t, access, actor = _t(request), _access(request), _actor(request)
+    return [{**p, "role": access.project_role(p, actor)} for p in t.projects(archived)]
 
 
 @router.post("/projects", status_code=201)
 async def create_project(request: Request, body: NewProject) -> dict:
-    return _run(_t(request).create_project, body.key, body.name, body.description, body.statuses)
+    return _run(_t(request).create_project, body.key, body.name, body.description, body.statuses,
+                by=_by(request))  # fmt: skip
 
 
 @router.get("/projects/{ref}")
@@ -82,17 +222,21 @@ async def get_project(request: Request, ref: str) -> dict:
     watchers = [
         w["watcher"] for w in _push(request).watches(target_type="project", target_id=p["id"])
     ]
+    access, actor = _access(request), _actor(request)
     return {
         **p,
         "sprints": t.db.sprints(p["id"]),
         "watchers": watchers,
-        "watching": "me" in watchers,
+        "watching": _me(request) in watchers,
+        "role": access.project_role(p, actor),
+        "shared": bool(access.shares("project", p["id"])),
     }
 
 
 @router.patch("/projects/{ref}")
 async def update_project(request: Request, ref: str, body: ProjectPatch) -> dict:
-    return _run(_t(request).update_project, ref, body.model_dump(exclude_none=True))
+    return _run(_t(request).update_project, ref, body.model_dump(exclude_none=True),
+                _by(request))  # fmt: skip
 
 
 # ---- sprints ----
@@ -119,17 +263,18 @@ class SprintPatch(BaseModel):
 @router.get("/projects/{ref}/sprints")
 async def sprints(request: Request, ref: str, closed: bool = False) -> list[dict]:
     t = _t(request)
-    return t.db.sprints(_run(t.project, ref)["id"], include_closed=closed)
+    return t.db.sprints(_run(t.project, ref, "viewer")["id"], include_closed=closed)
 
 
 @router.post("/projects/{ref}/sprints", status_code=201)
 async def create_sprint(request: Request, ref: str, body: NewSprint) -> dict:
-    return _run(_t(request).create_sprint, ref, body.name, body.goal, body.start, body.end)
+    return _run(_t(request).create_sprint, ref, body.name, body.goal, body.start, body.end,
+                _by(request))  # fmt: skip
 
 
 @router.patch("/sprints/{sid}")
 async def update_sprint(request: Request, sid: str, body: SprintPatch) -> dict:
-    return _run(_t(request).update_sprint, sid, body.model_dump(exclude_unset=True))
+    return _run(_t(request).update_sprint, sid, body.model_dump(exclude_unset=True), _by(request))
 
 
 # ---- tasks ----
@@ -204,7 +349,7 @@ async def list_tasks(
 @router.post("/tasks", status_code=201)
 async def create_task(request: Request, body: NewTask) -> dict:
     fields = body.model_dump(exclude_none=True, exclude={"project"})
-    return _run(_t(request).create_task, body.project, fields, "you", _client(request))
+    return _run(_t(request).create_task, body.project, fields, _by(request), _client(request))
 
 
 @router.post("/quick", status_code=201)
@@ -213,13 +358,12 @@ async def quick_add(request: Request, body: Quick) -> dict:
     t = _t(request)
     parts = quick.parse(body.text)
     project = parts.pop("project", None) or body.project
-    if not project:  # the personal list, or the first project if that's gone
-        ps = t.db.projects()
-        project = "ME" if any(p["key"] == "ME" for p in ps) else (ps[0]["key"] if ps else "ME")
+    if not project:  # your own list, or the first project if that's gone
+        project = t.default_project()
     parts.setdefault("assignee", "me")
     if not parts["labels"]:
         parts.pop("labels")
-    return _run(t.create_task, project, parts, "you", body.client or _client(request))
+    return _run(t.create_task, project, parts, _by(request), body.client or _client(request))
 
 
 @router.get("/tasks/{ref}")
@@ -229,7 +373,9 @@ async def get_task(request: Request, ref: str) -> dict:
     out = t.detail(task)
     watches = _push(request).watches(target_type="task", target_id=task["id"])
     out["watchers"] = [w["watcher"] for w in watches]
-    out["watching"] = "me" in out["watchers"]
+    out["watching"] = _me(request) in out["watchers"]
+    out["role"] = _access(request).task_role(task, _actor(request))
+    out["shared"] = bool(_access(request).shares("task", task["id"]))
     return out
 
 
@@ -237,28 +383,28 @@ async def get_task(request: Request, ref: str) -> dict:
 async def update_task(request: Request, ref: str, body: TaskFields) -> dict:
     t = _t(request)
     fields = body.model_dump(exclude_unset=True)
-    return t.detail(_run(t.update_task, ref, fields, "you", _client(request)))
+    return t.detail(_run(t.update_task, ref, fields, _by(request), _client(request)))
 
 
 @router.post("/tasks/{ref}/move")
 async def move_task(request: Request, ref: str, body: Move) -> dict:
-    return _run(_t(request).move_task, ref, body.status, body.after, "you", _client(request))
+    return _run(_t(request).move_task, ref, body.status, body.after, _by(request), _client(request))
 
 
 @router.post("/tasks/{ref}/complete")
 async def complete_task(request: Request, ref: str, done: bool = True) -> dict:
-    return _run(_t(request).complete, ref, done, "you", _client(request))
+    return _run(_t(request).complete, ref, done, _by(request), _client(request))
 
 
 @router.post("/tasks/{ref}/comments", status_code=201)
 async def add_comment(request: Request, ref: str, body: NewComment) -> dict:
-    return _run(_t(request).comment, ref, body.body, "you", _client(request))
+    return _run(_t(request).comment, ref, body.body, _by(request), _client(request))
 
 
 @router.delete("/tasks/{ref}/comments/{cid}", status_code=204)
 async def delete_comment(request: Request, ref: str, cid: str) -> Response:
     t = _t(request)
-    if not t.db.delete_comment(_run(t.task, ref)["id"], cid):
+    if not t.db.delete_comment(_run(t.task, ref, "editor")["id"], cid):
         raise HTTPException(404, "No such comment")
     return Response(status_code=204)
 
@@ -267,17 +413,21 @@ async def delete_comment(request: Request, ref: str, cid: str) -> Response:
 async def delete_task(request: Request, ref: str, forever: bool = False) -> Response:
     t = _t(request)
     if forever:
-        if not t.db.purge_task(ref):
+        gone = t.db.task(ref, deleted=True)
+        if gone is not None:
+            _run(_access(request).need, "task", gone, "editor", _actor(request))
+        if gone is None or not t.db.purge_task(gone["id"]):
             raise HTTPException(404, "No such task in the trash")
+        _access(request).forget_item("task", gone["id"])
     else:
-        _run(t.delete_task, ref)
+        _run(t.delete_task, ref, _by(request))
     return Response(status_code=204)
 
 
 @router.post("/tasks/{tid}/restore")
 async def restore_task(request: Request, tid: str) -> dict:
     t = _t(request)
-    if not t.restore_task(tid):
+    if not _run(t.restore_task, tid, _by(request)):
         raise HTTPException(404, "No such task in the trash")
     return t.db.task(tid)
 
@@ -300,19 +450,19 @@ class TimeLog(BaseModel):
 
 @router.post("/tasks/{ref}/snooze")
 async def snooze(request: Request, ref: str, body: Snooze) -> dict:
-    return _run(_t(request).snooze, ref, body.minutes, body.until)
+    return _run(_t(request).snooze, ref, body.minutes, body.until, by=_by(request))
 
 
 @router.post("/tasks/{ref}/relations", status_code=201)
 async def add_relation(request: Request, ref: str, body: Relation) -> dict:
     t = _t(request)
-    return t.detail(_run(t.link, ref, body.relation, body.other, "you", _client(request)))
+    return t.detail(_run(t.link, ref, body.relation, body.other, _by(request), _client(request)))
 
 
 @router.delete("/tasks/{ref}/relations/{rid}", status_code=204)
 async def delete_relation(request: Request, ref: str, rid: str) -> Response:
     t = _t(request)
-    task = _run(t.task, ref)
+    task = _run(t.task, ref, "editor")
     if not t.db.delete_relation(task["id"], rid):
         raise HTTPException(404, "No such link")
     t.events.publish(
@@ -320,7 +470,7 @@ async def delete_relation(request: Request, ref: str, rid: str) -> Response:
             "kind": "task",
             "type": "changed",
             "id": task["id"],
-            "by": "you",
+            "by": _by(request),
             "client": _client(request),
         }
     )
@@ -335,23 +485,23 @@ async def timer(request: Request) -> dict:
 
 @router.post("/tasks/{ref}/timer")
 async def start_timer(request: Request, ref: str) -> dict:
-    return _run(_t(request).start_timer, ref)
+    return _run(_t(request).start_timer, ref, _by(request))
 
 
 @router.post("/timer/stop")
 async def stop_timer(request: Request) -> dict:
-    return {"stopped": _t(request).stop_timer()}
+    return {"stopped": _t(request).stop_timer(_by(request))}
 
 
 @router.post("/tasks/{ref}/time", status_code=201)
 async def log_time(request: Request, ref: str, body: TimeLog) -> dict:
-    return _run(_t(request).log_time, ref, body.minutes, body.note, body.day)
+    return _run(_t(request).log_time, ref, body.minutes, body.note, body.day, _by(request))
 
 
 @router.delete("/tasks/{ref}/time/{eid}", status_code=204)
 async def delete_time(request: Request, ref: str, eid: str) -> Response:
     t = _t(request)
-    if not t.db.delete_time(_run(t.task, ref)["id"], eid):
+    if not t.db.delete_time(_run(t.task, ref, "editor")["id"], eid):
         raise HTTPException(404, "No such time entry")
     return Response(status_code=204)
 
@@ -361,8 +511,10 @@ async def time_total(
     request: Request, project: str | None = None, sprint: str | None = None
 ) -> dict:
     t = _t(request)
-    p = _run(t.project, project) if project else None
+    p = _run(t.project, project, "viewer") if project else None
     s = _run(t.sprint, sprint) if sprint else None
+    if p is None and s is None and not _actor(request).service:
+        raise HTTPException(400, "Ask for a project's or a sprint's time.")
     return {"minutes": t.time_totals(project=p, sprint=s)}
 
 
@@ -395,12 +547,12 @@ async def get_settings(request: Request) -> dict:
     return _settings_view(_t(request).settings())
 
 
-@router.put("/settings")
+@router.put("/settings", dependencies=[Depends(_admin)])
 async def put_settings(request: Request, body: SettingsPatch) -> dict:
     return _settings_view(_run(_t(request).set_settings, body.model_dump(exclude_unset=True)))
 
 
-@router.post("/settings/ntfy/test")
+@router.post("/settings/ntfy/test", dependencies=[Depends(_admin)])
 async def test_ntfy(request: Request) -> dict:
     try:
         sent = await request.app.state.notifier.push(
@@ -503,63 +655,86 @@ class NotePatch(BaseModel):
 async def list_notes(request: Request, project: str | None = None,
                      q: str = Query("", max_length=200), trash: bool = False) -> list[dict]:  # fmt: skip
     t = _t(request)
-    pid = None if project is None else ("" if project == "none" else _run(t.project, project)["id"])
-    return t.db.notes(pid, q, trash)
+    pid = (
+        None
+        if project is None
+        else ("" if project == "none" else _run(t.project, project, "viewer")["id"])
+    )
+    return t.db.notes(pid, q, trash, visible=t.visible())
 
 
 @router.post("/notes", status_code=201)
 async def create_note(request: Request, body: NewNote) -> dict:
     return _run(
-        _t(request).create_note, body.title, body.body, body.project, "you", _client(request)
+        _t(request).create_note, body.title, body.body, body.project, _by(request), _client(request)
     )
+
+
+def _note(request: Request, nid: str, need: str = "viewer", deleted: bool = False) -> dict:
+    n = _t(request).db.note(nid, deleted=deleted)
+    if n is None:
+        raise HTTPException(404, "No such note")
+    try:
+        _access(request).need("note", n, need, _actor(request))
+    except AccessError as exc:
+        raise HTTPException(exc.status, "No such note" if exc.status == 404 else str(exc)) from exc
+    return n
 
 
 @router.get("/notes/{nid}")
 async def get_note(request: Request, nid: str) -> dict:
-    n = _t(request).db.note(nid)
-    if n is None:
-        raise HTTPException(404, "No such note")
-    return n
+    n = _note(request, nid)
+    access = _access(request)
+    return {
+        **n,
+        "role": access.note_role(n, _actor(request)),
+        "shared": bool(access.shares("note", n["id"])),
+    }
 
 
 @router.patch("/notes/{nid}")
 async def update_note(request: Request, nid: str, body: NotePatch) -> dict:
     t = _t(request)
-    if t.db.note(nid) is None:
-        raise HTTPException(404, "No such note")
-    return _run(t.update_note, nid, body.model_dump(exclude_unset=True), "you", _client(request))
+    _note(request, nid, "editor")
+    return _run(
+        t.update_note, nid, body.model_dump(exclude_unset=True), _by(request), _client(request)
+    )
 
 
 @router.delete("/notes/{nid}", status_code=204)
 async def delete_note(request: Request, nid: str, forever: bool = False) -> Response:
     t = _t(request)
     if forever:
+        _note(request, nid, "editor", deleted=True)
         if not t.db.purge_note(nid):
             raise HTTPException(404, "No such note in the trash")
+        _access(request).forget_item("note", nid)
     else:
-        if t.db.note(nid) is None:
-            raise HTTPException(404, "No such note")
-        t.delete_note(nid)
+        _note(request, nid, "editor")
+        _run(t.delete_note, nid, _by(request))
     return Response(status_code=204)
 
 
 @router.post("/notes/{nid}/restore")
 async def restore_note(request: Request, nid: str) -> dict:
     t = _t(request)
+    _note(request, nid, "editor", deleted=True)
     if not t.db.set_deleted("notes", nid, False):
         raise HTTPException(404, "No such note in the trash")
-    t.events.publish({"kind": "note", "type": "created", "id": nid, "by": "you"})
+    t.events.publish({"kind": "note", "type": "created", "id": nid, "by": _by(request)})
     return t.db.note(nid)
 
 
 @router.get("/notes/{nid}/revisions")
 async def note_revisions(request: Request, nid: str) -> list[dict]:
+    _note(request, nid)
     return _t(request).db.note_revisions(nid)
 
 
 @router.post("/notes/{nid}/revisions/{rid}/restore")
 async def restore_note_revision(request: Request, nid: str, rid: str) -> dict:
     t = _t(request)
+    _note(request, nid, "editor")
     rev = t.db.note_revision(nid, rid)
     if rev is None:
         raise HTTPException(404, "No such revision")
@@ -573,13 +748,16 @@ async def restore_note_revision(request: Request, nid: str, rid: str) -> dict:
 @router.get("/search")
 async def search(request: Request, q: str = Query(..., min_length=1, max_length=200)) -> dict:
     t = _t(request)
-    return {"tasks": t.list_tasks(query=q, limit=30), "notes": t.db.notes(None, q, limit=20)}
+    return {"tasks": t.list_tasks(query=q, limit=30),
+            "notes": t.db.notes(None, q, limit=20, visible=t.visible())}  # fmt: skip
 
 
 @router.get("/trash")
 async def trash(request: Request) -> dict:
-    t = _t(request)
-    return {"tasks": t.db.trashed_tasks(), "notes": t.db.notes(None, "", trash=True)}
+    t, access, actor = _t(request), _access(request), _actor(request)
+    tasks = [x for x in t.db.trashed_tasks() if actor.service or
+             access.task_role(x, actor) in ("editor", "owner")]  # fmt: skip
+    return {"tasks": tasks, "notes": t.db.notes(None, "", trash=True, visible=t.visible())}
 
 
 # ---- live changes ----
@@ -589,6 +767,7 @@ async def trash(request: Request) -> dict:
 async def events(request: Request) -> StreamingResponse:
     """Server-sent events: {kind: task|note|project|sprint, type, id, project, by, client}."""
     hub = _t(request).events
+    access, actor = _access(request), _actor(request)
 
     async def stream():
         q = hub.subscribe(ALL)
@@ -600,7 +779,8 @@ async def events(request: Request) -> StreamingResponse:
                 except TimeoutError:
                     yield ": ping\n\n"
                     continue
-                yield f"data: {json.dumps(event)}\n\n"
+                if event.get("kind") == "share" or access.can_see_event(event, actor):
+                    yield f"data: {json.dumps(event)}\n\n"
         finally:
             hub.unsubscribe(ALL, q)
 
@@ -616,15 +796,26 @@ def _push(request: Request) -> Push:
 
 
 def _target(t: Tracker, ref: str) -> tuple[str, dict]:
-    """A watch or webhook target: a task key (WEB-12) or a project key (WEB)."""
+    """A watch or webhook target you can see: a task key (WEB-12) or a project key (WEB)."""
     ref = (ref or "").strip()
-    task = t.db.task(ref)
-    if task:
-        return "task", task
-    project = t.db.project(ref)
-    if project:
-        return "project", project
+    for kind, find in (("task", t.task), ("project", lambda r: t.project(r, "viewer"))):
+        try:
+            return kind, find(ref)
+        except (TrackerError, AccessError):
+            continue
     raise HTTPException(404, f'No task or project "{ref}"')
+
+
+def _watcher(request: Request, asked: str | None) -> str:
+    """Whose watches or notifications: people get only their own; the API key anyone's."""
+    if not _actor(request).service or not asked or asked.strip() == "me":
+        return _me(request)
+    return asked.strip()
+
+
+def _keep(request: Request):
+    access, actor = _access(request), _actor(request)
+    return None if actor.service else (lambda e: access.can_see_event(e, actor))
 
 
 def _types(types: str | None) -> list[str] | None:
@@ -664,7 +855,7 @@ async def activity(
     t = _t(request)
     pid, tid = _scope(t, project, task)
     events = _push(request).events(after=after, before=before, project_id=pid, task_id=tid,
-                                   types=_types(types), limit=limit)  # fmt: skip
+                                   types=_types(types), limit=limit, keep=_keep(request))  # fmt: skip
     return {"events": events, "last_id": _push(request).last_id()}
 
 
@@ -688,10 +879,14 @@ async def stream(
     hub = t.events
     last = request.headers.get("last-event-id")
     start = int(last) if last and last.isdigit() else after
+    keep = _keep(request)
+    notifications = _watcher(request, notifications) if notifications else None
 
     def wanted(e: dict) -> bool:
         if e.get("kind") == "notification":
             return bool(notifications) and e.get("watcher") == notifications
+        if keep and not keep(e):
+            return False
         if pid and (e.get("project") or {}).get("id") != pid:
             return False
         if tid and (e.get("task") or {}).get("id") != tid:
@@ -711,9 +906,8 @@ async def stream(
             if start is not None:
                 cursor = start
                 while True:
-                    page = push.events(
-                        after=cursor, project_id=pid, task_id=tid, types=patterns, limit=500
-                    )
+                    page = push.events(after=cursor, project_id=pid, task_id=tid, types=patterns,
+                                       limit=500, keep=keep)  # fmt: skip
                     for e in page:
                         yield frame(e)
                         sent = max(sent, e["id"])
@@ -741,7 +935,7 @@ async def stream(
 
 class WatchIn(BaseModel):
     target: str = Field(description="A task key (WEB-12) or a project key (WEB)")
-    watcher: str = Field(default="me", max_length=60)
+    watcher: str = Field(default="me", max_length=60)  # people can only watch for themselves
     events: list[str] | None = None
 
 
@@ -751,6 +945,8 @@ async def list_watches(
 ) -> list[dict]:
     t = _t(request)
     ttype, item = _target(t, target) if target else (None, None)
+    if not _actor(request).service:
+        watcher = _me(request)
     out = _push(request).watches(watcher, ttype, item["id"] if item else None)
     for w in out:
         if w["target_type"] == "task":
@@ -766,7 +962,7 @@ async def list_watches(
 async def add_watch(request: Request, body: WatchIn) -> dict:
     ttype, item = _target(_t(request), body.target)
     try:
-        return _push(request).watch(body.watcher.strip() or "me", ttype, item["id"], body.events)
+        return _push(request).watch(_watcher(request, body.watcher), ttype, item["id"], body.events)
     except PushError as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -774,7 +970,7 @@ async def add_watch(request: Request, body: WatchIn) -> dict:
 @router.delete("/watches", status_code=204)
 async def remove_watch(request: Request, target: str, watcher: str = "me") -> Response:
     ttype, item = _target(_t(request), target)
-    if not _push(request).unwatch(watcher, ttype, item["id"]):
+    if not _push(request).unwatch(_watcher(request, watcher), ttype, item["id"]):
         raise HTTPException(404, "Not watching that")
     return Response(status_code=204)
 
@@ -783,6 +979,7 @@ async def remove_watch(request: Request, target: str, watcher: str = "me") -> Re
 async def notifications(request: Request, watcher: str = "me", unread: bool = False,
                         limit: int = Query(50, le=200)) -> dict:  # fmt: skip
     p = _push(request)
+    watcher = _watcher(request, watcher)
     return {"notifications": p.notifications(watcher, unread, limit), "unread": p.unread(watcher)}
 
 
@@ -794,8 +991,9 @@ class ReadIn(BaseModel):
 @router.post("/notifications/read")
 async def read_notifications(request: Request, body: ReadIn) -> dict:
     p = _push(request)
-    p.mark_read(body.watcher, body.ids)
-    return {"unread": p.unread(body.watcher)}
+    watcher = _watcher(request, body.watcher)
+    p.mark_read(watcher, body.ids)
+    return {"unread": p.unread(watcher)}
 
 
 class WebhookIn(BaseModel):
@@ -826,12 +1024,12 @@ def _hook_scope(t: Tracker, body) -> dict:
     return out
 
 
-@router.get("/webhooks")
+@router.get("/webhooks", dependencies=[Depends(_admin)])
 async def list_webhooks(request: Request) -> list[dict]:
     return _push(request).webhooks()
 
 
-@router.post("/webhooks", status_code=201)
+@router.post("/webhooks", status_code=201, dependencies=[Depends(_admin)])
 async def create_webhook(request: Request, body: WebhookIn) -> dict:
     """Returns the secret once; it signs every delivery (X-Amy-Signature)."""
     scope = _hook_scope(_t(request), body)
@@ -841,7 +1039,7 @@ async def create_webhook(request: Request, body: WebhookIn) -> dict:
         raise HTTPException(400, str(exc)) from exc
 
 
-@router.get("/webhooks/{hid}")
+@router.get("/webhooks/{hid}", dependencies=[Depends(_admin)])
 async def get_webhook(request: Request, hid: str, reveal: bool = False) -> dict:
     hook = _push(request).webhook(hid, reveal)
     if hook is None:
@@ -849,7 +1047,7 @@ async def get_webhook(request: Request, hid: str, reveal: bool = False) -> dict:
     return {**hook, "deliveries": _push(request).deliveries(hid)}
 
 
-@router.patch("/webhooks/{hid}")
+@router.patch("/webhooks/{hid}", dependencies=[Depends(_admin)])
 async def update_webhook(request: Request, hid: str, body: WebhookPatch) -> dict:
     fields = body.model_dump(exclude_unset=True, exclude={"project", "task"})
     fields |= _hook_scope(_t(request), body)
@@ -861,14 +1059,14 @@ async def update_webhook(request: Request, hid: str, body: WebhookPatch) -> dict
         raise HTTPException(400, str(exc)) from exc
 
 
-@router.delete("/webhooks/{hid}", status_code=204)
+@router.delete("/webhooks/{hid}", status_code=204, dependencies=[Depends(_admin)])
 async def delete_webhook(request: Request, hid: str) -> Response:
     if not _push(request).delete_webhook(hid):
         raise HTTPException(404, "No such webhook")
     return Response(status_code=204)
 
 
-@router.post("/webhooks/{hid}/test")
+@router.post("/webhooks/{hid}/test", dependencies=[Depends(_admin)])
 async def test_webhook(request: Request, hid: str) -> dict:
     """Send a ping now and report how it went."""
     push = _push(request)
@@ -880,7 +1078,7 @@ async def test_webhook(request: Request, hid: str) -> dict:
     return push.db.one("SELECT * FROM deliveries WHERE id = ?", (d["id"],))
 
 
-@router.post("/deliveries/{did}/redeliver")
+@router.post("/deliveries/{did}/redeliver", dependencies=[Depends(_admin)])
 async def redeliver(request: Request, did: str) -> dict:
     try:
         return _push(request).redeliver(did)

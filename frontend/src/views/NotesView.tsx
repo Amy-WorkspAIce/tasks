@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ShareButton } from "./ShareViews";
 import type { Route } from "../App";
 import { ago, whoDid, type Api, type Note, type NoteSummary, type Priority, type Project } from "../api";
 import { Markdown } from "../components";
@@ -167,6 +168,8 @@ function NoteEditor({ api, id, projectKey, onError, openTask, onChanged, onClose
   );
 
   if (!note) return <p className="muted">Loading…</p>;
+  const readOnly = note.role === "viewer";
+  const shown = readOnly ? "read" : mode;
 
   return (
     <article className="note-editor">
@@ -174,7 +177,7 @@ function NoteEditor({ api, id, projectKey, onError, openTask, onChanged, onClose
         <button className="link mobile-only" onClick={onClose}>
           <Icon name="up" /> Notes
         </button>
-        <span className="segmented small" role="group" aria-label="Mode">
+        <span className="segmented small" role="group" aria-label="Mode" hidden={readOnly}>
           <button className={mode === "write" ? "active" : ""} onClick={() => setMode("write")}>
             Write
           </button>
@@ -186,54 +189,60 @@ function NoteEditor({ api, id, projectKey, onError, openTask, onChanged, onClose
           {status === "saving" ? "Saving…" : status === "dirty" ? "Unsaved" : `Saved · ${whoDid(note.updated_by)} ${ago(note.updated_at)}`}
         </span>
         <span className="spacer" />
-        <button
-          className="link"
-          disabled={extracting || !body.trim()}
-          title="Find the action items in this note and make them tasks (AI)"
-          onClick={async () => {
-            await save();
-            setExtracting(true);
-            try {
-              const r = await api.aiNoteTasks(id);
-              setFound(r.tasks.map((t) => ({ ...t, pick: true })));
-            } catch (e) {
-              onError(e);
-            } finally {
-              setExtracting(false);
-            }
-          }}
-        >
-          <Icon name="sparkle" /> {extracting ? "Reading…" : "Make tasks"}
-        </button>
-        <button
-          className={`link ${note.pinned ? "on" : ""}`}
-          title={note.pinned ? "Unpin" : "Pin to the top"}
-          onClick={async () => {
-            try {
-              setNote(await api.updateNote(id, { pinned: !note.pinned }));
-              onChanged();
-            } catch (e) {
-              onError(e);
-            }
-          }}
-        >
-          <Icon name="pin" /> {note.pinned ? "Pinned" : "Pin"}
-        </button>
-        <button
-          className="link danger"
-          title="Move to trash"
-          onClick={async () => {
-            try {
-              await api.deleteNote(id);
-              onChanged();
-              onClose();
-            } catch (e) {
-              onError(e);
-            }
-          }}
-        >
-          <Icon name="trash" />
-        </button>
+        {readOnly && <span className="role-badge">View only</span>}
+        <ShareButton api={api} type="note" target={id} shared={note.shared} onError={onError} />
+        {!readOnly && (
+          <>
+            <button
+              className="link"
+              disabled={extracting || !body.trim()}
+              title="Find the action items in this note and make them tasks (AI)"
+              onClick={async () => {
+                await save();
+                setExtracting(true);
+                try {
+                  const r = await api.aiNoteTasks(id);
+                  setFound(r.tasks.map((t) => ({ ...t, pick: true })));
+                } catch (e) {
+                  onError(e);
+                } finally {
+                  setExtracting(false);
+                }
+              }}
+            >
+              <Icon name="sparkle" /> {extracting ? "Reading…" : "Make tasks"}
+            </button>
+            <button
+              className={`link ${note.pinned ? "on" : ""}`}
+              title={note.pinned ? "Unpin" : "Pin to the top"}
+              onClick={async () => {
+                try {
+                  setNote(await api.updateNote(id, { pinned: !note.pinned }));
+                  onChanged();
+                } catch (e) {
+                  onError(e);
+                }
+              }}
+            >
+              <Icon name="pin" /> {note.pinned ? "Pinned" : "Pin"}
+            </button>
+            <button
+              className="link danger"
+              title="Move to trash"
+              onClick={async () => {
+                try {
+                  await api.deleteNote(id);
+                  onChanged();
+                  onClose();
+                } catch (e) {
+                  onError(e);
+                }
+              }}
+            >
+              <Icon name="trash" />
+            </button>
+          </>
+        )}
       </div>
       {found && (
         <div className="suggest card">
@@ -289,8 +298,8 @@ function NoteEditor({ api, id, projectKey, onError, openTask, onChanged, onClose
           </div>
         </div>
       )}
-      <input className="note-title" value={title} aria-label="Title" onChange={(e) => edit({ title: e.target.value })} />
-      {mode === "write" ? (
+      <input className="note-title" value={title} aria-label="Title" readOnly={readOnly} onChange={(e) => edit({ title: e.target.value })} />
+      {shown === "write" ? (
         <textarea
           className="note-body"
           value={body}

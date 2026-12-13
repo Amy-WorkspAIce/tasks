@@ -8,6 +8,28 @@ is one task model, and the personal list is just a project (`ME`, created on fir
 "My day" and quick add default to. Notes live here too, because the notes that matter most
 are about the work (meeting notes, plans) and link to tasks by key. See strategy ADR-0012.
 
+## Accounts and sharing (app/access.py)
+
+People sign in through the hub (ADR-0010): the hub generates `AMY_HUB_SECRET` for Tasks (its
+manifest declares `identity_env`), and Open passes a token naming the hub account, signed with
+it (HMAC-SHA256, two minutes, used once). Tasks checks it and starts its own 30-day session
+(`tks_...`, stored hashed). The API key is the *service*: Amy and scripts see everything, and
+"me" means the owner for it.
+
+- **Who sees what.** Projects and notes have an `owner`. `shares` gives a person (or `*`,
+  everyone signed in) `viewer` or `editor` on a project, a task or a note. A task shared alone
+  makes its project's name and columns visible (role `guest`) but no other tasks. Notes are also
+  open to whoever can see their project.
+- **Where it's enforced.** In the Tracker (`project()`, `task()`, `note()` take the role they
+  need, lists filter by `visible()`), so the API and the tools share it. Who the request is for
+  is a context variable set by authentication (`access.current()`); outside requests (loops,
+  Amy) it's the service.
+- **Before accounts.** Old data has no owner. The first hub admin to sign in claims it, and the
+  `me` in assignees, watches and notifications becomes their username. Everyone gets a personal
+  project (key from their username) the first time they sign in.
+- **Events** go only to people who can see them (activity, stream, live changes), and watchers
+  who lost access aren't notified. Webhooks and app settings are for hub admins.
+
 ## Storage (app/db.py)
 
 One SQLite database (`/data/tasks.db`), relational rather than JSON blobs, because the views
@@ -146,6 +168,8 @@ no address filtering; only someone with the app's key can add one.
 ## Later
 
 - Task templates, reminders for others (needs accounts), calendar view.
-- Per-person watches and notifications once the suite has accounts (today: `me` and `amy`).
+- Per-person ntfy settings: today ntfy (reminders, digest, watch pushes) is the main user's;
+  others get notifications in the app.
+- A timer per person (the running timer is shared).
 - Cross-app: show a linked doc's title and status from its app (needs app-to-app keys from the
   hub).

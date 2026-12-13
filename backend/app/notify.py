@@ -73,6 +73,9 @@ class Notifier:
                     "task", "changed", t, "system", [], ["task.reminder"], {}
                 )
                 self.tracker.push.record({**event, "notify": False})
+            if not self._mine(t):
+                sent["reminders"].append(t["key"])
+                continue  # ntfy is the main user's: other people see reminders in the app
             due = f" (due {t['due']})" if t["due"] else ""
             try:
                 await self.push(f"{t['key']}: {t['title']}", f"Reminder{due}", tags="bell",
@@ -95,10 +98,24 @@ class Notifier:
                         log.warning("Digest push failed: %s", exc)
         return sent
 
+    def _mine(self, t: dict) -> bool:
+        """The main user's (whose phone ntfy reaches): assigned to them, or unassigned in a
+        project of theirs."""
+        access = self.tracker.access
+        owner = access.owner() if access else None
+        if t["assignee"] in ("me", owner) and t["assignee"]:
+            return True
+        if t["assignee"]:
+            return False
+        if not access or owner is None:
+            return True
+        p = self.tracker.db.project(t["project_id"])
+        return bool(p) and p.get("owner") in (None, owner)
+
     def digest(self, today: dt.date) -> str:
         """Overdue and due-today tasks for the user (or nobody), as short lines."""
         mine = [t for t in self.tracker.list_tasks(due="today", include_done=False, limit=200)
-                if t["assignee"] in ("me", "")]  # fmt: skip
+                if self._mine(t)]  # fmt: skip
         if not mine:
             return ""
         late = [t for t in mine if t["due"] < today.isoformat()]

@@ -31,6 +31,36 @@ export function takeKeyFromUrl(): void {
   history.replaceState(null, "", window.location.pathname + window.location.search);
 }
 
+/** The hub's Open button signs you in with your account: a one-time token after "#amy-id=",
+ * exchanged here for a Tasks session (kept like a key). */
+export async function takeIdentityFromUrl(): Promise<string> {
+  const match = window.location.hash.match(/amy-id=([^&]+)/);
+  if (!match) return "";
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  try {
+    const resp = await fetch("/api/auth/hub", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: decodeURIComponent(match[1]) }),
+    });
+    const body = await resp.json();
+    if (!resp.ok) return typeof body.detail === "string" ? body.detail : "Couldn't sign you in.";
+    setApiKey(body.session);
+    return "";
+  } catch {
+    return "Couldn't reach Tasks to sign you in.";
+  }
+}
+
+// Who is signed in: "me" in the API means them; names equal to it read as "You"/"Me".
+let currentUser = "me";
+let owner = ""; // whose the API key is: older changes "by you" were theirs
+export const setCurrentUser = (name: string, keyOwner?: string | null) => {
+  currentUser = name || "me";
+  owner = keyOwner ?? "";
+};
+export const isMe = (name?: string | null) => !!name && (name === "me" || name === currentUser);
+
 export class AuthError extends Error {}
 
 // This tab's id: change events it caused carry it, so it can skip reloading for its own edits.
@@ -72,9 +102,20 @@ export class Api {
   }
 
   system = () => this.request<SystemInfo>("/api/system");
+  me = () => this.request<Me>("/api/me");
+  users = () => this.request<{ username: string; role: string; last_seen: number }[]>("/api/users");
+  shared = () => this.request<SharedWithMe>("/api/shared");
+  shares = (type: ShareType, ref: string) => this.request<ShareInfo>(`/api/shares/${type}/${encodeURIComponent(ref)}`);
+  share = (type: ShareType, ref: string, username: string, role: ShareRole) =>
+    this.send<{ shares: Share[] }>("PUT", `/api/shares/${type}/${encodeURIComponent(ref)}`, { username, role });
+  unshare = (type: ShareType, ref: string, username: string) =>
+    this.send<{ shares: Share[] }>("DELETE", `/api/shares/${type}/${encodeURIComponent(ref)}?username=${encodeURIComponent(username)}`);
+  transfer = (type: "project" | "note", ref: string, username: string) =>
+    this.send<{ owner: string }>("POST", `/api/shares/${type}/${encodeURIComponent(ref)}/transfer`, { username });
+  signOut = () => this.send<{ signed_out: boolean }>("POST", "/api/auth/sign-out");
 
   projects = (archived = false) => this.request<Project[]>(`/api/projects${archived ? "?archived=true" : ""}`);
-  project = (key: string) => this.request<Project & { sprints: Sprint[]; watching?: boolean }>(`/api/projects/${key}`);
+  project = (key: string) => this.request<Project & { sprints: Sprint[]; watching?: boolean; shared?: boolean }>(`/api/projects/${key}`);
   createProject = (body: { key: string; name: string; description?: string }) => this.send<Project>("POST", "/api/projects", body);
   updateProject = (key: string, body: Partial<{ name: string; description: string; statuses: Status[]; fields: FieldDef[]; archived: boolean }>) =>
     this.send<Project>("PATCH", `/api/projects/${key}`, body);
@@ -250,6 +291,29 @@ export type Project = {
   statuses: Status[];
   fields: FieldDef[];
   archived_at: number | null;
+  owner?: string | null;
+  personal?: number;
+  role?: Role | null; // yours: owner, editor, viewer, or guest (you see one shared task in it)
+};
+
+export type Role = "owner" | "editor" | "viewer" | "guest";
+export type ShareRole = "viewer" | "editor";
+export type ShareType = "project" | "task" | "note";
+export type Share = { username: string; role: ShareRole; created_at: number; created_by: string };
+export type ShareInfo = { owner: string | null; role: Role | null; can_share: boolean; shares: Share[] };
+export type Me = {
+  username: string;
+  role: "admin" | "member" | "service";
+  service: boolean;
+  owner: string | null;
+  accounts: boolean;
+  personal_project: string | null;
+};
+type SharedMeta = { role: ShareRole; shared_by: string; shared_at: number };
+export type SharedWithMe = {
+  projects: ({ id: string; key: string; name: string; owner: string | null } & SharedMeta)[];
+  tasks: ({ id: string; key: string; title: string; status: string; due: string | null; done_at: number | null; project_id: string } & SharedMeta)[];
+  notes: ({ id: string; title: string; owner: string | null; updated_at: number } & SharedMeta)[];
 };
 
 export type Sprint = {
@@ -317,6 +381,8 @@ export type TaskDetail = Task & {
   time_entries: TimeEntry[];
   watchers?: string[];
   watching?: boolean;
+  role?: Role | null;
+  shared?: boolean;
 };
 
 export type NoteSummary = {
@@ -331,10 +397,10 @@ export type NoteSummary = {
   deleted_at: number | null;
 };
 
-export type Note = Omit<NoteSummary, "preview"> & { body: string };
+export type Note = Omit<NoteSummary, "preview"> & { body: string; owner?: string | null; role?: Role | null; shared?: boolean };
 
 export type ChangeEvent = {
-  kind: "task" | "note" | "project" | "sprint" | "reminder" | "timer" | "notification";
+  kind: "task" | "note" | "project" | "sprint" | "reminder" | "timer" | "notification" | "share";
   type: string;
   id: string;
   project?: string;
@@ -353,11 +419,12 @@ export function hm(minutes: number): string {
 }
 
 export function whoDid(by: string): string {
-  return by === "amy" ? "Amy" : by === "you" || by === "me" ? "You" : by;
+  if (by === "you" && owner && !isMe(owner)) return owner;
+  return by === "amy" ? "Amy" : by === "you" || isMe(by) ? "You" : by;
 }
 
 export function person(a: string): string {
-  return a === "me" ? "Me" : a === "amy" ? "Amy" : a;
+  return isMe(a) ? "Me" : a === "amy" ? "Amy" : a;
 }
 
 export function ago(ts: number): string {

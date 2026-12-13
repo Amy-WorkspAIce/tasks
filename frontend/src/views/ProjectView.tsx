@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WatchButton } from "./PushViews";
+import { ShareButton } from "./ShareViews";
 import type { Route } from "../App";
 import { hm, person, type Api, type FieldDef, type Project, type Sprint, type SprintReport, type Status, type Task } from "../api";
 import { Burndown } from "../Burndown";
@@ -25,7 +26,7 @@ const DONE_SHOWN_DAYS = 14;
 
 /** One project: a board by status, a backlog with sprints, its notes and its settings. */
 export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTask, onProjectChanged, version }: Props) {
-  const [project, setProject] = useState<(Project & { sprints: Sprint[]; watching?: boolean }) | null>(null);
+  const [project, setProject] = useState<(Project & { sprints: Sprint[]; watching?: boolean; shared?: boolean }) | null>(null);
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [query, setQuery] = useState("");
   const [assignee, setAssignee] = useState("");
@@ -70,13 +71,19 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
         <div className="project-title">
           <span className="project-key">{project.key}</span>
           <h1>{project.name}</h1>
+          {project.role && project.role !== "owner" && (
+            <span className="role-badge" title={`${person(project.owner ?? "")}'s project`}>
+              {project.role === "editor" ? "Editor" : project.role === "guest" ? "Shared task" : "View only"}
+            </span>
+          )}
           <WatchButton api={api} target={project.key} watching={!!project.watching} onError={onError} />
+          {project.role !== "guest" && <ShareButton api={api} type="project" target={project.key} shared={project.shared} onError={onError} />}
         </div>
         <nav className="tabs" aria-label="Project views">
           {tabLink("board", "board", "Board")}
           {tabLink("backlog", "listTask", "Backlog")}
           {tabLink("notes", "note", "Notes")}
-          {tabLink("settings", "settings", "Settings")}
+          {(project.role === "owner" || project.role === "editor" || !project.role) && tabLink("settings", "settings", "Settings")}
         </nav>
       </header>
 

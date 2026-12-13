@@ -21,7 +21,9 @@ INSTRUCTIONS = (
     "are Markdown pages, optionally in a project; mention task keys in them to link tasks. "
     "Tasks can repeat, carry reminders, links to documents, custom fields, and time logs, and "
     "can block each other. recent_activity shows what changed (pass after= to catch up); "
-    "watch subscribes the user or you to a task or project, and notifications reads what came in."
+    "watch subscribes the user or you to a task or project, and notifications reads what came in. "
+    "People with hub accounts can be assignees (by username); share gives them a project, "
+    "task or note as viewer or editor."
 )
 
 TASK = {"type": "string", "description": "The task's key, like WEB-12"}
@@ -90,6 +92,9 @@ def _who(a: str) -> str:
 
 
 def tools(tracker: Tracker) -> list[McpTool]:
+    def _w(a: str) -> str:
+        return "the user" if a and a == tracker.me() and a != "me" else _who(a)
+
     db = tracker.db
     names: dict[str, dict] = {}
 
@@ -162,7 +167,7 @@ def tools(tracker: Tracker) -> list[McpTool]:
         ]
         doing = [t for t in mine if tracker.category(db.project(t["project_id"]), t["status"]) == "doing"
                  and t not in overdue and t not in due_today]  # fmt: skip
-        out = [f"Today is {today.isoformat()} ({today.strftime('%A')}). Tasks for {_who(who)}:"]
+        out = [f"Today is {today.isoformat()} ({today.strftime('%A')}). Tasks for {_w(who)}:"]
         for title, items in (("Overdue", overdue), ("Due today", due_today),
                              ("In progress", doing), ("Due in the next 7 days", week)):  # fmt: skip
             if items:
@@ -220,7 +225,7 @@ def tools(tracker: Tracker) -> list[McpTool]:
     async def get_task(args: dict) -> str:
         t = tracker.detail(run(tracker.task, str(args.get("task") or "")))
         out = [line(t), f"Project {t['project_key']} · created {_ago(t['created_at'])} by "
-               f"{_who(t['created_by'])} · updated {_ago(t['updated_at'])} by {_who(t['updated_by'])}"]  # fmt: skip
+               f"{_w(t['created_by'])} · updated {_ago(t['updated_at'])} by {_w(t['updated_by'])}"]  # fmt: skip
         if t["sprint"]:
             out.append(f"Sprint: {t['sprint']['name']} ({t['sprint']['state']})")
         if t["estimate"] is not None:
@@ -263,7 +268,7 @@ def tools(tracker: Tracker) -> list[McpTool]:
         if t["comments"]:
             out.append("\nComments:")
             out += [
-                f"- {_who(c['author'])}, {_ago(c['created_at'])}: {c['body']}"
+                f"- {_w(c['author'])}, {_ago(c['created_at'])}: {c['body']}"
                 for c in t["comments"][-20:]
             ]
         return "\n".join(out)
@@ -369,7 +374,7 @@ def tools(tracker: Tracker) -> list[McpTool]:
             return "No notes match."
         return "\n".join(
             f'- "{n["title"]}" (id {n["id"]}){" 📌" if n["pinned"] else ""}, updated {_ago(n["updated_at"])} '
-            f"by {_who(n['updated_by'])}: {n['preview'][:120].strip()}"
+            f"by {_w(n['updated_by'])}: {n['preview'][:120].strip()}"
             for n in found
         )
 
@@ -377,7 +382,7 @@ def tools(tracker: Tracker) -> list[McpTool]:
         n = run(tracker.note, str(args.get("note") or ""))
         project = db.project(n["project_id"])["key"] if n["project_id"] else "none"
         return (f"# {n['title']}\nId {n['id']} · project {project} · version {n['version']} · updated "
-                f"{_ago(n['updated_at'])} by {_who(n['updated_by'])}\n\n{n['body'] or '(empty)'}")  # fmt: skip
+                f"{_ago(n['updated_at'])} by {_w(n['updated_by'])}\n\n{n['body'] or '(empty)'}")  # fmt: skip
 
     async def create_note(args: dict) -> str:
         n = run(tracker.create_note, str(args.get("title") or ""), str(args.get("body") or ""),
@@ -528,33 +533,60 @@ def tools(tracker: Tracker) -> list[McpTool]:
 
         ttype, item = target(args.get("target"))
         who = str(args.get("watcher") or "me").strip()
+        who = tracker.me() if who == "me" else who
         try:
             push().watch(who, ttype, item["id"], args.get("events"))
         except PushError as exc:
             raise ToolFailed(str(exc)) from exc
         name = item.get("key")
         what = "task" if ttype == "task" else "project"
-        return f"Changes to {what} {name} by others now notify {_who(who)}."
+        return f"Changes to {what} {name} by others now notify {_w(who)}."
 
     async def unwatch(args: dict) -> str:
         ttype, item = target(args.get("target"))
         who = str(args.get("watcher") or "me").strip()
+        who = tracker.me() if who == "me" else who
         if not push().unwatch(who, ttype, item["id"]):
-            return f"{_who(who).capitalize()} wasn't watching {item.get('key')}."
-        return f"Stopped notifications about {item.get('key')} for {_who(who)}."
+            return f"{_w(who).capitalize()} wasn't watching {item.get('key')}."
+        return f"Stopped notifications about {item.get('key')} for {_w(who)}."
 
     async def notifications(args: dict) -> str:
         who = str(args.get("watcher") or "amy").strip()
+        who = tracker.me() if who == "me" else who
         items = push().notifications(
             who, unread_only=args.get("unread_only", True) is not False, limit=50
         )
         if args.get("mark_read", True) is not False and items:
             push().mark_read(who, [n["id"] for n in items])
         if not items:
-            return f"No new notifications for {_who(who)}."
-        return f"{len(items)} notification(s) for {_who(who)}:\n" + "\n".join(
+            return f"No new notifications for {_w(who)}."
+        return f"{len(items)} notification(s) for {_w(who)}:\n" + "\n".join(
             f"- {n['title']}: {n['message']} ({_ago(n['created_at'])})" for n in items
         )
+
+    async def share(args: dict) -> str:
+        from app.access import AccessError
+
+        if tracker.access is None:
+            raise ToolFailed("Sharing isn't available.")
+        kind = str(args.get("kind") or "").lower()
+        ref = str(args.get("item") or "").strip()
+        if kind == "note":
+            item = run(tracker.note, ref)
+            name = f'note "{item["title"]}"'
+        else:
+            kind, item = target(ref)
+            name = f"{kind} {item['key']}"
+        role = str(args.get("role") or "viewer").lower()
+        role = None if role in ("none", "stop", "remove", "unshare") else role
+        try:
+            shares = tracker.access.share(kind, item, str(args.get("username") or ""), role)
+        except AccessError as exc:
+            raise ToolFailed(str(exc)) from exc
+        people = ", ".join(
+            f"{'everyone' if x['username'] == '*' else x['username']} ({x['role']})" for x in shares
+        )
+        return f"The {name} is shared with: {people or 'nobody (only its owner)'}."
 
     async def list_webhooks(args: dict) -> str:
         hooks = push().webhooks()
@@ -714,6 +746,16 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 notifications,
                 {"watcher": {"type": "string"}, "unread_only": {"type": "boolean"},
                  "mark_read": {"type": "boolean"}}, read_only=False),
+        McpTool("share", "Share", "Share a project, a task or a note with someone who has a hub "
+                "account (by username, or 'everyone'), as viewer (read only) or editor; role 'none' "
+                "stops sharing. Only for things the user owns; they see it next time they open Tasks.",
+                share,
+                {"item": {"type": "string", "description": "Project key (WEB), task key (WEB-12) or note title"},
+                 "kind": {"type": "string", "enum": ["project", "task", "note"],
+                          "description": "Only needed for notes"},
+                 "username": {"type": "string"},
+                 "role": {"type": "string", "enum": ["viewer", "editor", "none"]}},
+                ["item", "username"]),
         McpTool("list_webhooks", "List webhooks", "Webhooks: URLs that get every matching event "
                 "POSTed to them as it happens.", list_webhooks, read_only=True),
         McpTool("create_webhook", "Create a webhook", "Send matching events to a URL as they happen "

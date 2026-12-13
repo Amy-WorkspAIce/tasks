@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__, routes, tools
+from app.access import Access
 from app.ai import AIClient
 from app.assist import Assistant
 from app.config import Settings, get_settings
@@ -51,6 +52,11 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.push = Push(app.state.tracker.db, app.state.tracker.settings, events.publish,
                           lambda e: events.publish_to("stream", e))  # fmt: skip
     app.state.tracker.push = app.state.push
+    access = Access(app.state.tracker.db, settings.hub_secret)
+    app.state.access = app.state.tracker.access = access
+    app.state.push.is_person = access.is_person
+    app.state.push.can_notify = access.can_notify
+    app.state.push.me = access.me
     app.state.tracker.ensure_default()
     app.state.notifier = Notifier(app.state.tracker, lambda: app.state.http)
     app.state.ai = AIClient(settings.ai_url, settings.ai_key, app.state.http)
@@ -83,7 +89,8 @@ def _pusher(app: FastAPI):
     """Notifications for the user also go to their phone through ntfy (when it's set up)."""
 
     async def push_note(n: dict) -> None:
-        if n["watcher"] != "me":
+        # ntfy is the main user's (Settings): only their notifications go there.
+        if n["watcher"] not in ("me", app.state.access.owner()):
             return
         base = (app.state.tracker.settings().get("app_url") or "").rstrip("/")
         click = f"{base}/?task={n['task_key']}" if base and n["task_key"] else ""
