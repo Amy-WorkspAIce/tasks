@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
+import { Board, GROUPS, SORTS, useBoardView, type GroupBy, type SortBy } from "./Board";
 import type { Route } from "../App";
 import { hm, person, type Api, type FieldDef, type Project, type Sprint, type SprintReport, type Status, type Task } from "../api";
 import { Burndown } from "../Burndown";
-import { Assignee, Due, Marks, Markdown, PriorityMark, QuickAdd, TaskRow, TypeMark } from "../components";
+import { Markdown, QuickAdd, TaskRow } from "../components";
 import { Icon } from "../icons";
 import { NotesView } from "./NotesView";
 
@@ -22,8 +23,6 @@ type Props = {
   version: number;
 };
 
-const DONE_SHOWN_DAYS = 14;
-
 /** One project: a board by status, a backlog with sprints, its notes and its settings. */
 export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTask, onProjectChanged, version }: Props) {
   const [project, setProject] = useState<(Project & { sprints: Sprint[]; watching?: boolean; shared?: boolean }) | null>(null);
@@ -31,6 +30,7 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
   const [query, setQuery] = useState("");
   const [assignee, setAssignee] = useState("");
   const [sprintOnly, setSprintOnly] = useState(true);
+  const view = useBoardView(projectKey);
 
   const load = useCallback(async () => {
     try {
@@ -102,6 +102,30 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
               </option>
             ))}
           </select>
+          {tab === "board" && (
+            <>
+              <label className="board-option">
+                <span className="muted small">Group</span>
+                <select value={view.group} aria-label="Group by" onChange={(e) => view.setGroup(e.target.value as GroupBy)}>
+                  {GROUPS.map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="board-option">
+                <span className="muted small">Sort</span>
+                <select value={view.sort} aria-label="Sort by" onChange={(e) => view.setSort(e.target.value as SortBy)}>
+                  {SORTS.map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
           {tab === "board" && active && (
             <label className="toggle small">
               <input type="checkbox" checked={sprintOnly} onChange={(e) => setSprintOnly(e.target.checked)} /> Only {active.name}
@@ -115,6 +139,9 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
           api={api}
           project={project}
           tasks={active && sprintOnly ? filtered.filter((t) => t.sprint_id === active.id) : filtered}
+          allTasks={tasks}
+          group={view.group}
+          sort={view.sort}
           sprint={active && sprintOnly ? active : undefined}
           onError={onError}
           openTask={openTask}
@@ -138,195 +165,6 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
         />
       )}
     </div>
-  );
-}
-
-// ---- board ----
-
-function Board({ api, project, tasks, sprint, onError, openTask, reload }: {
-  api: Api;
-  project: Project;
-  tasks: Task[];
-  sprint?: Sprint;
-  onError: (e: unknown) => void;
-  openTask: (key: string) => void;
-  reload: () => Promise<void>;
-}) {
-  const [dragging, setDragging] = useState<string | null>(null);
-  const [over, setOver] = useState<{ status: string; index: number } | null>(null);
-  const [local, setLocal] = useState<Task[]>(tasks);
-  const [adding, setAdding] = useState<string | null>(null);
-  const columns = useRef<Record<string, HTMLDivElement | null>>({});
-  useEffect(() => setLocal(tasks), [tasks]);
-
-  const cutoff = Date.now() / 1000 - DONE_SHOWN_DAYS * 86400;
-  const byStatus = (s: Status) =>
-    local
-      .filter((t) => t.status === s.id && (s.category !== "done" || sprint || (t.done_at ?? 0) > cutoff))
-      .sort((a, b) => a.rank - b.rank);
-
-  function indexAt(status: string, y: number): number {
-    const cards = [...(columns.current[status]?.querySelectorAll<HTMLElement>(".card-task:not(.dragging)") ?? [])];
-    const i = cards.findIndex((c) => y < c.getBoundingClientRect().top + c.offsetHeight / 2);
-    return i < 0 ? cards.length : i;
-  }
-
-  async function drop(status: Status) {
-    const key = dragging;
-    const at = over?.index ?? 0;
-    setDragging(null);
-    setOver(null);
-    if (!key) return;
-    const moving = local.find((t) => t.key === key);
-    if (!moving) return;
-    const col = byStatus(status).filter((t) => t.key !== key);
-    const after = at > 0 ? col[at - 1] : null;
-    // Show it in place at once; the server decides the exact rank.
-    const rank = after ? (col[at] ? (after.rank + col[at].rank) / 2 : after.rank + 1) : (col[0]?.rank ?? 0) - 1;
-    setLocal((ts) => ts.map((t) => (t.key === key ? { ...t, status: status.id, rank, done_at: status.category === "done" ? (t.done_at ?? Date.now() / 1000) : null } : t)));
-    try {
-      await api.moveTask(key, status.id, after?.key ?? null);
-    } catch (e) {
-      onError(e);
-    }
-    void reload();
-  }
-
-  return (
-    <div className="board" role="list">
-      {project.statuses.map((s) => {
-        const items = byStatus(s);
-        const points = items.reduce((n, t) => n + (t.estimate ?? 0), 0);
-        return (
-          <div
-            key={s.id}
-            role="listitem"
-            className={`column cat-${s.category} ${over?.status === s.id ? "drop" : ""}`}
-            onDragOver={(e) => {
-              if (!dragging) return;
-              e.preventDefault();
-              const index = indexAt(s.id, e.clientY);
-              if (over?.status !== s.id || over.index !== index) setOver({ status: s.id, index });
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              void drop(s);
-            }}
-          >
-            <div className="column-head">
-              <strong>{s.name}</strong>
-              <span className="muted small">
-                {items.length}
-                {points ? ` · ${points} pts` : ""}
-              </span>
-              {s.category === "done" && !sprint && <span className="muted small" title={`Done in the last ${DONE_SHOWN_DAYS} days`}>· recent</span>}
-              <button className="link small add-card" title={`Add to ${s.name}`} aria-label={`Add a task to ${s.name}`} onClick={() => setAdding(s.id)}>
-                <Icon name="plus" size={14} />
-              </button>
-            </div>
-            <div className="column-cards" ref={(el) => {
-                columns.current[s.id] = el;
-              }}>
-              {adding === s.id && (
-                <NewCard
-                  onCancel={() => setAdding(null)}
-                  onSubmit={async (title) => {
-                    try {
-                      await api.createTask({ project: project.key, title, status: s.id, sprint_id: sprint?.id ?? null });
-                      void reload();
-                    } catch (e) {
-                      onError(e);
-                    }
-                  }}
-                />
-              )}
-              {items.map((t, i) => (
-                <div key={t.id}>
-                  {over?.status === s.id && over.index === i && dragging !== t.key && <div className="drop-line" />}
-                  <button
-                    className={`card-task ${dragging === t.key ? "dragging" : ""}`}
-                    draggable
-                    onDragStart={(e) => {
-                      e.dataTransfer.effectAllowed = "move";
-                      e.dataTransfer.setData("text/plain", t.key);
-                      setDragging(t.key);
-                    }}
-                    onDragEnd={() => {
-                      setDragging(null);
-                      setOver(null);
-                    }}
-                    onClick={() => openTask(t.key)}
-                  >
-                    <span className="card-title">{t.title}</span>
-                    <CardFields fields={project.fields ?? []} task={t} />
-                    {t.labels.length > 0 && (
-                      <span className="card-labels">
-                        {t.labels.map((l) => (
-                          <span key={l} className="label">
-                            #{l}
-                          </span>
-                        ))}
-                      </span>
-                    )}
-                    <span className="card-foot">
-                      <span className="task-key">{t.key}</span>
-                      <TypeMark t={t.type} />
-                      <PriorityMark p={t.priority} />
-                      {t.checklist.length > 0 && (
-                        <span className="muted small">
-                          <Icon name="listTask" size={12} /> {t.checklist.filter((c) => c.done).length}/{t.checklist.length}
-                        </span>
-                      )}
-                      {t.subtasks > 0 && <span className="muted small">{t.subtasks} sub</span>}
-                      <Marks task={t} done={s.category === "done"} />
-                      {t.estimate !== null && <span className="points">{t.estimate}</span>}
-                      <span className="spacer" />
-                      <Due due={t.due} done={s.category === "done"} />
-                      <Assignee a={t.assignee} />
-                    </span>
-                  </button>
-                </div>
-              ))}
-              {over?.status === s.id && over.index >= items.filter((t) => t.key !== dragging).length && <div className="drop-line" />}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function NewCard({ onSubmit, onCancel }: { onSubmit: (title: string) => Promise<void>; onCancel: () => void }) {
-  const [title, setTitle] = useState("");
-  return (
-    <form
-      className="new-card"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (title.trim()) {
-          await onSubmit(title.trim());
-          setTitle("");
-        }
-      }}
-    >
-      <textarea
-        autoFocus
-        rows={2}
-        value={title}
-        placeholder="What needs doing?"
-        onChange={(e) => setTitle(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            e.currentTarget.form?.requestSubmit();
-          } else if (e.key === "Escape") onCancel();
-        }}
-        onBlur={() => !title.trim() && onCancel()}
-      />
-    </form>
   );
 }
 
@@ -447,20 +285,6 @@ function Backlog({ api, project, tasks, onError, openTask, reload }: {
       })}
       <PastSprints api={api} project={project} onError={onError} openTask={openTask} />
     </div>
-  );
-}
-
-function CardFields({ fields, task }: { fields: FieldDef[]; task: Task }) {
-  const shown = fields.filter((f) => f.card && task.custom[f.id] !== undefined && task.custom[f.id] !== false);
-  if (!shown.length) return null;
-  return (
-    <span className="card-fields">
-      {shown.map((f) => (
-        <span key={f.id} className="chip" title={f.name}>
-          {f.type === "checkbox" ? f.name : `${f.name}: ${task.custom[f.id]}`}
-        </span>
-      ))}
-    </span>
   );
 }
 

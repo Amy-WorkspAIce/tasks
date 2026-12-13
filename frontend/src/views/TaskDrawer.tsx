@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
 import { ago, hm, isMe, localToday, person, whoDid, type Api, type FieldDef, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
-import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark } from "../components";
+import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark, TypeMark } from "../components";
 import { Icon } from "../icons";
 
 type Props = {
@@ -47,6 +47,8 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
   const [suggested, setSuggested] = useState<{ title: string; description: string; pick: boolean }[] | null>(null);
   const [people, setPeople] = useState<string[]>([]);
   const [ownProject, setOwnProject] = useState<Project | null>(null); // a shared task's project
+  const [epics, setEpics] = useState<Task[]>([]);
+  const [feed, setFeed] = useState<"comments" | "history">("comments");
 
   useEffect(() => {
     api
@@ -65,6 +67,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
       if (!projects.some((p) => p.id === t.project_id)) setOwnProject(await api.project(t.project_key).catch(() => null));
       // Someone with just this task shared can't see the project's sprints.
       setSprints(await api.sprints(t.project_key).catch(() => []));
+      setEpics((await api.tasks({ project: t.project_key, include_done: false }).catch(() => [] as Task[])).filter((x) => x.type === "epic" && x.id !== t.id));
     } catch {
       setMissing(true);
     }
@@ -117,141 +120,50 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
     }
   }
 
+  const epic = task.parent?.type === "epic" ? task.parent : null;
+
   return (
     <Shell
       onClose={onClose}
       head={
         <>
-          <span className="task-key">{task.key}</span>
+          <nav className="task-crumbs" aria-label="Where this task is">
+            {project && <span className="project-key">{project.key}</span>}
+            {task.parent && (
+              <>
+                <span className="muted">/</span>
+                <button className="link small crumb" title={task.parent.title} onClick={() => openTask(task.parent!.key)}>
+                  {task.parent.type === "epic" && <TypeMark t="epic" />} {task.parent.key} {task.parent.title}
+                </button>
+              </>
+            )}
+            <span className="muted">/</span>
+            <TypeMark t={task.type} />
+            <span className="task-key">{task.key}</span>
+          </nav>
           <span className="spacer" />
           {readOnly && <span className="role-badge">View only</span>}
           <WatchButton api={api} target={task.key} watching={!!task.watching} onError={onError} />
           <ShareButton api={api} type="task" target={task.key} shared={task.shared} onError={onError} />
+          {navigator.clipboard && window.isSecureContext && (
+            <button className="link small" title="Copy a link to this task" aria-label="Copy link" onClick={() => void navigator.clipboard.writeText(`${location.origin}${location.pathname}?task=${task.key}`)}>
+              <Icon name="attach" size={16} />
+            </button>
+          )}
         </>
       }
       readOnly={readOnly}
     >
-      <textarea
-        className="drawer-title"
-        rows={1}
-        value={title}
-        aria-label="Title"
-        onChange={(e) => setTitle(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), e.currentTarget.blur())}
-        onBlur={() => title.trim() && title !== task.title && void save({ title: title.trim() })}
-      />
-
-      <div className="fields">
-        <label>
-          <span>Status</span>
-          <select value={task.status} onChange={(e) => void save({ status: e.target.value })} className={done ? "is-done" : ""}>
-            {statuses.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Assignee</span>
-          <AssigneeInput value={task.assignee} people={people} onChange={(v) => void save({ assignee: v })} />
-        </label>
-        <label>
-          <span>Priority</span>
-          <span className="with-mark">
-            <PriorityMark p={task.priority} />
-            <select value={task.priority} onChange={(e) => void save({ priority: e.target.value as Task["priority"] })}>
-              {PRIORITIES.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </span>
-        </label>
-        <label>
-          <span>Due</span>
-          <input type="date" value={task.due ?? ""} onChange={(e) => void save({ due: e.target.value || null })} />
-        </label>
-        <label>
-          <span>Type</span>
-          <select value={task.type} onChange={(e) => void save({ type: e.target.value as Task["type"] })}>
-            <option value="task">Task</option>
-            <option value="bug">Bug</option>
-            <option value="story">Story</option>
-            <option value="epic">Epic</option>
-          </select>
-        </label>
-        <label>
-          <span>Sprint</span>
-          <select value={task.sprint_id ?? ""} onChange={(e) => void save({ sprint_id: e.target.value || null })}>
-            <option value="">Backlog</option>
-            {task.sprint && !sprints.some((s) => s.id === task.sprint!.id) && <option value={task.sprint.id}>{task.sprint.name}</option>}
-            {sprints.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-                {s.state === "active" ? " (active)" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Estimate</span>
-          <input
-            type="number"
-            min={0}
-            step={0.5}
-            defaultValue={task.estimate ?? ""}
-            key={`est-${task.estimate}`}
-            placeholder="Points"
-            onBlur={(e) => {
-              const v = e.target.value === "" ? null : Number(e.target.value);
-              if (v !== task.estimate) void save({ estimate: v });
-            }}
-          />
-        </label>
-        <label>
-          <span>Repeat</span>
-          <RepeatInput value={task.repeat_text} onChange={(v) => void save({ repeat: v as never })} />
-        </label>
-        <label>
-          <span>Reminder</span>
-          <input
-            type="datetime-local"
-            value={task.remind_at ?? ""}
-            className={task.reminded ? "muted" : ""}
-            title={task.reminded ? "Already sent" : ""}
-            onChange={(e) => void save({ remind_at: e.target.value || null })}
-          />
-        </label>
-        {fields.map((f) => (
-          <label key={f.id}>
-            <span>{f.name}</span>
-            <FieldInput def={f} value={task.custom[f.id]} onChange={(v) => void save({ custom: { [f.id]: v } } as never)} />
-          </label>
-        ))}
-        <label>
-          <span>Labels</span>
-          <input
-            defaultValue={task.labels.map((l) => `#${l}`).join(" ")}
-            key={`lab-${task.labels.join()}`}
-            placeholder="#design #q3"
-            onBlur={(e) => {
-              const labels = e.target.value.split(/[\s,]+/).map((l) => l.replace(/^#/, "").toLowerCase()).filter(Boolean);
-              if (labels.join() !== task.labels.join()) void save({ labels });
-            }}
-          />
-        </label>
-      </div>
-
-      {task.parent && (
-        <p className="small">
-          Under{" "}
-          <button className="link small" onClick={() => openTask(task.parent!.key)}>
-            {task.parent.key} {task.parent.title}
-          </button>
-        </p>
-      )}
+      <div className="task-main">
+        <textarea
+          className="drawer-title"
+          rows={1}
+          value={title}
+          aria-label="Title"
+          onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), e.currentTarget.blur())}
+          onBlur={() => title.trim() && title !== task.title && void save({ title: title.trim() })}
+        />
 
       <section className="drawer-section">
         <div className="section-head">
@@ -437,10 +349,18 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
 
       <Relations api={api} task={task} openTask={openTask} onError={onError} reload={load} />
       <Pages task={task} save={save} />
-      <TimeSection api={api} task={task} onError={onError} reload={load} />
 
-      <section className="drawer-section">
-        <h3 className="label">Comments</h3>
+      <section className="drawer-section feed">
+        <div className="segmented small" role="tablist" aria-label="Comments and history">
+          <button role="tab" aria-selected={feed === "comments"} className={feed === "comments" ? "active" : ""} onClick={() => setFeed("comments")}>
+            Comments {task.comments.length > 0 && <span className="muted">{task.comments.length}</span>}
+          </button>
+          <button role="tab" aria-selected={feed === "history"} className={feed === "history" ? "active" : ""} onClick={() => setFeed("history")}>
+            History
+          </button>
+        </div>
+        {feed === "comments" ? (
+          <>
         <ul className="comments">
           {task.comments.map((c) => (
             <li key={c.id} className={c.author === "amy" ? "by-amy" : ""}>
@@ -491,10 +411,9 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
             <Icon name="send" /> Comment
           </button>
         </form>
-      </section>
-
-      <details className="drawer-section activity">
-        <summary className="label">Activity</summary>
+          </>
+        ) : (
+          <div className="activity">
         <ul>
           {task.activity.map((a, i) => (
             <li key={i} className="small">
@@ -508,26 +427,173 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
             </li>
           ))}
         </ul>
-      </details>
-
-      <div className="drawer-foot">
-        <span className="muted small">
-          Created {ago(task.created_at)} by {whoDid(task.created_by)}
-        </span>
-        <button
-          className="link danger small"
-          onClick={async () => {
-            try {
-              await api.deleteTask(task.key);
-              onClose();
-            } catch (e) {
-              onError(e);
-            }
-          }}
-        >
-          <Icon name="trash" size={14} /> Delete
-        </button>
+          </div>
+        )}
+      </section>
       </div>
+
+      <aside className="task-side">
+        <div className="side-status">
+          <select value={task.status} onChange={(e) => void save({ status: e.target.value })} className={`status-pill cat-${statuses.find((x) => x.id === task.status)?.category ?? "todo"}`} aria-label="Status">
+            {statuses.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+          {!done && statuses.some((x) => x.category === "done") && (
+            <button className="secondary small" onClick={async () => {
+              try {
+                await api.completeTask(task.key);
+                void load();
+              } catch (e) {
+                onError(e);
+              }
+            }}>
+              <Icon name="check" size={14} /> Done
+            </button>
+          )}
+        </div>
+
+        <div className="side-card">
+          <h3 className="label">Details</h3>
+          <label className="prop">
+            <span className="prop-label">Assignee</span>
+            <AssigneeInput value={task.assignee} people={people} onChange={(v) => void save({ assignee: v })} />
+          </label>
+          <label className="prop">
+            <span className="prop-label">Priority</span>
+            <span className="with-mark">
+              <PriorityMark p={task.priority} />
+              <select value={task.priority} onChange={(e) => void save({ priority: e.target.value as Task["priority"] })}>
+                {PRIORITIES.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </label>
+          <label className="prop">
+            <span className="prop-label">Type</span>
+            <select value={task.type} onChange={(e) => void save({ type: e.target.value as Task["type"] })}>
+              <option value="task">Task</option>
+              <option value="bug">Bug</option>
+              <option value="story">Story</option>
+              <option value="epic">Epic</option>
+            </select>
+          </label>
+          {task.type !== "epic" && (
+            <label className="prop">
+              <span className="prop-label">Epic</span>
+              <select
+                value={epic?.id ?? (task.parent ? "__parent" : "")}
+                onChange={(e) => e.target.value !== "__parent" && void save({ parent_id: e.target.value || null })}
+              >
+                <option value="">None</option>
+                {task.parent && !epic && <option value="__parent">Under {task.parent.key}</option>}
+                {epics.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.key} {x.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="prop">
+            <span className="prop-label">Labels</span>
+            <input
+              defaultValue={task.labels.map((l) => `#${l}`).join(" ")}
+              key={`lab-${task.labels.join()}`}
+              placeholder="#design #q3"
+              onBlur={(e) => {
+                const labels = e.target.value.split(/[\s,]+/).map((l) => l.replace(/^#/, "").toLowerCase()).filter(Boolean);
+                if (labels.join() !== task.labels.join()) void save({ labels });
+              }}
+            />
+          </label>
+        {fields.map((f) => (
+          <label key={f.id} className="prop">
+            <span className="prop-label">{f.name}</span>
+            <FieldInput def={f} value={task.custom[f.id]} onChange={(v) => void save({ custom: { [f.id]: v } } as never)} />
+          </label>
+        ))}
+        </div>
+
+        <div className="side-card">
+          <h3 className="label">Planning</h3>
+          <label className="prop">
+            <span className="prop-label">Sprint</span>
+            <select value={task.sprint_id ?? ""} onChange={(e) => void save({ sprint_id: e.target.value || null })}>
+              <option value="">Backlog</option>
+              {task.sprint && !sprints.some((x) => x.id === task.sprint!.id) && <option value={task.sprint.id}>{task.sprint.name}</option>}
+              {sprints.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                  {x.state === "active" ? " (active)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="prop">
+            <span className="prop-label">Due</span>
+            <input type="date" value={task.due ?? ""} onChange={(e) => void save({ due: e.target.value || null })} />
+          </label>
+          <label className="prop">
+            <span className="prop-label">Estimate</span>
+            <input
+              type="number"
+              min={0}
+              step={0.5}
+              defaultValue={task.estimate ?? ""}
+              key={`est-${task.estimate}`}
+              placeholder="Points"
+              onBlur={(e) => {
+                const v = e.target.value === "" ? null : Number(e.target.value);
+                if (v !== task.estimate) void save({ estimate: v });
+              }}
+            />
+          </label>
+          <label className="prop">
+            <span className="prop-label">Reminder</span>
+            <input
+              type="datetime-local"
+              value={task.remind_at ?? ""}
+              className={task.reminded ? "muted" : ""}
+              title={task.reminded ? "Already sent" : ""}
+              onChange={(e) => void save({ remind_at: e.target.value || null })}
+            />
+          </label>
+          <label className="prop">
+            <span className="prop-label">Repeat</span>
+            <RepeatInput value={task.repeat_text} onChange={(v) => void save({ repeat: v as never })} />
+          </label>
+        </div>
+
+        <div className="side-card">
+          <TimeSection api={api} task={task} onError={onError} reload={load} />
+        </div>
+
+        <div className="side-foot">
+          <span className="muted small">
+            Created {ago(task.created_at)} by {whoDid(task.created_by)}
+            {task.updated_at - task.created_at > 60 && <> · updated {ago(task.updated_at)}</>}
+          </span>
+          <button
+            className="link danger small"
+            onClick={async () => {
+              try {
+                await api.deleteTask(task.key);
+                onClose();
+              } catch (e) {
+                onError(e);
+              }
+            }}
+          >
+            <Icon name="trash" size={14} /> Delete
+          </button>
+        </div>
+      </aside>
     </Shell>
   );
 }
@@ -583,21 +649,18 @@ function Shell({ children, onClose, head, readOnly = false }: { children: React.
   return (
     <>
       <div className="drawer-scrim" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-label="Task">
-        <div className="drawer-head">
+      <div className="task-modal" role="dialog" aria-label="Task">
+        <div className="task-modal-head">
           {head}
-          <span className="spacer" />
           <button className="link" onClick={onClose} aria-label="Close">
             <Icon name="close" />
           </button>
         </div>
-        <div className="drawer-body">
-          {/* Viewers read: a disabled fieldset turns every control off at once. */}
-          <fieldset className="plain-fieldset" disabled={readOnly}>
-            {children}
-          </fieldset>
-        </div>
-      </aside>
+        {/* Viewers read: a disabled fieldset turns every control off at once. */}
+        <fieldset className="task-modal-body" disabled={readOnly}>
+          {children}
+        </fieldset>
+      </div>
     </>
   );
 }

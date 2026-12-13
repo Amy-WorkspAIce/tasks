@@ -6,8 +6,16 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
-## Features (v0.4)
+## Features (v0.5)
 
+- **Board views.** Group the board into swimlanes by **epic** (each epic a collapsible lane with
+  its progress; drag a card into another lane to move it to that epic), assignee, priority, type
+  or label, and sort cards by board order, priority, due date, newest, recently updated or title.
+  Your choice is remembered per project. Cards show their epic when not grouped by it.
+- **Task view.** Opening a card shows a wide two-column view: title, description, checklist,
+  subtasks, links and comments/history on the left; status, details (assignee, priority, type,
+  epic, labels, custom fields), planning (sprint, due, estimate, reminder, repeat) and time on the
+  right, with the epic in the breadcrumb.
 - **Accounts and sharing.** Open Tasks from the hub and you're signed in with your hub account
   (hub v0.6+). Everyone gets their own to-do list; projects, single tasks and notes belong to
   whoever made them and can be **shared** (the Share button) with other hub users, or everyone,
