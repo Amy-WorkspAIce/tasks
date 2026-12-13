@@ -175,6 +175,12 @@ export class Api {
   watches = () => this.request<Watch[]>("/api/watches?watcher=me");
   notifications = (unread = false) => this.request<{ notifications: AppNotification[]; unread: number }>(`/api/notifications?unread=${unread}`);
   readNotifications = (ids?: number[]) => this.send<{ unread: number }>("POST", "/api/notifications/read", { ids });
+  serviceKeys = () => this.request<ServiceKey[]>("/api/service-keys");
+  createServiceKey = (body: { name: string; projects: string[]; role: string }) =>
+    this.send<ServiceKey & { key: string }>("POST", "/api/service-keys", body);
+  setServiceKeyScope = (id: string, body: { projects: string[]; role: string }) => this.send<ServiceKey>("PUT", `/api/service-keys/${id}`, body);
+  rotateServiceKey = (id: string) => this.send<{ key: string }>("POST", `/api/service-keys/${id}/rotate`);
+  revokeServiceKey = (id: string) => this.send<void>("DELETE", `/api/service-keys/${id}`);
   webhooks = () => this.request<Webhook[]>("/api/webhooks");
   webhook = (id: string, reveal = false) => this.request<Webhook & { deliveries: Delivery[] }>(`/api/webhooks/${id}?reveal=${reveal}`);
   createWebhook = (body: { name: string; url: string; events: string[]; project?: string | null }) => this.send<Webhook>("POST", "/api/webhooks", body);
@@ -452,3 +458,14 @@ export function dueLabel(due: string): { text: string; tone: "late" | "soon" | "
   const text = d.toLocaleDateString(undefined, { weekday: days > -7 && days < 7 ? "short" : undefined, day: "numeric", month: "short", year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined });
   return { text, tone: days < 0 ? "late" : "" };
 }
+
+/** A key for scripts and agents, acting as a named bot on chosen projects. */
+export type ServiceKey = {
+  id: string;
+  name: string;
+  hint: string;
+  created_by: string;
+  created_at: number;
+  last_used_at: number | null;
+  projects: { key: string; name: string; role: string }[];
+};

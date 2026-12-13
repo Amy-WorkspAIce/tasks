@@ -102,6 +102,57 @@ async def me(request: Request) -> dict:
             "personal_project": personal["key"] if personal else None}  # fmt: skip
 
 
+class ServiceKeyScope(BaseModel):
+    projects: list[str] = Field(min_length=1, max_length=200)  # project keys
+    role: str = "editor"  # viewer or editor
+
+
+class NewServiceKey(ServiceKeyScope):
+    name: str = Field(min_length=2, max_length=32)
+
+
+def _scope_projects(request: Request, refs: list[str]) -> list[dict]:
+    return [_run(_t(request).project, ref, "viewer") for ref in refs]
+
+
+@router.get("/service-keys")
+async def service_keys(request: Request) -> list[dict]:
+    """Keys for scripts and agents, each acting as a named bot on chosen projects."""
+    _admin(request)
+    return _access(request).service_keys()
+
+
+@router.post("/service-keys", status_code=201)
+async def create_service_key(request: Request, body: NewServiceKey) -> dict:
+    """Create a bot and its key (returned once: store it, it can't be shown again)."""
+    _admin(request)
+    projects = _scope_projects(request, body.projects)
+    key, info = _run(_access(request).create_service_key, body.name, projects, body.role,
+                     _actor(request))  # fmt: skip
+    return {**info, "key": key}
+
+
+@router.put("/service-keys/{key_id}")
+async def set_service_key_scope(request: Request, key_id: str, body: ServiceKeyScope) -> dict:
+    _admin(request)
+    projects = _scope_projects(request, body.projects)
+    return _run(_access(request).set_service_scope, key_id, projects, body.role, _actor(request))
+
+
+@router.post("/service-keys/{key_id}/rotate")
+async def rotate_service_key(request: Request, key_id: str) -> dict:
+    """Replace the key (the old one stops working); the bot and its access stay."""
+    _admin(request)
+    return {"key": _run(_access(request).rotate_service_key, key_id)}
+
+
+@router.delete("/service-keys/{key_id}", status_code=204)
+async def revoke_service_key(request: Request, key_id: str) -> Response:
+    _admin(request)
+    _run(_access(request).revoke_service_key, key_id)
+    return Response(status_code=204)
+
+
 @router.get("/users")
 async def users(request: Request) -> list[dict]:
     """People who have signed in to Tasks (to share with or assign to)."""

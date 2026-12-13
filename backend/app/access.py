@@ -14,6 +14,9 @@ Who sees what:
   columns) but not the rest of the project.
 - A note belongs to its owner, is shared like a project, and is also open to everyone who can
   see the project it is filed under.
+- A **service key** acts as a named bot (e.g. "Claude", "CI") for scripts and agents. It is
+  shared as viewer or editor on chosen projects, like a person, so it sees only those and
+  everything it changes is credited to its name. Only a project's owner can give a bot access.
 
 Data from before accounts has no owner. The first hub **admin** to sign in claims it, and
 "me" (the single user of older versions) becomes that admin's username.
@@ -68,6 +71,15 @@ CREATE TABLE IF NOT EXISTS shares (
     PRIMARY KEY (item_type, item_id, username)
 );
 CREATE INDEX IF NOT EXISTS shares_by_user ON shares(username, item_type);
+CREATE TABLE IF NOT EXISTS service_keys (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE, -- the bot's username
+    key_hash TEXT NOT NULL,
+    hint TEXT NOT NULL,                    -- the key's last characters, to tell keys apart
+    created_by TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    last_used_at REAL
+);
 """
 
 
@@ -82,7 +94,9 @@ class AccessError(ValueError):
 @dataclass(frozen=True)
 class Actor:
     username: str
-    role: str = "member"  # admin or member (from the hub), or service for the API key
+    role: str = (
+        "member"  # admin or member (from the hub), service (the API key), bot (a service key)
+    )
 
     @property
     def service(self) -> bool:
@@ -244,6 +258,127 @@ class Access:
     def sign_out(self, token: str) -> None:
         with self.db.connect() as conn:
             conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash(token),))
+
+    # ------------------------------------------------------------------ service keys
+
+    def service_key(self, token: str) -> Actor | None:
+        """The bot a service key acts as, or None."""
+        row = self.db.one(
+            "SELECT id, name, last_used_at FROM service_keys WHERE key_hash = ?", (_hash(token),)
+        )
+        if row is None:
+            return None
+        now = time.time()
+        if not row["last_used_at"] or now - row["last_used_at"] > 60:
+            with self.db.connect() as conn:
+                conn.execute(
+                    "UPDATE service_keys SET last_used_at = ? WHERE id = ?", (now, row["id"])
+                )
+        return Actor(row["name"], "bot")
+
+    def service_keys(self) -> list[dict]:
+        keys = self.db.rows(
+            "SELECT id, name, hint, created_by, created_at, last_used_at FROM service_keys "
+            "ORDER BY name COLLATE NOCASE"
+        )
+        for k in keys:
+            k["projects"] = self.db.rows(
+                "SELECT p.key, p.name, s.role FROM shares s JOIN projects p ON p.id = s.item_id "
+                "WHERE s.item_type = 'project' AND s.username = ? ORDER BY p.key",
+                (k["name"],),
+            )
+        return keys
+
+    def _key_row(self, key_id: str) -> dict:
+        row = self.db.one("SELECT * FROM service_keys WHERE id = ?", (key_id,))
+        if row is None:
+            raise AccessError("No such service key.", 404)
+        return row
+
+    def create_service_key(
+        self, name: str, projects: list[dict], role: str, actor: Actor | None = None
+    ) -> tuple[str, dict]:
+        """A new bot with access to these projects. Returns (the key, shown once; its info)."""
+        actor = actor or current()
+        name = (name or "").strip().lstrip("@")
+        if not USERNAME.match(name) or name.lower() in ("me", "everyone", "all", "amy"):
+            raise AccessError("Name the bot with 2-32 letters, digits, . _ - (not me or amy).", 400)
+        taken = self.db.one("SELECT role FROM users WHERE username = ?", (name,))
+        if taken or self.db.one("SELECT 1 AS x FROM service_keys WHERE name = ?", (name,)):
+            raise AccessError(f"{name} is already a person or a bot here; pick another name.", 400)
+        if not projects:
+            raise AccessError("Pick at least one project the key may use.", 400)
+        if role not in ("viewer", "editor"):
+            raise AccessError("The role is viewer or editor.", 400)
+        for p in projects:  # check before creating anything
+            if self.project_role(p, actor) != "owner":
+                raise AccessError(f"Only the owner of {p['key']} can give a bot access to it.")
+        key, now = "tsk_" + secrets.token_urlsafe(32), time.time()
+        key_id = secrets.token_hex(8)
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT INTO service_keys VALUES (?, ?, ?, ?, ?, ?, NULL)",
+                (key_id, name, _hash(key), key[-4:], self.me(actor), now),
+            )
+            conn.execute(
+                "INSERT INTO users (username, hub_id, role, first_seen, last_seen) "
+                "VALUES (?, '', 'bot', ?, ?)",
+                (name, now, now),
+            )
+        self.set_service_scope(key_id, projects, role, actor)
+        return key, next(k for k in self.service_keys() if k["id"] == key_id)
+
+    def set_service_scope(
+        self, key_id: str, projects: list[dict], role: str, actor: Actor | None = None
+    ) -> dict:
+        """Which projects a bot may use, as viewer or editor (replaces what it had)."""
+        actor = actor or current()
+        row = self._key_row(key_id)
+        if role not in ("viewer", "editor"):
+            raise AccessError("The role is viewer or editor.", 400)
+        if not projects:
+            raise AccessError("Pick at least one project (or revoke the key).", 400)
+        wanted = {p["id"] for p in projects}
+        for p in projects:
+            if self.project_role(p, actor) != "owner":
+                raise AccessError(f"Only the owner of {p['key']} can give a bot access to it.")
+        current_ids = [
+            r["item_id"]
+            for r in self.db.rows(
+                "SELECT item_id FROM shares WHERE item_type = 'project' AND username = ?",
+                (row["name"],),
+            )
+        ]
+        for pid in current_ids:
+            if pid not in wanted:
+                p = self.db.project(pid)
+                if p is None or self.project_role(p, actor) == "owner":
+                    self.forget_share("project", pid, row["name"])
+        for p in projects:
+            self.share("project", p, row["name"], role, actor)
+        return next(k for k in self.service_keys() if k["id"] == key_id)
+
+    def rotate_service_key(self, key_id: str) -> str:
+        """A new key for the same bot; the old one stops working at once."""
+        self._key_row(key_id)
+        key = "tsk_" + secrets.token_urlsafe(32)
+        with self.db.connect() as conn:
+            conn.execute("UPDATE service_keys SET key_hash = ?, hint = ? WHERE id = ?",
+                         (_hash(key), key[-4:], key_id))  # fmt: skip
+        return key
+
+    def revoke_service_key(self, key_id: str) -> None:
+        """Delete the key and everything shared with its bot. What it did stays in history."""
+        row = self._key_row(key_id)
+        with self.db.connect() as conn:
+            conn.execute("DELETE FROM service_keys WHERE id = ?", (key_id,))
+            conn.execute("DELETE FROM shares WHERE username = ?", (row["name"],))
+            conn.execute("DELETE FROM users WHERE username = ? AND role = 'bot'", (row["name"],))
+
+    def forget_share(self, item_type: str, item_id: str, username: str) -> None:
+        with self.db.connect() as conn:
+            conn.execute("DELETE FROM shares WHERE item_type = ? AND item_id = ? AND username = ?",
+                         (item_type, item_id, username))  # fmt: skip
 
     def users(self) -> list[dict]:
         return self.db.rows(

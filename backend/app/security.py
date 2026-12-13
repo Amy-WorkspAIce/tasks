@@ -53,7 +53,8 @@ async def require_api_key(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> Actor:
-    """The API key (the service: Amy, scripts) or a session from signing in through the hub.
+    """The API key (the service: Amy, scripts), a service key (a bot with access to chosen
+    projects) or a session from signing in through the hub.
     Sets who the request acts for (app.access.current)."""
     expected: str = request.app.state.api_key
     token = credentials.credentials if credentials else ""
@@ -62,6 +63,8 @@ async def require_api_key(
         actor = SERVICE
     elif token.startswith("tks_"):
         actor = request.app.state.access.session(token)
+    elif token.startswith("tsk_"):
+        actor = request.app.state.access.service_key(token)
     if actor is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

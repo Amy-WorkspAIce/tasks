@@ -655,3 +655,12 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .shared-list li.is-done button { text-decoration: line-through; color: var(--ink-muted); }
 .plain-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .plain-fieldset:disabled { opacity: 0.85; }
+
+.service-key-form { display: grid; gap: var(--space-3); margin: var(--space-3) 0; }
+.service-key-form label { display: grid; gap: 4px; }
+.chip-picks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.chip-picks .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line-strong, var(--line)); cursor: pointer; font-size: 13px; }
+.chip-picks .chip.on { border-color: var(--accent, currentColor); }
+.chip-picks .chip input { margin: 0; }
+.service-keys { list-style: none; margin: var(--space-3) 0 0; padding: 0; }
+.service-keys li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
