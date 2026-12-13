@@ -83,7 +83,7 @@ export function ServiceKeys({ api }: { api: Api }) {
       <p className="muted small">
         For scripts and AI agents. Each key acts as a <strong>bot</strong> with its own name, shared as viewer or editor on the projects you pick: it
         sees nothing else, everything it changes is credited to it, and it shows up in those projects' sharing. Use it like the API key (
-        <code>Authorization: Bearer tsk_…</code>, also for <code>/mcp</code>).
+        <code>Authorization: Bearer tsk_…</code>, also for <code>/mcp</code>). Service accounts made in the hub show up here too; their keys are managed there.
       </p>
       {shown && (
         <div className="banner-row info-row secret-row">
@@ -139,9 +139,11 @@ export function ServiceKeys({ api }: { api: Api }) {
           {keys.map((k) => (
             <li key={k.id}>
               <div>
-                <strong>{k.name}</strong> <span className="muted small">…{k.hint}</span>
+                <strong>{k.name}</strong>{" "}
+                {k.from_hub ? <span className="chip" title="Its key is made, rotated and revoked in the hub">from the hub</span> : <span className="muted small">…{k.hint}</span>}
                 <div className="muted small">
-                  {k.projects.length ? k.projects.map((p) => `${p.key} (${p.role})`).join(", ") : "No projects"} · made by {k.created_by} ·{" "}
+                  {k.projects.length ? k.projects.map((p) => `${p.key} (${p.role})`).join(", ") : "No projects"} ·{" "}
+                  {k.from_hub ? "service account in the hub" : `made by ${k.created_by}`} ·{" "}
                   {k.last_used_at ? `last used ${new Date(k.last_used_at * 1000).toLocaleString()}` : "never used"}
                 </div>
               </div>
@@ -149,12 +151,16 @@ export function ServiceKeys({ api }: { api: Api }) {
                 <button className="link small" onClick={() => edit(k)}>
                   Edit access
                 </button>
-                <button className="link small" onClick={() => void rotate(k)}>
-                  New key
-                </button>
-                <button className="link small danger" onClick={() => void revoke(k)}>
-                  Revoke
-                </button>
+                {!k.from_hub && (
+                  <>
+                    <button className="link small" onClick={() => void rotate(k)}>
+                      New key
+                    </button>
+                    <button className="link small danger" onClick={() => void revoke(k)}>
+                      Revoke
+                    </button>
+                  </>
+                )}
               </span>
             </li>
           ))}

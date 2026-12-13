@@ -467,5 +467,7 @@ export type ServiceKey = {
   created_by: string;
   created_at: number;
   last_used_at: number | null;
+  /** A service account managed in the hub (its key is rotated and revoked there). */
+  from_hub: boolean;
   projects: { key: string; name: string; role: string }[];
 };

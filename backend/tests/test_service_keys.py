@@ -120,3 +120,44 @@ def test_only_a_projects_owner_can_give_a_bot_access(tmp_path):
         assert r.status_code == 201, r.text
         assert any(u["username"] == "CI" and u["role"] == "bot"
                    for u in c.get("/api/users", headers=alex).json())  # fmt: skip
+
+
+def test_hub_service_accounts(client):
+    import hashlib
+    import secrets
+
+    c = client
+    project(c, "AMY")
+    project(c, "OTHER")
+    key = "amy_" + secrets.token_urlsafe(32)
+    body = {"name": "Claude", "key_hash": hashlib.sha256(key.encode()).hexdigest(),
+            "grants": {"projects": ["AMY", "NOPE"], "role": "editor"}}  # fmt: skip
+    r = c.put("/api/service-keys/hub/abc123", json=body, headers=AUTH)
+    assert r.status_code == 200, r.text
+    assert r.json()["notes"] == ["No project NOPE in Tasks"]
+
+    bot = bearer(key)
+    assert c.get("/api/me", headers=bot).json()["username"] == "Claude"
+    assert [p["key"] for p in c.get("/api/projects", headers=bot).json()] == ["AMY"]
+    r = c.post("/api/tasks", json={"project": "AMY", "title": "From the hub bot"}, headers=bot)
+    assert r.status_code in (200, 201), r.text
+    # bots can't manage hub accounts; Tasks can't rotate or revoke them
+    assert c.put("/api/service-keys/hub/x", json=body, headers=bot).status_code == 403
+    listed = c.get("/api/service-keys", headers=AUTH).json()
+    assert listed[0]["from_hub"] is True and listed[0]["id"] == "hub-abc123"
+    assert c.post("/api/service-keys/hub-abc123/rotate", headers=AUTH).status_code == 400
+    assert c.delete("/api/service-keys/hub-abc123", headers=AUTH).status_code == 400
+
+    # without grants, scope set in Tasks stays; a new key hash replaces the old key
+    new = "amy_" + secrets.token_urlsafe(32)
+    again = body | {"key_hash": hashlib.sha256(new.encode()).hexdigest(), "grants": {}}
+    c.put("/api/service-keys/hub/abc123", json=again, headers=AUTH)
+    assert c.get("/api/me", headers=bot).status_code == 401
+    assert [p["key"] for p in c.get("/api/projects", headers=bearer(new)).json()] == ["AMY"]
+    # a name taken by another bot is refused
+    taken = body | {"key_hash": "0" * 64}
+    assert c.put("/api/service-keys/hub/other", json=taken, headers=AUTH).status_code == 409
+
+    assert c.delete("/api/service-keys/hub/abc123", headers=AUTH).status_code == 204
+    assert c.get("/api/me", headers=bearer(new)).status_code == 401
+    assert c.get("/api/service-keys", headers=AUTH).json() == []

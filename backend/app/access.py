@@ -278,10 +278,12 @@ class Access:
 
     def service_keys(self) -> list[dict]:
         keys = self.db.rows(
-            "SELECT id, name, hint, created_by, created_at, last_used_at FROM service_keys "
+            "SELECT id, name, hint, created_by, created_at, last_used_at, "
+            "created_by = 'hub' AS from_hub FROM service_keys "
             "ORDER BY name COLLATE NOCASE"
         )
         for k in keys:
+            k["from_hub"] = bool(k["from_hub"])
             k["projects"] = self.db.rows(
                 "SELECT p.key, p.name, s.role FROM shares s JOIN projects p ON p.id = s.item_id "
                 "WHERE s.item_type = 'project' AND s.username = ? ORDER BY p.key",
@@ -358,18 +360,82 @@ class Access:
             self.share("project", p, row["name"], role, actor)
         return next(k for k in self.service_keys() if k["id"] == key_id)
 
+    # Service accounts the hub manages: same table, id "hub-<account id>", created_by "hub".
+
+    def put_hub_account(self, hub_id: str, name: str, key_hash: str, grants: dict) -> list[str]:
+        """Add or update a service account pushed by the hub. ``grants`` may hold
+        ``{"projects": [keys], "role": "viewer"|"editor"}``: it then replaces the projects the
+        bot can use (without it, what was set here stays). Returns notes for the hub."""
+        name = (name or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", hub_id or ""):
+            raise AccessError("Bad account id.", 400)
+        if not re.fullmatch(r"[0-9a-f]{64}", key_hash or ""):
+            raise AccessError("key_hash is the key's SHA-256 in hex.", 400)
+        if not USERNAME.match(name) or name.lower() in ("me", "everyone", "all", "amy"):
+            raise AccessError("Name the bot with 2-32 letters, digits, . _ - (not me or amy).", 400)
+        key_id, now = f"hub-{hub_id}", time.time()
+        existing = self.db.one("SELECT * FROM service_keys WHERE id = ?", (key_id,))
+        if existing and existing["name"].lower() != name.lower():
+            raise AccessError("Service accounts can't be renamed; make a new one.", 409)
+        if existing is None:
+            taken = self.db.one("SELECT role FROM users WHERE username = ?", (name,))
+            if taken or self.db.one("SELECT 1 AS x FROM service_keys WHERE name = ?", (name,)):
+                raise AccessError(f"{name} is already a person or a bot in Tasks.", 409)
+        with self.db.connect() as conn:
+            if existing:
+                conn.execute("UPDATE service_keys SET key_hash = ? WHERE id = ?",
+                             (key_hash, key_id))  # fmt: skip
+            else:
+                conn.execute(
+                    "INSERT INTO service_keys VALUES (?, ?, ?, 'hub', 'hub', ?, NULL)",
+                    (key_id, name, key_hash, now),
+                )
+                conn.execute(
+                    "INSERT INTO users (username, hub_id, role, first_seen, last_seen) "
+                    "VALUES (?, '', 'bot', ?, ?)",
+                    (name, now, now),
+                )
+        notes: list[str] = []
+        if "projects" in grants:
+            role = grants.get("role") or "viewer"
+            if role not in ("viewer", "editor"):
+                raise AccessError("The role is viewer or editor.", 400)
+            wanted = []
+            for ref in grants.get("projects") or []:
+                p = self.db.project(str(ref))
+                if p is None:
+                    notes.append(f"No project {ref} in Tasks")
+                else:
+                    wanted.append(p)
+            ids = {p["id"] for p in wanted}
+            for r in self.db.rows(
+                "SELECT item_id FROM shares WHERE item_type = 'project' AND username = ?", (name,)
+            ):
+                if r["item_id"] not in ids:
+                    self.forget_share("project", r["item_id"], name)
+            for p in wanted:
+                self.share("project", p, name, role, SERVICE)
+        return notes
+
+    def remove_hub_account(self, hub_id: str) -> None:
+        if self.db.one("SELECT 1 AS x FROM service_keys WHERE id = ?", (f"hub-{hub_id}",)):
+            self.revoke_service_key(f"hub-{hub_id}", from_hub=True)
+
     def rotate_service_key(self, key_id: str) -> str:
         """A new key for the same bot; the old one stops working at once."""
-        self._key_row(key_id)
+        if self._key_row(key_id)["created_by"] == "hub":
+            raise AccessError("This account is managed in the hub: rotate its key there.", 400)
         key = "tsk_" + secrets.token_urlsafe(32)
         with self.db.connect() as conn:
             conn.execute("UPDATE service_keys SET key_hash = ?, hint = ? WHERE id = ?",
                          (_hash(key), key[-4:], key_id))  # fmt: skip
         return key
 
-    def revoke_service_key(self, key_id: str) -> None:
+    def revoke_service_key(self, key_id: str, from_hub: bool = False) -> None:
         """Delete the key and everything shared with its bot. What it did stays in history."""
         row = self._key_row(key_id)
+        if row["created_by"] == "hub" and not from_hub:
+            raise AccessError("This account is managed in the hub: revoke it there.", 400)
         with self.db.connect() as conn:
             conn.execute("DELETE FROM service_keys WHERE id = ?", (key_id,))
             conn.execute("DELETE FROM shares WHERE username = ?", (row["name"],))

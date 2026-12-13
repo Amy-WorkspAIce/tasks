@@ -6,12 +6,15 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
-## Features (v0.6)
+## Features (v0.7)
 
 - **Service keys** for scripts and AI agents (Settings, admins): each key acts as a named
   **bot** (e.g. "Claude", "CI") shared as viewer or editor on the projects you pick. It sees
   nothing else, everything it changes is credited to it, and it's listed in those projects'
   sharing. Rotate or revoke any time; works for the API and `/mcp`.
+- **Hub service accounts** (v0.7): accounts made in the hub (one `amy_...` key for every app)
+  show up here too, marked "from the hub". The hub sends their name, key hash and projects;
+  their keys are rotated and revoked in the hub.
 - **Board views.** Group the board into swimlanes by **epic** (each epic a collapsible lane with
   its progress; drag a card into another lane to move it to that epic), assignee, priority, type
   or label, and sort cards by board order, priority, due date, newest, recently updated or title.
@@ -120,6 +123,7 @@ only what they own or what was shared with them; the key sees everything:
 | GET/POST | `/api/service-keys` | (Admins) List service keys; create one `{name, projects: [keys], role: viewer\|editor}`: returns the `tsk_` key once. |
 | PUT/DELETE | `/api/service-keys/{id}` | Change its projects and role; revoke it (its bot loses all access). |
 | POST | `/api/service-keys/{id}/rotate` | A new key for the same bot; the old one stops working. |
+| PUT/DELETE | `/api/service-keys/hub/{id}` | (The hub, with the API key) Add or update a hub service account `{name, key_hash, grants: {projects?, role?}}`; remove it. |
 | GET | `/api/shared` | Projects, tasks and notes others shared with you. |
 | GET/PUT/DELETE | `/api/shares/{project\|task\|note}/{ref}` | Who has it; `{username or "everyone", role: viewer\|editor}` to share; `?username=` to stop. |
 | POST | `/api/shares/{project\|note}/{ref}/transfer` | `{username}`: give it away (you stay an editor). |

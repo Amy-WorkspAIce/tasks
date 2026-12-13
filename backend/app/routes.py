@@ -153,6 +153,34 @@ async def revoke_service_key(request: Request, key_id: str) -> Response:
     return Response(status_code=204)
 
 
+class HubAccount(BaseModel):
+    name: str = Field(min_length=2, max_length=32)
+    key_hash: str = Field(min_length=64, max_length=64)
+    grants: dict = {}
+
+
+def _hub_only(request: Request) -> None:
+    if not _actor(request).service:
+        raise HTTPException(403, "Only the hub (with this app's API key) manages these.")
+
+
+@router.put("/service-keys/hub/{account_id}")
+async def put_hub_account(request: Request, account_id: str, body: HubAccount) -> dict:
+    """The hub adds or updates one of its service accounts (only the key's hash is sent).
+    ``grants`` ``{"projects": ["AMY"], "role": "editor"}`` sets which projects it can use."""
+    _hub_only(request)
+    notes = _run(_access(request).put_hub_account, account_id, body.name, body.key_hash,
+                 body.grants)  # fmt: skip
+    return {"ok": True, "notes": notes}
+
+
+@router.delete("/service-keys/hub/{account_id}", status_code=204)
+async def remove_hub_account(request: Request, account_id: str) -> Response:
+    _hub_only(request)
+    _run(_access(request).remove_hub_account, account_id)
+    return Response(status_code=204)
+
+
 @router.get("/users")
 async def users(request: Request) -> list[dict]:
     """People who have signed in to Tasks (to share with or assign to)."""

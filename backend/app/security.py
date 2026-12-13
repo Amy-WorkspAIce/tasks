@@ -63,7 +63,7 @@ async def require_api_key(
         actor = SERVICE
     elif token.startswith("tks_"):
         actor = request.app.state.access.session(token)
-    elif token.startswith("tsk_"):
+    elif token.startswith(("tsk_", "amy_")):  # Tasks' own keys, or a hub service account
         actor = request.app.state.access.service_key(token)
     if actor is None:
         raise HTTPException(
