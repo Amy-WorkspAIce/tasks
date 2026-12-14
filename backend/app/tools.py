@@ -21,7 +21,8 @@ INSTRUCTIONS = (
     "find work, get_task for details. Assign tasks to 'me' (the user) or 'amy' (you). Notes "
     "are Markdown pages, optionally in a project; mention task keys in them to link tasks. "
     "Tasks can repeat, carry reminders, links to documents, custom fields, and time logs, and "
-    "can block each other. recent_activity shows what changed (pass after= to catch up); "
+    "can block each other. attach_file puts a picture or file on a task; show pictures inside "
+    "a description or comment with ![caption](attachment:<id>). recent_activity shows what changed (pass after= to catch up); "
     "watch subscribes the user or you to a task or project, and notifications reads what came in. "
     "People with hub accounts can be assignees (by username); share gives them a project, "
     "task or note as viewer or editor."
@@ -251,7 +252,7 @@ def tools(tracker: Tracker) -> list[McpTool]:
             )
         if t.get("attachments"):
             out.append("Attachments: " + "; ".join(
-                f"{a['name']} ({a['mime']}, {max(1, a['size'] // 1024)} KB, by {a['author']})"
+                f"{a['name']} ({a['mime']}, {max(1, a['size'] // 1024)} KB, by {a['author']}, id {a['id']})"
                 for a in t["attachments"]))  # fmt: skip
         if t["minutes"]:
             out.append(f"Time logged: {_hm(t['minutes'])} in {len(t['time_entries'])} entr"
@@ -334,6 +335,55 @@ def tools(tracker: Tracker) -> list[McpTool]:
         t = run(tracker.task, str(args.get("task") or ""))
         run(tracker.comment, t["id"], str(args.get("text") or ""), by="amy")
         return f"Commented on {t['key']}."
+
+    async def attach_file(args: dict) -> str:
+        import base64
+        import binascii
+
+        from app.attachments import AttachmentError
+
+        if tracker.attachments is None:
+            raise ToolFailed("Attachments aren't available.")
+        t = run(tracker.task, str(args.get("task") or ""))
+        name = str(args.get("name") or "").strip()
+        mime = str(args.get("mime") or "").strip() or None
+        given = [k for k in ("content_base64", "text", "url") if args.get(k)]
+        if len(given) != 1:
+            raise ToolFailed("Give exactly one of content_base64, text or url.")
+        try:
+            if args.get("url"):
+                got_name, got_mime, data = await tracker.attachments.fetch(str(args["url"]))
+                name, mime = name or got_name, mime or got_mime
+            elif args.get("text"):
+                data = str(args["text"]).encode()
+                name, mime = name or "note.txt", mime or "text/plain"
+            else:
+                try:
+                    data = base64.b64decode(str(args["content_base64"]), validate=True)
+                except (binascii.Error, ValueError):
+                    raise ToolFailed("content_base64 isn't valid base64.") from None
+                if not name:
+                    raise ToolFailed("Give the file a name (like screenshot.png).")
+            a = await tracker.attachments.add_bytes(t["id"], name, mime, data, "amy")
+        except AttachmentError as exc:
+            raise ToolFailed(str(exc)) from exc
+        tracker._changed("task", "changed", t, "amy", types=["task.attached"],
+                         extra={"attachment": {"id": a["id"], "name": a["name"], "size": a["size"]}})  # fmt: skip
+        ref = f"{'!' if a['mime'].startswith('image/') else ''}[{a['name']}](attachment:{a['id']})"
+        return (f"Attached {a['name']} ({a['mime']}, {max(1, a['size'] // 1024)} KB) to {t['key']}. "
+                f"To show it in the description or a comment, write {ref}")  # fmt: skip
+
+    async def list_attachments(args: dict) -> str:
+        t = run(tracker.task, str(args.get("task") or ""))
+        items = tracker.attachments.list(t["id"]) if tracker.attachments else []
+        if not items:
+            return f"{t['key']} has no attachments."
+        return f"{len(items)} attachment(s) on {t['key']}:\n" + "\n".join(
+            f"- {a['name']} ({a['mime']}, {max(1, a['size'] // 1024)} KB, by {_who(a['author'])}, "
+            f"{_ago(a['created_at'])}) id {a['id']} → "
+            f"{'!' if a['mime'].startswith('image/') else ''}[{a['name']}](attachment:{a['id']})"
+            for a in items
+        )
 
     async def delete_task(args: dict) -> str:
         t = run(tracker.delete_task, str(args.get("task") or ""), by="amy")
@@ -677,6 +727,18 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 complete_task, {"task": TASK, "done": {"type": "boolean"}}, ["task"]),
         McpTool("add_comment", "Comment on a task", "Add a comment to a task.", add_comment,
                 {"task": TASK, "text": {"type": "string"}}, ["task", "text"]),
+        McpTool("attach_file", "Attach a file", "Attach a file to a task: a picture, log or document. "
+                "Give exactly one of url (a public http(s) link to download), text (a text file's "
+                "contents) or content_base64 (with name). The answer says how to show it inside the "
+                "description or a comment: ![caption](attachment:<id>).", attach_file,
+                {"task": TASK, "name": {"type": "string", "description": "File name, like screenshot.png"},
+                 "url": {"type": "string"}, "text": {"type": "string"},
+                 "content_base64": {"type": "string"},
+                 "mime": {"type": "string", "description": "Type, like image/png (guessed from the name if left out)"}},
+                ["task"]),
+        McpTool("list_attachments", "List attachments", "A task's attached files with their ids and the "
+                "Markdown that shows each one in a description or comment.", list_attachments,
+                {"task": TASK}, ["task"], read_only=True),
         McpTool("delete_task", "Delete a task", "Move a task to the trash.", delete_task,
                 {"task": TASK}, ["task"], destructive=True),
         McpTool("list_sprints", "List sprints", "A project's sprints with progress.", list_sprints,

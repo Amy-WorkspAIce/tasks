@@ -6,7 +6,7 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
-## Features (v0.12)
+## Features (v0.13)
 
 - **Calendar** (v0.12): each project has a **Calendar** tab, a month of its tasks by due date
   (the board's filters apply). Drag a task to another day to reschedule it, click to open it.
@@ -34,7 +34,11 @@ plans, updates and checks off your work. Everything Amy changes shows in the tas
   by pasting a screenshot anywhere in it. Images show as thumbnails; everything else as a file
   you open or download. Up to `AMY_MAX_UPLOAD_MB` (25 MB) each, kept in the data volume (and its
   backups), in the task's history, and removed when the task is emptied from the trash. Amy sees
-  them listed on the task.
+  them listed on the task, and can attach files herself (`attach_file`).
+- **Pictures inside descriptions and comments** (v0.13): `![caption](attachment:<id>)` shows an
+  attached picture in place (click it for full size); `[name](attachment:<id>)` links any other
+  attached file. Paste or drop a picture or file into the description or a comment while
+  writing: it's attached and the reference is put where the cursor was.
 - **Service keys** for scripts and AI agents (Settings, admins): each key acts as a named
   **bot** (e.g. "Claude", "CI") shared as viewer or editor on the projects you pick. It sees
   nothing else, everything it changes is credited to it, and it's listed in those projects'
@@ -107,7 +111,7 @@ plans, updates and checks off your work. Everything Amy changes shows in the tas
   from Amy or another tab show up right away.
 - **Amy's tools (MCP)** at `/mcp`: `my_day`, `list_projects`, `create_project`, `list_tasks`,
   `get_task`, `create_tasks`, `update_task` (fields and checklist), `complete_task`,
-  `add_comment`, `delete_task` (asks first), `list_sprints`, `create_sprint`, `update_sprint`
+  `add_comment`, `attach_file` (a link, text or base64), `list_attachments`, `delete_task` (asks first), `list_sprints`, `create_sprint`, `update_sprint`
   (start, complete), `sprint_report` (burndown and outcome), `link_tasks`, `unlink_tasks`,
   `log_time`, `start_timer`, `stop_timer`, `list_notes`, `read_note`, `create_note`,
   `edit_note` (find/replace, append, rewrite), `delete_note` (asks first), `recent_activity`,

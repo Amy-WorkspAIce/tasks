@@ -750,3 +750,21 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .brand-custom { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .brand-logo.custom { display: block; max-height: 28px; max-width: 180px; object-fit: contain; }
 .brand-name { font: var(--type-h2); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Pictures attached to the task, shown inside descriptions and comments. */
+.md img {
+  max-width: 100%;
+  height: auto;
+}
+.md img.md-attachment {
+  display: block;
+  max-height: 480px;
+  margin: 6px 0;
+  border: 1px solid var(--line);
+  cursor: zoom-in;
+}
+.md img.md-attachment:not([src]) {
+  min-width: 120px;
+  min-height: 60px;
+  background: var(--night-200);
+}

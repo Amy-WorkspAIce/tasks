@@ -8,9 +8,14 @@ Served safely: images, PDFs and plain text open in the browser; everything else 
 and nothing is ever served as HTML or SVG from the app's own origin.
 """
 
+import ipaddress
+import mimetypes
 import re
+import socket
 import time
 from pathlib import Path
+
+import httpx
 
 from app.db import Database, new_id
 
@@ -45,6 +50,27 @@ def clean_name(name: str) -> str:
     name = Path(str(name or "").replace("\\", "/")).name
     name = re.sub(r"[\x00-\x1f\x7f/]+", "", name).strip(" .")
     return name[:200] or "file"
+
+
+def guess_type(name: str) -> str:
+    return mimetypes.guess_type(name)[0] or "application/octet-stream"
+
+
+def public_url(url: str) -> None:
+    """Refuse links that aren't http(s) or that point at this machine or the local network."""
+    u = httpx.URL(url)
+    if u.scheme not in ("http", "https") or not u.host:
+        raise AttachmentError("Only http(s) links can be attached.")
+    try:
+        infos = socket.getaddrinfo(u.host, u.port or (443 if u.scheme == "https" else 80))
+    except OSError:
+        raise AttachmentError(f"Can't find {u.host}.") from None
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global:
+            raise AttachmentError(
+                f"{u.host} is on this machine or the local network; attach the file instead."
+            )
 
 
 class Attachments:
@@ -103,6 +129,42 @@ class Attachments:
                 (tid, author, "attachment", None, clean_name(name), now),
             )
         return self.get(tid, aid)
+
+    async def add_bytes(self, tid: str, name: str, mime: str | None, data: bytes, author: str):
+        """Store bytes (from Amy's tools or a script) like an upload."""
+        pos = 0
+
+        async def read(n: int) -> bytes:
+            nonlocal pos
+            chunk = data[pos : pos + n]
+            pos += len(chunk)
+            return chunk
+
+        return await self.add(tid, name, mime or guess_type(name), read, author)
+
+    async def fetch(self, url: str) -> tuple[str, str | None, bytes]:
+        """Download a public http(s) file for attaching: (name, type, bytes). Addresses on this
+        machine or the local network are refused, so a link can't reach the suite's own
+        services; at most 3 redirects, and the upload limit applies."""
+        async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
+            for _ in range(4):
+                public_url(url)
+                async with client.stream("GET", url, headers={"User-Agent": "Amy-Tasks"}) as r:
+                    if r.is_redirect and r.headers.get("location"):
+                        url = str(r.url.join(r.headers["location"]))
+                        continue
+                    if r.status_code >= 400:
+                        raise AttachmentError(f"That link answered {r.status_code}.")
+                    data = bytearray()
+                    async for chunk in r.aiter_bytes():
+                        data += chunk
+                        if len(data) > self.max_bytes:
+                            raise AttachmentError(
+                                f"That file is over the {self.max_bytes // (1 << 20)} MB limit."
+                            )
+                    name = clean_name(r.url.path.rsplit("/", 1)[-1]) if r.url.path else "file"
+                    return name, r.headers.get("content-type"), bytes(data)
+        raise AttachmentError("That link redirects too many times.")
 
     def delete(self, tid: str, aid: str, author: str) -> dict | None:
         a = self.get(tid, aid)

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { dueLabel, person, type Api, type Priority, type Project, type Task } from "./api";
 import { Icon } from "./icons";
 import { render } from "./markdown";
@@ -140,18 +140,88 @@ export function QuickAdd({ api, project, onAdded, onError, placeholder }: {
   );
 }
 
-export function Markdown({ text, onTask, className = "" }: { text: string; onTask: (key: string) => void; className?: string }) {
+/** Loads attached images by id; images in Markdown need it to show `attachment:` pictures. */
+export type AttachmentLoader = (id: string) => Promise<Blob>;
+
+/** Open a fetched file in a new tab (images, PDFs, text) or download it (anything else). */
+export async function openBlob(blob: Promise<Blob>, name: string, download = false) {
+  const b = await blob;
+  const url = URL.createObjectURL(b);
+  const link = document.createElement("a");
+  link.href = url;
+  if (download || !/^(image\/(png|jpeg|gif|webp|avif)|application\/pdf|text\/plain)$/.test(b.type)) link.download = name;
+  else link.target = "_blank";
+  link.rel = "noopener";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export function Markdown({
+  text,
+  onTask,
+  className = "",
+  attachments,
+}: {
+  text: string;
+  onTask: (key: string) => void;
+  className?: string;
+  attachments?: AttachmentLoader;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const html = useMemo(() => render(text), [text]);
+
+  // ![caption](attachment:<id>) images: fetched with the API key, shown from object URLs.
+  useEffect(() => {
+    const imgs = Array.from(ref.current?.querySelectorAll<HTMLImageElement>("img[data-attachment]") ?? []);
+    if (!imgs.length) return;
+    let live = true;
+    const urls: string[] = [];
+    for (const img of imgs) {
+      const id = img.dataset.attachment!;
+      if (!attachments) {
+        img.replaceWith(document.createTextNode(`[${img.alt || "image"}]`));
+        continue;
+      }
+      attachments(id)
+        .then((b) => {
+          if (!live) return;
+          if (!b.type.startsWith("image/")) throw new Error("not an image");
+          const url = URL.createObjectURL(b);
+          urls.push(url);
+          img.src = url;
+        })
+        .catch(() => {
+          if (live) img.replaceWith(document.createTextNode(`[${img.alt || "image"}: can't be shown]`));
+        });
+    }
+    return () => {
+      live = false;
+      urls.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [html, attachments]);
+
   return (
     <div
+      ref={ref}
       className={`md ${className}`}
       onClick={(e) => {
-        const a = (e.target as HTMLElement).closest("a[data-task]");
+        const el = e.target as HTMLElement;
+        const a = el.closest("a[data-task]");
         if (a) {
           e.preventDefault();
           onTask(a.getAttribute("data-task")!);
+          return;
         }
+        const file = el.closest<HTMLElement>("a[data-attachment-link]");
+        if (file) {
+          e.preventDefault();
+          if (attachments) void openBlob(attachments(file.dataset.attachmentLink!), file.textContent || "file");
+          return;
+        }
+        // Click a picture to see it full size.
+        if (el instanceof HTMLImageElement && el.dataset.attachment && attachments) void openBlob(attachments(el.dataset.attachment), el.alt || "image");
       }}
-      dangerouslySetInnerHTML={{ __html: render(text) }}
+      dangerouslySetInnerHTML={{ __html: html }}
     />
   );
 }

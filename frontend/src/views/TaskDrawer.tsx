@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent as PasteEvent, type DragEvent } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
 import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
@@ -37,6 +37,8 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
   const [task, setTask] = useState<TaskDetail | null>(null);
   const [sprints, setSprints] = useState<Sprint[]>([]);
   const [editingDesc, setEditingDesc] = useState(false);
+  const editing = useRef(false); // read by load(), which mustn't replace a description being edited
+  editing.current = editingDesc;
   const [desc, setDesc] = useState("");
   const [title, setTitle] = useState("");
   const [comment, setComment] = useState("");
@@ -49,6 +51,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
   const [ownProject, setOwnProject] = useState<Project | null>(null); // a shared task's project
   const [epics, setEpics] = useState<Task[]>([]);
   const [feed, setFeed] = useState<"comments" | "history">("comments");
+  const [inserting, setInserting] = useState(0);
 
   useEffect(() => {
     api
@@ -62,7 +65,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
       const t = await api.task(taskKey);
       setTask(t);
       setTitle(t.title);
-      if (!editingDesc) setDesc(t.description);
+      if (!editing.current) setDesc(t.description);
       setMissing(false);
       if (!projects.some((p) => p.id === t.project_id)) setOwnProject(await api.project(t.project_key).catch(() => null));
       // Someone with just this task shared can't see the project's sprints.
@@ -77,6 +80,57 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
   useEffect(() => {
     void load();
   }, [load, version]);
+
+  const loadAttachment = useCallback((id: string) => api.attachmentBlob(taskKey, id), [api, taskKey]);
+
+  // Paste or drop files into the description or a comment: each is attached to the task and
+  // referenced where the cursor was (pictures show inline, other files as links).
+  const fileHandlers = (set: (f: (v: string) => string) => void) => {
+    const insert = async (files: File[], el: HTMLTextAreaElement) => {
+      const at = el.selectionStart ?? el.value.length;
+      const end = el.selectionEnd ?? at;
+      setInserting((n) => n + 1);
+      const refs: string[] = [];
+      try {
+        for (const f of files) {
+          try {
+            const a = await api.attach(taskKey, f);
+            const label = a.name.replace(/[[\]]/g, "");
+            refs.push(`${/^image\//.test(a.mime) ? "!" : ""}[${label}](attachment:${a.id})`);
+          } catch (e) {
+            onError(e);
+          }
+        }
+      } finally {
+        setInserting((n) => n - 1);
+      }
+      if (refs.length)
+        set((v) => {
+          const before = at > 0 && v[at - 1] !== "\n" ? "\n" : "";
+          const after = end < v.length && v[end] !== "\n" ? "\n" : "";
+          return v.slice(0, at) + before + refs.join("\n") + after + v.slice(end);
+        });
+      void load();
+    };
+    return {
+      onPaste: (e: PasteEvent<HTMLTextAreaElement>) => {
+        const files = Array.from(e.clipboardData.files);
+        if (!files.length) return;
+        e.preventDefault();
+        void insert(files, e.currentTarget);
+      },
+      onDragOver: (e: DragEvent<HTMLTextAreaElement>) => {
+        if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+      },
+      onDrop: (e: DragEvent<HTMLTextAreaElement>) => {
+        const files = Array.from(e.dataTransfer.files);
+        if (!files.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        void insert(files, e.currentTarget);
+      },
+    };
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !(e.target instanceof HTMLTextAreaElement) && onClose();
@@ -197,12 +251,15 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
               autoFocus
               rows={8}
               value={desc}
-              placeholder="Details, in Markdown. Mention other tasks by key."
+              placeholder="Details, in Markdown. Mention other tasks by key. Paste or drop pictures and files."
               onChange={(e) => setDesc(e.target.value)}
+              {...fileHandlers(setDesc)}
             />
+            {inserting > 0 && <p className="muted small">Uploading…</p>}
             <div className="head-actions">
               <button
                 className="primary"
+                disabled={inserting > 0}
                 onClick={async () => {
                   await save({ description: desc });
                   setEditingDesc(false);
@@ -223,7 +280,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
           </>
         ) : task.description ? (
           <div onDoubleClick={() => setEditingDesc(true)}>
-            <Markdown text={task.description} onTask={openTask} />
+            <Markdown text={task.description} onTask={openTask} attachments={loadAttachment} />
           </div>
         ) : (
           <button className="link small muted" onClick={() => setEditingDesc(true)}>
@@ -384,7 +441,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
                   <Icon name="close" size={12} />
                 </button>
               </div>
-              <Markdown text={c.body} onTask={openTask} />
+              <Markdown text={c.body} onTask={openTask} attachments={loadAttachment} />
             </li>
           ))}
         </ul>
@@ -406,10 +463,11 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
             rows={2}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
-            placeholder="Write a comment… (Ctrl+Enter to send)"
+            {...fileHandlers(setComment)}
+            placeholder="Write a comment… (Ctrl+Enter to send; paste or drop pictures)"
             onKeyDown={(e) => (e.ctrlKey || e.metaKey) && e.key === "Enter" && e.currentTarget.form?.requestSubmit()}
           />
-          <button className="secondary" type="submit" disabled={!comment.trim()}>
+          <button className="secondary" type="submit" disabled={!comment.trim() || inserting > 0}>
             <Icon name="send" /> Comment
           </button>
         </form>
@@ -992,6 +1050,7 @@ function Attachments({
   useEffect(() => {
     if (readOnly) return;
     const onPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented) return; // the description or comment box took it
       const files = Array.from(e.clipboardData?.files ?? []);
       if (!files.length) return;
       const t = e.target as HTMLElement | null;
