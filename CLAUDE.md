@@ -10,12 +10,15 @@ work in (ADR-0012 in the strategy repo). Read `docs/design.md` first.
   it). Recurrence is `app/recur.py`, reminders and ntfy `app/notify.py`, AI helpers
   `app/assist.py` (AI suggestions are always reviewed by the user before anything is made).
 - New task columns go in `db.MIGRATIONS` so older databases get them on start.
-- Amy reaches Tasks through MCP at `/mcp` (`app/mcp.py` is a small server of our own, not the
+- Amy reaches Tasks through MCP at `/mcp` (`amy_common.mcp`, a small server of our own, not the
   SDK; `app/tools.py` holds the tools). The hub registers it with the AI Platform because
   `amy-app.json` has `"mcp": "/mcp"`. Keep tool results short and errors written as advice to
   the model.
 - Any AI inside the app goes through the AI Platform's API at `AMY_AI_URL` with `AMY_AI_KEY`
   (optional). Never load models here.
+- Shared code comes from `amy-common` (https://github.com/Amy-WorkspAIce/common), pinned to a
+  release tag in `backend/pyproject.toml`: `ai`, `mcp`. Fix bugs there, not with a local
+  copy; while working on both, `pip install -e ../common` into this venv.
 - Brand: follow https://github.com/Amy-WorkspAIce/brand (tokens, fonts and logos are vendored
   in `frontend/src/brand` and `frontend/public/brand`). Name: `Amy-WorkspAIce`.
 - Checks: `ruff check . && ruff format --check . && pytest` in `backend/`; `npm run build` in

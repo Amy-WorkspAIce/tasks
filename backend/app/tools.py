@@ -8,8 +8,9 @@ activity log and the UI show what Amy did; only deleting asks first.
 import datetime as dt
 import time
 
+from amy_common.mcp import McpTool, ToolFailed
+
 from app import recur
-from app.mcp import McpTool, ToolFailed
 from app.service import PRIORITIES, TYPES, Tracker, TrackerError
 
 INSTRUCTIONS = (

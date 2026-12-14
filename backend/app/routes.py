@@ -866,7 +866,7 @@ async def ai_models(request: Request) -> dict:
     ai = request.app.state.ai
     if not ai.configured:
         return {"configured": False, "models": [], "selected": None}
-    from app.ai import AIError
+    from amy_common.ai import AIError
 
     try:
         models = [m.id for m in await ai.chat_models()]

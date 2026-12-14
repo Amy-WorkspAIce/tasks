@@ -9,7 +9,8 @@ import datetime as dt
 import json
 import re
 
-from app.ai import AIClient, AIError
+from amy_common.ai import AIClient, AIError
+
 from app.service import Tracker
 
 

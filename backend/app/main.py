@@ -6,6 +6,8 @@ import logging
 from contextlib import asynccontextmanager
 
 import httpx
+from amy_common.ai import AIClient
+from amy_common.mcp import McpServer
 from fastapi import FastAPI
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
@@ -13,13 +15,11 @@ from fastapi.staticfiles import StaticFiles
 
 from app import __version__, routes, tools
 from app.access import Access
-from app.ai import AIClient
 from app.assist import Assistant
 from app.attachments import Attachments
 from app.config import Settings, get_settings
 from app.db import Database
 from app.github import GitHub
-from app.mcp import McpServer
 from app.notify import Notifier, NotifyError
 from app.push import Push
 from app.security import load_or_create_api_key
@@ -73,7 +73,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.push.me = access.me
     app.state.tracker.ensure_default()
     app.state.notifier = Notifier(app.state.tracker, lambda: app.state.http)
-    app.state.ai = AIClient(settings.ai_url, settings.ai_key, app.state.http)
+    app.state.ai = AIClient(settings.ai_url, settings.ai_key, app.state.http, app="Tasks")
     app.state.assistant = Assistant(app.state.tracker, app.state.ai)
     app.state.mcp = McpServer(
         "Tasks", __version__, tools.INSTRUCTIONS, tools.tools(app.state.tracker)
