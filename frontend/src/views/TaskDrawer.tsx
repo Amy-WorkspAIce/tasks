@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
-import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
+import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
 import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark, TypeMark } from "../components";
 import { Icon } from "../icons";
 
@@ -798,6 +798,14 @@ function Relations({ api, task, openTask, onError, reload }: { api: Api; task: T
   );
 }
 
+const DEFAULT_TITLES = new Set(["Document", "Spreadsheet", "Presentation"]);
+
+/** The item's current name from its app; a title typed when linking stays in front of it. */
+function linkTitle(l: Link) {
+  if (!l.live_title || l.live_title === l.title) return l.title;
+  return DEFAULT_TITLES.has(l.title) || l.title === l.url.slice(0, 200) ? l.live_title : `${l.title} · ${l.live_title}`;
+}
+
 function Pages({ task, save }: { task: TaskDetail; save: (f: Partial<Task>) => Promise<void> }) {
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
@@ -808,9 +816,10 @@ function Pages({ task, save }: { task: TaskDetail; save: (f: Partial<Task>) => P
         <ul className="subtasks">
           {task.links.map((l, i) => (
             <li key={i}>
-              <a className="link page-link" href={l.url} target="_blank" rel="noopener noreferrer">
-                <Icon name={LINK_ICONS[l.kind]} size={14} /> {l.title}
+              <a className={`link page-link${l.missing ? " missing" : ""}`} href={l.url} target="_blank" rel="noopener noreferrer" title={l.url}>
+                <Icon name={LINK_ICONS[l.kind]} size={14} /> {linkTitle(l)}
               </a>
+              {l.missing && <span className="muted small">deleted</span>}
               <button className="link small" aria-label={`Remove ${l.title}`} onClick={() => void save({ links: task.links.filter((_, j) => j !== i) })}>
                 <Icon name="close" size={12} />
               </button>

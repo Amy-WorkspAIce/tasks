@@ -6,8 +6,12 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
-## Features (v0.9)
+## Features (v0.10)
 
+- **Linked documents' real titles** (v0.10): links to Docs, Sheets and Slides show the item's
+  current title from its app (a title you typed stays in front of it), and are struck through
+  when the item was deleted. The hub connects Tasks to the apps installed next to it (update
+  Docs, Sheets and Slides, then Tasks).
 - **GitHub links** (v0.9): list a project's repos (`owner/name`) or whole users/orgs (`owner`) in
   its settings, and each task shows the pull requests (open, draft, merged, closed), branches and
   commits that mention its key (WEB-12) in a title, body, branch name or commit message. Tasks
@@ -118,6 +122,7 @@ Then connect it in the AI Platform: *Settings → Connected apps → Add*, URL
 | `AMY_API_KEY` | generated into `/data/secrets/api_key` | Key for the web UI, API and MCP. |
 | `AMY_DATA_DIR` | `/data` | SQLite database and secrets. |
 | `AMY_TRASH_DAYS` | `30` | Days deleted tasks and notes are kept. |
+| `AMY_DOCS_URL`, `AMY_DOCS_KEY` (and `SHEETS`, `SLIDES`) | *(set by the hub)* | Docs, Sheets and Slides, for linked items' titles. |
 | `AMY_GITHUB_TOKEN` | *(none)* | GitHub token for GitHub links on tasks (private repos); usually set in Settings instead. |
 | `AMY_MAX_UPLOAD_MB` | `25` | Largest file that can be attached to a task. |
 | `TZ` | UTC | Sets what "today" means for due dates, reminders and Amy's `my_day`. |

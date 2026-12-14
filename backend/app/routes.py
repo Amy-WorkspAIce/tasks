@@ -260,7 +260,8 @@ async def transfer(request: Request, item_type: str, ref: str, body: TransferIn)
 async def system(request: Request) -> dict:
     s = request.app.state.settings
     now = dt.datetime.now().astimezone()
-    return {"version": __version__, "ai": bool(s.ai_url and s.ai_key), "trash_days": s.trash_days,
+    return {"version": __version__, "ai": bool(s.ai_url and s.ai_key),
+            "suite_apps": request.app.state.titles.connected(), "trash_days": s.trash_days,
             "today": now.date().isoformat(), "now": now.strftime("%Y-%m-%dT%H:%M"),
             "timezone": now.tzname()}  # fmt: skip
 
@@ -458,6 +459,7 @@ async def get_task(request: Request, ref: str) -> dict:
     out["watching"] = _me(request) in out["watchers"]
     out["role"] = _access(request).task_role(task, _actor(request))
     out["shared"] = bool(_access(request).shares("task", task["id"]))
+    out["links"] = await request.app.state.titles.enrich(out["links"])
     return out
 
 
@@ -465,7 +467,9 @@ async def get_task(request: Request, ref: str) -> dict:
 async def update_task(request: Request, ref: str, body: TaskFields) -> dict:
     t = _t(request)
     fields = body.model_dump(exclude_unset=True)
-    return t.detail(_run(t.update_task, ref, fields, _by(request), _client(request)))
+    out = t.detail(_run(t.update_task, ref, fields, _by(request), _client(request)))
+    out["links"] = await request.app.state.titles.enrich(out["links"])
+    return out
 
 
 @router.post("/tasks/{ref}/move")

@@ -683,3 +683,4 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .gh-state.draft, .gh-state.branch { color: #8b949e; }
 .gh-state.merged { color: #a371f7; }
 .gh-state.closed { color: #f85149; }
+.page-link.missing { text-decoration: line-through; opacity: 0.6; }

@@ -221,7 +221,13 @@ export type FieldDef = { id: string; name: string; type: "text" | "number" | "da
 
 export type RepeatRule = { unit: "day" | "week" | "month" | "year"; every: number; days?: number[]; monthday?: number; from: "due" | "done" };
 
-export type Link = { url: string; title: string; kind: "docs" | "sheets" | "slides" | "link" };
+export type Link = {
+  url: string;
+  title: string;
+  kind: "docs" | "sheets" | "slides" | "link";
+  live_title?: string; // its current title in Docs, Sheets or Slides (when connected)
+  missing?: boolean; // it was deleted there
+};
 
 export type RelationKind = "blocks" | "blocked_by" | "duplicates" | "duplicated_by" | "relates";
 

@@ -17,6 +17,21 @@
       "url_env": "AMY_AI_URL",
       "key_env": "AMY_AI_KEY",
       "optional": true
+    },
+    "docs": {
+      "url_env": "AMY_DOCS_URL",
+      "key_env": "AMY_DOCS_KEY",
+      "optional": true
+    },
+    "sheets": {
+      "url_env": "AMY_SHEETS_URL",
+      "key_env": "AMY_SHEETS_KEY",
+      "optional": true
+    },
+    "slides": {
+      "url_env": "AMY_SLIDES_URL",
+      "key_env": "AMY_SLIDES_KEY",
+      "optional": true
     }
   },
   "available": true

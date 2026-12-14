@@ -24,6 +24,7 @@ from app.notify import Notifier, NotifyError
 from app.push import Push
 from app.security import load_or_create_api_key
 from app.service import Events, Tracker
+from app.suite_links import SuiteTitles
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger(__name__)
@@ -50,6 +51,11 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.api_key = load_or_create_api_key(settings)
     app.state.http = http or httpx.AsyncClient(timeout=30)
     app.state.tracker = Tracker(Database(settings.data_dir / "tasks.db"), Events())
+    app.state.titles = SuiteTitles(
+        {k: (getattr(settings, f"{k}_url"), getattr(settings, f"{k}_key"))
+         for k in ("docs", "sheets", "slides")},
+        app.state.http,
+    )  # fmt: skip
     app.state.github = GitHub(settings.data_dir, app.state.http, settings.github_token)
     app.state.tracker.attachments = Attachments(
         app.state.tracker.db, settings.data_dir / "attachments", settings.max_upload_mb << 20
