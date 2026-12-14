@@ -6,8 +6,12 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
-## Features (v0.11)
+## Features (v0.12)
 
+- **Calendar** (v0.12): each project has a **Calendar** tab, a month of its tasks by due date
+  (the board's filters apply). Drag a task to another day to reschedule it, click to open it.
+  Today is marked, overdue tasks have a red edge, finished ones are struck through, the active
+  and planned sprints are shaded, and the week starts on your locale's first day.
 - **Templates and intake forms** (v0.11): a project's **Templates and forms** (in its settings)
   fill in new tasks: type, priority, status, assignee, labels, description and checklist. Pick
   one from **New from template** on the board. Add questions and turn the template's **form** on

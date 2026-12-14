@@ -1,0 +1,183 @@
+import { useMemo, useState } from "react";
+import { localToday, type Api, type Project, type Sprint, type Task } from "../api";
+import { PriorityMark } from "../components";
+import { Icon } from "../icons";
+
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const MAX_PER_DAY = 4;
+
+/** The first day of the week for this browser's locale (0 = Sunday, 1 = Monday). */
+function weekStart(): number {
+  try {
+    const loc = new Intl.Locale(navigator.language) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
+    const first = (loc.getWeekInfo?.() ?? loc.weekInfo)?.firstDay;
+    if (first) return first % 7;
+  } catch {
+    // older browsers
+  }
+  return 0;
+}
+
+/** A month of tasks by due date. Drag a task to another day to reschedule it; sprints show as bands. */
+export function CalendarView({ api, project, tasks, sprints, onError, openTask, reload }: {
+  api: Api;
+  project: Project;
+  tasks: Task[];
+  sprints: Sprint[];
+  onError: (e: unknown) => void;
+  openTask: (key: string) => void;
+  reload: () => Promise<void> | void;
+}) {
+  const today = localToday();
+  const [month, setMonth] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const canEdit = project.role !== "viewer" && project.role !== "guest";
+  const doneIds = useMemo(() => new Set(project.statuses.filter((s) => s.category === "done").map((s) => s.id)), [project.statuses]);
+
+  const first = weekStart();
+  const days = useMemo(() => {
+    const start = new Date(month);
+    start.setDate(1 - ((month.getDay() - first + 7) % 7));
+    const out: Date[] = [];
+    for (let i = 0; i < 42; i++) out.push(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+    // Drop a last week that's entirely next month.
+    return out[35].getMonth() !== month.getMonth() ? out.slice(0, 35) : out;
+  }, [month, first]);
+
+  const byDay = useMemo(() => {
+    const m = new Map<string, Task[]>();
+    for (const t of tasks) {
+      if (!t.due) continue;
+      const list = m.get(t.due) ?? [];
+      list.push(t);
+      m.set(t.due, list);
+    }
+    const rank = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 } as Record<string, number>;
+    for (const list of m.values()) list.sort((a, b) => Number(doneIds.has(a.status)) - Number(doneIds.has(b.status)) || rank[a.priority] - rank[b.priority]);
+    return m;
+  }, [tasks, doneIds]);
+
+  const undated = tasks.filter((t) => !t.due && !doneIds.has(t.status)).length;
+  const overdue = tasks.filter((t) => t.due && t.due < today && !doneIds.has(t.status)).length;
+  const sprintOn = (day: string) => sprints.find((s) => s.state !== "closed" && s.start && s.end && s.start <= day && day <= s.end);
+
+  async function move(key: string, due: string) {
+    const t = tasks.find((x) => x.key === key);
+    if (!t || t.due === due) return;
+    try {
+      await api.updateTask(key, { due });
+      await reload();
+    } catch (e) {
+      onError(e);
+    }
+  }
+
+  const names = Array.from({ length: 7 }, (_, i) => new Date(2023, 0, 1 + ((first + i) % 7)).toLocaleDateString(undefined, { weekday: "short" }));
+  const title = month.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+
+  return (
+    <div className="calendar">
+      <div className="calendar-head">
+        <button className="secondary small" aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>
+          ‹
+        </button>
+        <h2>{title}</h2>
+        <button className="secondary small" aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>
+          ›
+        </button>
+        <button className="link small" onClick={() => setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}>
+          Today
+        </button>
+        <span className="muted small calendar-note">
+          {overdue > 0 && <span className="overdue">{overdue} overdue · </span>}
+          {undated} open without a due date{canEdit ? " · drag a task to another day to reschedule it" : ""}
+        </span>
+      </div>
+      <div className="calendar-grid" role="grid" aria-label={title}>
+        {names.map((n) => (
+          <div key={n} className="calendar-dow" role="columnheader">
+            {n}
+          </div>
+        ))}
+        {days.map((d) => {
+          const day = iso(d);
+          const list = byDay.get(day) ?? [];
+          const sprint = sprintOn(day);
+          const showAll = expanded === day;
+          const shown = showAll ? list : list.slice(0, MAX_PER_DAY);
+          return (
+            <div
+              key={day}
+              role="gridcell"
+              className={[
+                "calendar-day",
+                d.getMonth() !== month.getMonth() && "other-month",
+                day === today && "today",
+                over === day && "drop-over",
+                sprint && "in-sprint",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              onDragOver={(e) => {
+                if (!dragging) return;
+                e.preventDefault();
+                setOver(day);
+              }}
+              onDragLeave={() => setOver((o) => (o === day ? null : o))}
+              onDrop={(e) => {
+                e.preventDefault();
+                setOver(null);
+                if (dragging) void move(dragging, day);
+                setDragging(null);
+              }}
+            >
+              <div className="calendar-date">
+                <span>{d.getDate()}</span>
+                {sprint && sprint.start === day && <span className="sprint-tag" title={sprint.goal || sprint.name}>{sprint.name}</span>}
+              </div>
+              {shown.map((t) => {
+                const done = doneIds.has(t.status);
+                return (
+                  <button
+                    key={t.id}
+                    className={`calendar-task${done ? " done" : ""}${!done && day < today ? " late" : ""}`}
+                    draggable={canEdit}
+                    onDragStart={(e) => {
+                      setDragging(t.key);
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", t.key);
+                    }}
+                    onDragEnd={() => {
+                      setDragging(null);
+                      setOver(null);
+                    }}
+                    onClick={() => openTask(t.key)}
+                    title={`${t.key} ${t.title}`}
+                  >
+                    <PriorityMark p={t.priority} />
+                    <span className="calendar-task-title">{t.title}</span>
+                  </button>
+                );
+              })}
+              {list.length > MAX_PER_DAY && (
+                <button className="link small" onClick={() => setExpanded(showAll ? null : day)}>
+                  {showAll ? "Less" : `${list.length - MAX_PER_DAY} more`}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {!tasks.some((t) => t.due) && (
+        <p className="muted small calendar-empty">
+          <Icon name="calendar" size={14} /> Nothing here has a due date yet. Give tasks one (or ask Amy) and they show up on the calendar.
+        </p>
+      )}
+    </div>
+  );
+}

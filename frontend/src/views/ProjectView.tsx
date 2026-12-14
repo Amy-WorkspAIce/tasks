@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FromTemplate, TemplatesSettings } from "./Templates";
+import { CalendarView } from "./Calendar";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
 import { Board, GROUPS, SORTS, useBoardView, type GroupBy, type SortBy } from "./Board";
@@ -10,7 +11,7 @@ import { Markdown, QuickAdd, TaskRow } from "../components";
 import { Icon } from "../icons";
 import { NotesView } from "./NotesView";
 
-type Tab = "board" | "backlog" | "notes" | "settings";
+type Tab = "board" | "backlog" | "calendar" | "notes" | "settings";
 
 type Props = {
   api: Api;
@@ -83,12 +84,13 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
         <nav className="tabs" aria-label="Project views">
           {tabLink("board", "board", "Board")}
           {tabLink("backlog", "listTask", "Backlog")}
+          {tabLink("calendar", "calendar", "Calendar")}
           {tabLink("notes", "note", "Notes")}
           {(project.role === "owner" || project.role === "editor" || !project.role) && tabLink("settings", "settings", "Settings")}
         </nav>
       </header>
 
-      {(tab === "board" || tab === "backlog") && (
+      {(tab === "board" || tab === "backlog" || tab === "calendar") && (
         <div className="filter-bar">
           <label className="search">
             <Icon name="search" />
@@ -149,6 +151,9 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
           openTask={openTask}
           reload={load}
         />
+      )}
+      {tab === "calendar" && (
+        <CalendarView api={api} project={project} tasks={filtered} sprints={project.sprints} onError={onError} openTask={openTask} reload={load} />
       )}
       {tab === "backlog" && <Backlog api={api} project={project} tasks={filtered} onError={onError} openTask={openTask} reload={load} />}
       {tab === "notes" && (
