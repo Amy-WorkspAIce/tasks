@@ -729,3 +729,19 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .calendar-task.late { border-left: 3px solid var(--danger, #f85149); }
 .calendar-empty { margin-top: 0.75rem; display: flex; gap: 0.4rem; align-items: center; }
 @media (max-width: 700px) { .calendar-day { min-height: 4.5rem; } .calendar-task-title { display: none; } }
+
+/* ---- phones ---- */
+/* Page titles and their buttons share a row on wide screens; on narrow ones the buttons move under the title. */
+.section-head { flex-wrap: wrap; }
+@media (max-width: 760px) {
+  /* iPhone Safari zooms the whole page into any text field smaller than 16px when it gets focus. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.cell-input), textarea:not(.s-field), select { font-size: 16px; }
+}
+.sprint-section h2 { flex-wrap: wrap; gap: var(--space-2); }
+@media (max-width: 760px) {
+  .sprint-section { padding: var(--space-3) var(--space-2); }
+  .row-sprint { max-width: 92px; margin-left: var(--space-1); }
+  .lane-progress .progress { display: none; }
+  .lane-head button { white-space: nowrap; }
+  .tabs { scrollbar-width: none; }
+}
