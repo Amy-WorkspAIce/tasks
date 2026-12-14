@@ -18,6 +18,7 @@ from app.notify import NotifyError
 from app.push import EVENT_TYPES, Push, PushError, clean_patterns, matches
 from app.security import require_api_key
 from app.service import ALL, Tracker, TrackerError
+from app.templates import Templates
 
 public = APIRouter()
 router = APIRouter(prefix="/api", dependencies=[Depends(require_api_key)])
@@ -493,6 +494,102 @@ async def delete_comment(request: Request, ref: str, cid: str) -> Response:
     if not t.db.delete_comment(_run(t.task, ref, "editor")["id"], cid):
         raise HTTPException(404, "No such comment")
     return Response(status_code=204)
+
+
+# ---- templates and intake forms ----
+
+
+class TemplateBody(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    intro: str | None = Field(default=None, max_length=5000)
+    defaults: dict | None = None
+    questions: list[dict] | None = None
+    form: str | None = None  # off | members | public
+    new_link: bool = False  # replace the form's link (the old one stops working)
+
+
+class FromTemplate(BaseModel):
+    answers: dict = Field(default_factory=dict)
+    fields: dict = Field(default_factory=dict)
+
+
+class FormAnswers(BaseModel):
+    answers: dict = Field(default_factory=dict)
+    name: str = Field(default="", max_length=60)  # public forms: who's asking (optional)
+    website: str = ""  # a field people don't see: bots fill it in
+
+
+def _tpl(request: Request) -> Templates:
+    return request.app.state.templates
+
+
+@router.get("/projects/{ref}/templates")
+async def templates(request: Request, ref: str) -> list[dict]:
+    return _run(_tpl(request).for_project, ref)
+
+
+@router.post("/projects/{ref}/templates", status_code=201)
+async def create_template(request: Request, ref: str, body: TemplateBody) -> dict:
+    return _run(_tpl(request).create, ref, body.model_dump(exclude_none=True), _by(request))
+
+
+@router.patch("/templates/{tid}")
+async def update_template(request: Request, tid: str, body: TemplateBody) -> dict:
+    return _run(_tpl(request).update, tid, body.model_dump(exclude_none=True))
+
+
+@router.delete("/templates/{tid}", status_code=204)
+async def delete_template(request: Request, tid: str) -> Response:
+    _run(_tpl(request).delete, tid)
+    return Response(status_code=204)
+
+
+@router.post("/templates/{tid}/tasks", status_code=201)
+async def task_from_template(request: Request, tid: str, body: FromTemplate) -> dict:
+    """New from template: its defaults, optional answers to its questions, then overrides."""
+    return _run(_tpl(request).make_task, tid, body.model_dump(), _by(request), _client(request))
+
+
+@router.get("/forms/{token}")
+async def member_form(request: Request, token: str) -> dict:
+    """A form, for someone signed in (members-only and public forms)."""
+    return _run(_tpl(request).form, token, True)
+
+
+@router.post("/forms/{token}", status_code=201)
+async def answer_member_form(request: Request, token: str, body: FormAnswers) -> dict:
+    t = _tpl(request)
+    return _run(t.submit, token, body.answers, t.who(), "signed-in")
+
+
+@public.get("/api/public/forms/{token}")
+async def public_form(request: Request, token: str) -> dict:
+    """A public form (anyone with the link); members-only forms answer 404 here."""
+    try:
+        return _tpl(request).form(token, False)
+    except TrackerError as exc:
+        raise HTTPException(404, str(exc)) from None
+
+
+@public.post("/api/public/forms/{token}", status_code=201)
+async def answer_public_form(request: Request, token: str, body: FormAnswers) -> dict:
+    if body.website:
+        raise HTTPException(400, "Couldn't send the form.")
+    client = request.client.host if request.client else "unknown"
+    try:
+        return _tpl(request).submit(token, body.answers, None, client, body.name)
+    except TrackerError as exc:
+        code = 404 if "isn't available" in str(exc) else 429 if "Too many" in str(exc) else 400
+        raise HTTPException(code, str(exc)) from None
+
+
+@public.get("/api/public/forms/{token}/status/{secret}")
+async def form_status(request: Request, token: str, secret: str) -> dict:
+    """Where a submitted request is now (for the link its submitter got)."""
+    try:
+        return _tpl(request).status(token, secret)
+    except TrackerError as exc:
+        raise HTTPException(404, str(exc)) from None
 
 
 class GitHubToken(BaseModel):

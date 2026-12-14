@@ -1,3 +1,3 @@
 """Tasks: to-dos, a project tracker and notes for Amy-WorkspAIce, that Amy can work in."""
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"

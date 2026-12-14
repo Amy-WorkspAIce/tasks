@@ -114,6 +114,13 @@ export class Api {
     this.send<{ owner: string }>("POST", `/api/shares/${type}/${encodeURIComponent(ref)}/transfer`, { username });
   signOut = () => this.send<{ signed_out: boolean }>("POST", "/api/auth/sign-out");
 
+  templates = (key: string) => this.request<Template[]>(`/api/projects/${key}/templates`);
+  createTemplate = (key: string, body: Partial<Template>) => this.send<Template>("POST", `/api/projects/${key}/templates`, body);
+  updateTemplate = (id: string, body: Partial<Template> & { new_link?: boolean }) => this.send<Template>("PATCH", `/api/templates/${id}`, body);
+  deleteTemplate = (id: string) => this.send<void>("DELETE", `/api/templates/${id}`);
+  taskFromTemplate = (id: string, fields: Partial<Task> = {}) => this.send<Task>("POST", `/api/templates/${id}/tasks`, { fields });
+  memberForm = (token: string) => this.request<FormDef>(`/api/forms/${token}`);
+  answerMemberForm = (token: string, answers: Record<string, string>) => this.send<FormReceipt>("POST", `/api/forms/${token}`, { answers });
   githubStatus = () => this.request<GitHubStatus>("/api/github");
   setGithubToken = (token: string) => this.send<GitHubStatus>("PUT", "/api/github", { token });
   clearGithubToken = () => this.send<GitHubStatus>("DELETE", "/api/github");
@@ -394,6 +401,32 @@ export type Task = {
 export type Brief = Pick<Task, "id" | "key" | "title" | "status" | "priority" | "assignee" | "due" | "done_at" | "type" | "blocked">;
 
 export type Comment = { id: string; task_id: string; author: string; body: string; created_at: number };
+
+export type QuestionKind = "short" | "long" | "choice" | "date" | "priority";
+export type Question = { id?: string; label: string; kind: QuestionKind; to: string; required?: boolean; help?: string; options?: string[] };
+export type FormMode = "off" | "members" | "public";
+export type Template = {
+  id: string;
+  project_id: string;
+  name: string;
+  intro: string;
+  defaults: Partial<Pick<Task, "title" | "description" | "type" | "priority" | "labels" | "assignee" | "status" | "parent_id" | "checklist">>;
+  questions: Question[];
+  form: FormMode;
+  form_token: string;
+};
+export type FormQuestion = Question & { id: string; required: boolean };
+export type FormDef = { name: string; intro: string; questions: FormQuestion[]; project: string; mode: FormMode };
+export type FormReceipt = { key: string; title: string; status_url: string };
+export type FormStatus = { key?: string; title?: string; status?: string; done?: boolean; project?: string; updated_at?: number; gone?: boolean };
+
+/** Public forms work without signing in. */
+export async function publicForm<T>(path: string, body?: unknown): Promise<T> {
+  const resp = await fetch(`/api/public/forms/${path}`, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Something went wrong");
+  return data as T;
+}
 
 export type GitHubStatus = { token_set: boolean; login: string | null; source: "env" | "ui" | null };
 export type GitHubLinks = {

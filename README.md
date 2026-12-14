@@ -6,8 +6,16 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
-## Features (v0.10)
+## Features (v0.11)
 
+- **Templates and intake forms** (v0.11): a project's **Templates and forms** (in its settings)
+  fill in new tasks: type, priority, status, assignee, labels, description and checklist. Pick
+  one from **New from template** on the board. Add questions and turn the template's **form** on
+  (for hub members, or anyone with the link), and people ask for things without seeing the
+  board: each answer goes where the question says (title, description, due date, priority, a
+  label or a custom field), the task lands on the board, and the person gets its key and a
+  private link to follow its status. Public forms are rate limited and have a bot trap; a new
+  link can replace a leaked one.
 - **Linked documents' real titles** (v0.10): links to Docs, Sheets and Slides show the item's
   current title from its app (a title you typed stays in front of it), and are struck through
   when the item was deleted. The hub connects Tasks to the apps installed next to it (update
@@ -155,6 +163,12 @@ only what they own or what was shared with them; the key sees everything:
 | POST | `/api/tasks/{key}/move` | `{status, after}`: place on the board after another task (top if null). |
 | POST | `/api/tasks/{key}/complete` | Done (`?done=false` reopens). |
 | POST/DELETE | `/api/tasks/{key}/comments[/{id}]` | Comment, or remove one. |
+| GET/POST | `/api/projects/{key}/templates` | A project's templates; make one (`{name, intro, defaults, questions, form}`; editors). |
+| PATCH/DELETE | `/api/templates/{id}` | Change (`new_link: true` replaces the form's link) or delete a template. |
+| POST | `/api/templates/{id}/tasks` | A task from the template (`{answers, fields}`). |
+| GET/POST | `/api/forms/{token}` | A members-only (or public) form for someone signed in; answer it. |
+| GET/POST | `/api/public/forms/{token}` | A public form, no key needed; answer it (`{answers, name}`; 10 per 10 minutes per address). Returns `{key, title, status_url}`. |
+| GET | `/api/public/forms/{token}/status/{secret}` | Where a submitted request is now (key, title, status, done). |
 | GET | `/api/tasks/{key}/github` | Pull requests, branches and commits that mention the task, from the places its project lists (`github` on the project, set with `PATCH /api/projects/{key}`). |
 | GET/PUT/DELETE | `/api/github` | Whether a GitHub token is set; set (`{"token"}`, checked with GitHub) or remove it (admins). |
 | POST | `/api/tasks/{key}/attachments` | Attach a file (multipart, field `file`; 413 over the limit). Editors only. Listed as `attachments` on the task. |

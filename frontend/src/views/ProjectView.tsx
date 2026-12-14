@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { FromTemplate, TemplatesSettings } from "./Templates";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
 import { Board, GROUPS, SORTS, useBoardView, type GroupBy, type SortBy } from "./Board";
@@ -126,6 +127,7 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
               </label>
             </>
           )}
+          <FromTemplate api={api} project={project} openTask={openTask} reload={load} onError={onError} version={version} />
           {tab === "board" && active && (
             <label className="toggle small">
               <input type="checkbox" checked={sprintOnly} onChange={(e) => setSprintOnly(e.target.checked)} /> Only {active.name}
@@ -500,6 +502,7 @@ function ProjectSettings({ api, project, onError, onSaved, go }: {
           <Icon name="plus" size={14} /> Add a field
         </button>
       </section>
+      <TemplatesSettings api={api} project={project} onError={onError} />
       <div className="head-actions">
         <button className="primary" onClick={() => void save()}>
           {saved ? "Saved" : "Save"}

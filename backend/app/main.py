@@ -25,6 +25,7 @@ from app.push import Push
 from app.security import load_or_create_api_key
 from app.service import Events, Tracker
 from app.suite_links import SuiteTitles
+from app.templates import Templates
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger(__name__)
@@ -56,6 +57,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
          for k in ("docs", "sheets", "slides")},
         app.state.http,
     )  # fmt: skip
+    app.state.templates = Templates(app.state.tracker.db, app.state.tracker)
     app.state.github = GitHub(settings.data_dir, app.state.http, settings.github_token)
     app.state.tracker.attachments = Attachments(
         app.state.tracker.db, settings.data_dir / "attachments", settings.max_upload_mb << 20

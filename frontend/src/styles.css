@@ -684,3 +684,24 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .gh-state.merged { color: #a371f7; }
 .gh-state.closed { color: #f85149; }
 .page-link.missing { text-decoration: line-through; opacity: 0.6; }
+
+/* Templates and intake forms */
+.from-template { max-width: 14rem; }
+.templates { list-style: none; padding: 0; margin: 0.5rem 0; display: grid; gap: 0.4rem; }
+.template-row { display: flex; gap: 0.75rem; align-items: baseline; }
+.template-edit { border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 10px; padding: 0.9rem; display: grid; gap: 0.6rem; }
+.template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.6rem; }
+.questions { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.4rem; }
+.question-edit { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.question-edit > input:first-child { flex: 1 1 14rem; }
+.question-options { flex-basis: 100%; }
+.form-link code { word-break: break-all; }
+.form-page { min-height: 100vh; display: grid; place-items: start center; padding: 3rem 1rem; }
+.form-card { width: min(40rem, 100%); background: var(--surface, rgba(127,127,127,.06)); border: 1px solid var(--border, rgba(127,127,127,.2)); border-radius: 14px; padding: 1.5rem; display: grid; gap: 0.9rem; }
+.form-card form { display: grid; gap: 0.9rem; }
+.form-card h1 { margin: 0; }
+.form-intro { white-space: pre-wrap; }
+.form-foot { text-align: center; margin-top: 1rem; }
+.required { color: var(--danger, #f85149); }
+.hp { position: absolute; left: -10000px; width: 1px; height: 1px; opacity: 0; }
+.status-done { color: #3fb950; }
