@@ -114,6 +114,14 @@ export class Api {
     this.send<{ owner: string }>("POST", `/api/shares/${type}/${encodeURIComponent(ref)}/transfer`, { username });
   signOut = () => this.send<{ signed_out: boolean }>("POST", "/api/auth/sign-out");
 
+  attach = async (key: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file, file.name || "pasted-image.png");
+    return (await (await this.raw(`/api/tasks/${key}/attachments`, { method: "POST", body: form })).json()) as Attachment;
+  };
+  attachmentBlob = async (key: string, id: string) => (await this.raw(`/api/tasks/${key}/attachments/${id}`)).blob();
+  deleteAttachment = (key: string, id: string) => this.request<void>(`/api/tasks/${key}/attachments/${id}`, { method: "DELETE" });
+
   projects = (archived = false) => this.request<Project[]>(`/api/projects${archived ? "?archived=true" : ""}`);
   project = (key: string) => this.request<Project & { sprints: Sprint[]; watching?: boolean; shared?: boolean }>(`/api/projects/${key}`);
   createProject = (body: { key: string; name: string; description?: string }) => this.send<Project>("POST", "/api/projects", body);
@@ -376,8 +384,11 @@ export type Brief = Pick<Task, "id" | "key" | "title" | "status" | "priority" | 
 
 export type Comment = { id: string; task_id: string; author: string; body: string; created_at: number };
 
+export type Attachment = { id: string; task_id: string; name: string; mime: string; size: number; author: string; created_at: number };
+
 export type TaskDetail = Task & {
   comments: Comment[];
+  attachments: Attachment[];
   activity: { author: string; field: string; old: string | null; new: string | null; at: number }[];
   children: Brief[];
   parent: Brief | null;

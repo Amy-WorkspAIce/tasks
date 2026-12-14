@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
-import { ago, hm, isMe, localToday, person, whoDid, type Api, type FieldDef, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
+import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
 import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark, TypeMark } from "../components";
 import { Icon } from "../icons";
 
@@ -19,7 +19,7 @@ const FIELD_NAMES: Record<string, string> = {
   title: "title", description: "description", type: "type", status: "status", priority: "priority",
   assignee: "assignee", labels: "labels", due: "due date", estimate: "estimate", sprint_id: "sprint",
   parent_id: "parent", checklist: "checklist", repeat: "repeat", remind_at: "reminder", custom: "fields",
-  links: "links", relation: "link",
+  links: "links", relation: "link", attachment: "attachments",
 };
 
 const REPEATS: [string, string][] = [
@@ -349,6 +349,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
 
       <Relations api={api} task={task} openTask={openTask} onError={onError} reload={load} />
       <Pages task={task} save={save} />
+      <Attachments api={api} task={task} readOnly={readOnly} onError={onError} reload={load} />
 
       <section className="drawer-section feed">
         <div className="segmented small" role="tablist" aria-label="Comments and history">
@@ -420,7 +421,9 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
               <strong>{whoDid(a.author)}</strong>{" "}
               {a.field === "created"
                 ? "created this task"
-                : a.field === "description" || a.old === null && a.new === null
+                : a.field === "attachment"
+                  ? a.new ? `attached ${a.new}` : `removed the attachment ${a.old}`
+                  : a.field === "description" || a.old === null && a.new === null
                   ? `changed the ${FIELD_NAMES[a.field] ?? a.field}`
                   : `set ${FIELD_NAMES[a.field] ?? a.field} ${a.old ? `from ${statusText(a, statuses)[0]} ` : ""}to ${statusText(a, statuses)[1] ?? "nothing"}`}{" "}
               <span className="muted">{ago(a.at)}</span>
@@ -832,6 +835,239 @@ function Pages({ task, save }: { task: TaskDetail; save: (f: Partial<Task>) => P
           </button>
         )}
       </form>
+    </section>
+  );
+}
+
+const IMAGE = /^image\/(png|jpeg|gif|webp|avif)$/;
+
+function size(n: number) {
+  return n < 1024
+    ? `${n} B`
+    : n < 1 << 20
+      ? `${Math.round(n / 1024)} KB`
+      : `${(n / (1 << 20)).toFixed(1)} MB`;
+}
+
+/** Files on the task: pick, drop or paste them; images show as thumbnails. */
+function Attachments({
+  api,
+  task,
+  readOnly,
+  onError,
+  reload,
+}: {
+  api: Api;
+  task: TaskDetail;
+  readOnly: boolean;
+  onError: (e: unknown) => void;
+  reload: () => Promise<void>;
+}) {
+  const [uploading, setUploading] = useState(0);
+  const [over, setOver] = useState(false);
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+
+  // Images come with the API key, so they're fetched and shown from object URLs.
+  useEffect(() => {
+    let live = true;
+    const made: string[] = [];
+    for (const a of task.attachments) {
+      if (!IMAGE.test(a.mime) || thumbs[a.id]) continue;
+      api
+        .attachmentBlob(task.key, a.id)
+        .then((b) => {
+          const url = URL.createObjectURL(b);
+          made.push(url);
+          if (live) setThumbs((t) => ({ ...t, [a.id]: url }));
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.attachments, task.key]);
+  useEffect(
+    () => () => Object.values(thumbs).forEach((u) => URL.revokeObjectURL(u)),
+    [],
+  ); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const upload = useCallback(
+    async (files: File[]) => {
+      if (!files.length || readOnly) return;
+      setUploading((n) => n + files.length);
+      try {
+        for (const f of files) {
+          try {
+            await api.attach(task.key, f);
+          } catch (e) {
+            onError(e);
+          } finally {
+            setUploading((n) => n - 1);
+          }
+        }
+      } finally {
+        await reload();
+      }
+    },
+    [api, task.key, readOnly, onError, reload],
+  );
+
+  // Paste a screenshot anywhere in the open task (but not text into a text box).
+  useEffect(() => {
+    if (readOnly) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const files = Array.from(e.clipboardData?.files ?? []);
+      if (!files.length) return;
+      const t = e.target as HTMLElement | null;
+      const typing =
+        t &&
+        (t.tagName === "INPUT" ||
+          t.tagName === "TEXTAREA" ||
+          t.isContentEditable);
+      if (typing && e.clipboardData?.types.includes("text/plain")) return;
+      e.preventDefault();
+      void upload(files);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [readOnly, upload]);
+
+  async function open(a: Attachment, download = false) {
+    try {
+      const url = URL.createObjectURL(await api.attachmentBlob(task.key, a.id));
+      const link = document.createElement("a");
+      link.href = url;
+      if (
+        download ||
+        !(
+          IMAGE.test(a.mime) ||
+          a.mime === "application/pdf" ||
+          a.mime === "text/plain"
+        )
+      )
+        link.download = a.name;
+      else link.target = "_blank";
+      link.rel = "noopener";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      onError(e);
+    }
+  }
+
+  async function remove(a: Attachment) {
+    if (!confirm(`Remove ${a.name}?`)) return;
+    try {
+      await api.deleteAttachment(task.key, a.id);
+      await reload();
+    } catch (e) {
+      onError(e);
+    }
+  }
+
+  const images = task.attachments.filter((a) => IMAGE.test(a.mime));
+  const files = task.attachments.filter((a) => !IMAGE.test(a.mime));
+  return (
+    <section
+      className={`drawer-section attachments${over ? " drop-over" : ""}`}
+      onDragOver={(e) => {
+        if (readOnly || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        if (readOnly) return;
+        e.preventDefault();
+        setOver(false);
+        void upload(Array.from(e.dataTransfer.files));
+      }}
+    >
+      <div className="section-head">
+        <h3 className="label">
+          Attachments{" "}
+          {task.attachments.length > 0 && (
+            <span className="muted">{task.attachments.length}</span>
+          )}
+        </h3>
+        {!readOnly && (
+          <label className="link small attach-pick">
+            <Icon name="attach" size={14} /> Add files
+            <input
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                void upload(Array.from(e.target.files ?? []));
+                e.target.value = "";
+              }}
+            />
+          </label>
+        )}
+      </div>
+      {images.length > 0 && (
+        <div className="thumbs">
+          {images.map((a) => (
+            <figure key={a.id} className="thumb">
+              <button
+                className="thumb-open"
+                title={`${a.name} · ${size(a.size)} · ${person(a.author)}`}
+                onClick={() => void open(a)}
+              >
+                {thumbs[a.id] ? (
+                  <img src={thumbs[a.id]} alt={a.name} />
+                ) : (
+                  <Icon name="image" size={20} />
+                )}
+              </button>
+              {!readOnly && (
+                <button
+                  className="thumb-remove"
+                  aria-label={`Remove ${a.name}`}
+                  onClick={() => void remove(a)}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              )}
+            </figure>
+          ))}
+        </div>
+      )}
+      {files.length > 0 && (
+        <ul className="subtasks">
+          {files.map((a) => (
+            <li key={a.id}>
+              <button className="link page-link" onClick={() => void open(a)}>
+                <Icon name="attach" size={14} /> {a.name}
+              </button>
+              <span className="muted small">
+                {size(a.size)} · {ago(a.created_at)}
+              </span>
+              <button
+                className="link small"
+                aria-label={`Download ${a.name}`}
+                onClick={() => void open(a, true)}
+              >
+                <Icon name="download" size={12} />
+              </button>
+              {!readOnly && (
+                <button
+                  className="link small"
+                  aria-label={`Remove ${a.name}`}
+                  onClick={() => void remove(a)}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {uploading > 0 && <p className="muted small">Uploading {uploading}…</p>}
+      {!readOnly && task.attachments.length === 0 && uploading === 0 && (
+        <p className="muted small">Drop files here, or paste a screenshot.</p>
+      )}
     </section>
   );
 }

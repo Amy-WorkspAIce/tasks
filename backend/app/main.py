@@ -15,6 +15,7 @@ from app import __version__, routes, tools
 from app.access import Access
 from app.ai import AIClient
 from app.assist import Assistant
+from app.attachments import Attachments
 from app.config import Settings, get_settings
 from app.db import Database
 from app.mcp import McpServer
@@ -48,6 +49,9 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.api_key = load_or_create_api_key(settings)
     app.state.http = http or httpx.AsyncClient(timeout=30)
     app.state.tracker = Tracker(Database(settings.data_dir / "tasks.db"), Events())
+    app.state.tracker.attachments = Attachments(
+        app.state.tracker.db, settings.data_dir / "attachments", settings.max_upload_mb << 20
+    )
     events = app.state.tracker.events
     app.state.push = Push(app.state.tracker.db, app.state.tracker.settings, events.publish,
                           lambda e: events.publish_to("stream", e))  # fmt: skip
@@ -79,6 +83,7 @@ async def _empty_trash_daily(app: FastAPI) -> None:
             gone = app.state.tracker.db.purge_older_than(app.state.settings.trash_days * 86400)
             if gone:
                 log.info("Emptied %d task(s) and note(s) from the trash", gone)
+            app.state.tracker.attachments.sweep()
             app.state.push.prune()
         except Exception:  # noqa: BLE001 - never stop the loop
             log.exception("Emptying the trash failed")

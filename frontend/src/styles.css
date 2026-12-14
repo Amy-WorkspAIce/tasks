@@ -664,3 +664,14 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .chip-picks .chip input { margin: 0; }
 .service-keys { list-style: none; margin: var(--space-3) 0 0; padding: 0; }
 .service-keys li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+
+/* Attachments */
+.attachments.drop-over { outline: 2px dashed var(--accent, #7c5cff); outline-offset: 4px; border-radius: 8px; }
+.attach-pick { cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; }
+.thumbs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.4rem 0; }
+.thumb { position: relative; margin: 0; }
+.thumb-open { width: 96px; height: 72px; padding: 0; border-radius: 6px; overflow: hidden; display: grid; place-items: center; background: var(--surface-2, rgba(127,127,127,.12)); border: 1px solid var(--border, rgba(127,127,127,.25)); cursor: zoom-in; }
+.thumb-open img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb-remove { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; padding: 0; display: none; place-items: center; }
+.thumb:hover .thumb-remove, .thumb:focus-within .thumb-remove { display: grid; }
+@media (hover: none) { .thumb-remove { display: grid; } }

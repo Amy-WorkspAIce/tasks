@@ -6,8 +6,13 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
-## Features (v0.7)
+## Features (v0.8)
 
+- **Attachments** (v0.8): add files to a task with **Add files**, by dropping them on the task, or
+  by pasting a screenshot anywhere in it. Images show as thumbnails; everything else as a file
+  you open or download. Up to `AMY_MAX_UPLOAD_MB` (25 MB) each, kept in the data volume (and its
+  backups), in the task's history, and removed when the task is emptied from the trash. Amy sees
+  them listed on the task.
 - **Service keys** for scripts and AI agents (Settings, admins): each key acts as a named
   **bot** (e.g. "Claude", "CI") shared as viewer or editor on the projects you pick. It sees
   nothing else, everything it changes is credited to it, and it's listed in those projects'
@@ -107,6 +112,7 @@ Then connect it in the AI Platform: *Settings → Connected apps → Add*, URL
 | `AMY_API_KEY` | generated into `/data/secrets/api_key` | Key for the web UI, API and MCP. |
 | `AMY_DATA_DIR` | `/data` | SQLite database and secrets. |
 | `AMY_TRASH_DAYS` | `30` | Days deleted tasks and notes are kept. |
+| `AMY_MAX_UPLOAD_MB` | `25` | Largest file that can be attached to a task. |
 | `TZ` | UTC | Sets what "today" means for due dates, reminders and Amy's `my_day`. |
 | `AMY_AI_URL`, `AMY_AI_KEY` | | The AI Platform, for the AI helpers (the hub sets them). |
 
@@ -137,6 +143,8 @@ only what they own or what was shared with them; the key sees everything:
 | POST | `/api/tasks/{key}/move` | `{status, after}`: place on the board after another task (top if null). |
 | POST | `/api/tasks/{key}/complete` | Done (`?done=false` reopens). |
 | POST/DELETE | `/api/tasks/{key}/comments[/{id}]` | Comment, or remove one. |
+| POST | `/api/tasks/{key}/attachments` | Attach a file (multipart, field `file`; 413 over the limit). Editors only. Listed as `attachments` on the task. |
+| GET/DELETE | `/api/tasks/{key}/attachments/{id}` | The file (images, PDFs, text and media inline, anything else as a download, `?download=true` forces one; never served as HTML/SVG), or remove it. |
 | GET/POST | `/api/notes` | List (`project, q, trash`) or create. |
 | GET/PATCH/DELETE | `/api/notes/{id}` | Read, change (`title, body, pinned, project`), trash. |
 | GET/POST | `/api/notes/{id}/revisions[/{rev}/restore]` | History; restore a version. |

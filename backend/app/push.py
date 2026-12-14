@@ -46,6 +46,7 @@ EVENT_TYPES: dict[str, str] = {
     "task.sprint_changed": "A task moved into, out of or between sprints",
     "task.moved": "A task was reordered on the board",
     "task.commented": "Someone commented on a task",
+    "task.attached": "Someone attached a file to a task",
     "task.linked": "Tasks were linked (blocks, duplicates, relates to)",
     "task.unlinked": "A link between tasks was removed",
     "task.time_logged": "Time was logged on a task",
@@ -208,6 +209,8 @@ def describe(event: dict) -> tuple[str, str]:
     elif "task.commented" in types:
         body = (event.get("comment") or {}).get("body", "")
         msg = f"{who} commented: {body[:200]}"
+    elif "task.attached" in types:
+        msg = f"{who} attached {(event.get('attachment') or {}).get('name', 'a file')}"
     elif "task.deleted" in types:
         msg = f"{who} deleted it"
     elif "task.reminder" in types:

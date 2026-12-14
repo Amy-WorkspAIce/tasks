@@ -40,6 +40,8 @@ RELATION_NAMES = {("blocks", 1): "blocks", ("blocks", -1): "blocked by",
 class TrackerError(ValueError):
     """Something that doesn't fit; the message says how to fix it."""
 
+    attachments = None  # app.attachments.Attachments, set by main
+
 
 class Events:
     """Change notices for open pages (server-sent events)."""
@@ -505,6 +507,7 @@ class Tracker:
             "relations": self.relations(t),
             "time_entries": self.db.time_entries(t["id"]),
             "comments": self.db.comments(t["id"]),
+            "attachments": self.attachments.list(t["id"]) if self.attachments else [],
             "activity": self.db.activity(t["id"]),
             "children": [_brief(s) for s in subs],
             "parent": _brief(parent) if parent else None,

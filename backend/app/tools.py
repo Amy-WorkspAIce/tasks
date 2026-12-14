@@ -248,6 +248,10 @@ def tools(tracker: Tracker) -> list[McpTool]:
             out.append(
                 "Pages: " + "; ".join(f"{x['title']} ({x['kind']}) {x['url']}" for x in t["links"])
             )
+        if t.get("attachments"):
+            out.append("Attachments: " + "; ".join(
+                f"{a['name']} ({a['mime']}, {max(1, a['size'] // 1024)} KB, by {a['author']})"
+                for a in t["attachments"]))  # fmt: skip
         if t["minutes"]:
             out.append(f"Time logged: {_hm(t['minutes'])} in {len(t['time_entries'])} entr"
                        f"{'y' if len(t['time_entries']) == 1 else 'ies'}")  # fmt: skip

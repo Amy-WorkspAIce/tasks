@@ -5,13 +5,14 @@ import datetime as dt
 import json
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import __version__, quick
 from app.access import ITEM_TYPES, Access, AccessError, Actor
 from app.assist import AssistError
+from app.attachments import AttachmentError
 from app.notify import NotifyError
 from app.push import EVENT_TYPES, Push, PushError, clean_patterns, matches
 from app.security import require_api_key
@@ -488,6 +489,49 @@ async def delete_comment(request: Request, ref: str, cid: str) -> Response:
     return Response(status_code=204)
 
 
+@router.post("/tasks/{ref}/attachments", status_code=201)
+async def attach(request: Request, ref: str, file: UploadFile) -> dict:
+    """Attach a file (multipart field "file"); the limit is AMY_MAX_UPLOAD_MB (25 MB)."""
+    t = _t(request)
+    task = _run(t.task, ref, "editor")
+    by = _by(request)
+    try:
+        a = await t.attachments.add(task["id"], file.filename or "file", file.content_type,
+                                    file.read, by)  # fmt: skip
+    except AttachmentError as exc:
+        code = 413 if "limit" in str(exc) else 400
+        raise HTTPException(code, str(exc)) from None
+    t._changed("task", "changed", task, by, _client(request), types=["task.attached"],
+               extra={"attachment": {"id": a["id"], "name": a["name"], "size": a["size"]}})  # fmt: skip
+    return a
+
+
+@router.get("/tasks/{ref}/attachments/{aid}")
+async def get_attachment(request: Request, ref: str, aid: str, download: bool = False):
+    t = _t(request)
+    task = _run(t.task, ref)
+    a = t.attachments.get(task["id"], aid)
+    if a is None or not t.attachments.file(aid).is_file():
+        raise HTTPException(404, "No such attachment")
+    media, inline = t.attachments.serve_as(a["mime"])
+    return FileResponse(
+        t.attachments.file(aid), media_type=media, filename=a["name"],
+        content_disposition_type="inline" if inline and not download else "attachment",
+        headers={"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox",
+                 "Cache-Control": "private, max-age=3600"},
+    )  # fmt: skip
+
+
+@router.delete("/tasks/{ref}/attachments/{aid}", status_code=204)
+async def delete_attachment(request: Request, ref: str, aid: str) -> Response:
+    t = _t(request)
+    task = _run(t.task, ref, "editor")
+    if t.attachments.delete(task["id"], aid, _by(request)) is None:
+        raise HTTPException(404, "No such attachment")
+    t._changed("task", "changed", task, _by(request), _client(request))
+    return Response(status_code=204)
+
+
 @router.delete("/tasks/{ref}", status_code=204)
 async def delete_task(request: Request, ref: str, forever: bool = False) -> Response:
     t = _t(request)
@@ -497,6 +541,8 @@ async def delete_task(request: Request, ref: str, forever: bool = False) -> Resp
             _run(_access(request).need, "task", gone, "editor", _actor(request))
         if gone is None or not t.db.purge_task(gone["id"]):
             raise HTTPException(404, "No such task in the trash")
+        if t.attachments:
+            t.attachments.sweep()
         _access(request).forget_item("task", gone["id"])
     else:
         _run(t.delete_task, ref, _by(request))
