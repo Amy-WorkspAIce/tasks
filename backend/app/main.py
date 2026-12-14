@@ -7,13 +7,14 @@ from contextlib import asynccontextmanager
 
 import httpx
 from amy_common.ai import AIClient
+from amy_common.backup import apply_pending_restore, backup_router
 from amy_common.mcp import McpServer
 from fastapi import FastAPI
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import __version__, routes, tools
+from app import __version__, export, routes, tools
 from app.access import Access
 from app.assist import Assistant
 from app.attachments import Attachments
@@ -47,6 +48,8 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
                 await loop
         await app.state.http.aclose()
 
+    # A restore staged by POST /api/backup/restore is swapped in before anything opens the data.
+    apply_pending_restore(settings.data_dir)
     app = FastAPI(title="Tasks", version=__version__, lifespan=lifespan)
     app.state.settings = settings
     app.state.api_key = load_or_create_api_key(settings)
@@ -80,6 +83,8 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     )
 
     app.add_middleware(GZipMiddleware, minimum_size=2048)
+    exporter = export.exporter(app.state.tracker.db, settings.data_dir / "attachments")
+    app.include_router(backup_router(settings.data_dir, "tasks", __version__, exporter=exporter))
     app.include_router(routes.public)
     app.include_router(routes.router)
     app.include_router(routes.mcp)
