@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getPref, setPref, type Api, type AppSettings, type SystemInfo } from "../api";
+import { getPref, setPref, type Api, type AppSettings, type GitHubStatus, type SystemInfo } from "../api";
 import { PushSettings } from "./PushViews";
 import { ServiceKeys } from "./ServiceKeys";
 
@@ -58,6 +58,7 @@ export function SettingsView({ api, onSignOut }: { api: Api; onSignOut: () => vo
         </div>
       </section>
 
+      <GitHubSettings api={api} />
       <PushSettings api={api} />
       <ServiceKeys api={api} />
 
@@ -210,6 +211,68 @@ function AiSettings({ api }: { api: Api }) {
           </select>
         </label>
       )}
+    </section>
+  );
+}
+
+/** The GitHub token behind GitHub links on tasks (admins set it). */
+function GitHubSettings({ api }: { api: Api }) {
+  const [status, setStatus] = useState<GitHubStatus | null>(null);
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api.githubStatus().then(setStatus).catch(() => {});
+  }, [api]);
+
+  async function act(fn: () => Promise<GitHubStatus>) {
+    setBusy(true);
+    setError("");
+    try {
+      setStatus(await fn());
+      setToken("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!status) return null;
+  return (
+    <section className="card setting">
+      <h2>GitHub</h2>
+      <p className="muted small">
+        Tasks shows the pull requests, commits and branches that mention a task's key (WEB-12) on the task. Pick where to look in each
+        project's settings. A token lets Tasks read private repos (a fine-grained token with read access to Contents, Pull requests
+        and Metadata is enough).
+      </p>
+      {status.token_set ? (
+        <p className="small">
+          Connected{status.login ? ` as ${status.login}` : ""}
+          {status.source === "env" ? " (set by AMY_GITHUB_TOKEN)" : ""}.{" "}
+          {status.source !== "env" && (
+            <button className="link small danger" disabled={busy} onClick={() => confirm("Remove the GitHub token?") && void act(api.clearGithubToken)}>
+              Remove
+            </button>
+          )}
+        </p>
+      ) : (
+        <form
+          className="inline-add"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (token.trim()) void act(() => api.setGithubToken(token.trim()));
+          }}
+        >
+          <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="GitHub token (admins)" aria-label="GitHub token" />
+          <button className="secondary" type="submit" disabled={busy || token.trim().length < 8}>
+            {busy ? "Checking…" : "Save"}
+          </button>
+        </form>
+      )}
+      {error && <p className="error small">{error}</p>}
     </section>
   );
 }

@@ -6,8 +6,14 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
-## Features (v0.8)
+## Features (v0.9)
 
+- **GitHub links** (v0.9): list a project's repos (`owner/name`) or whole users/orgs (`owner`) in
+  its settings, and each task shows the pull requests (open, draft, merged, closed), branches and
+  commits that mention its key (WEB-12) in a title, body, branch name or commit message. Tasks
+  asks GitHub when the task is opened (cached 5 minutes), so no webhook is needed. Public repos
+  work without a token; for private ones an admin adds a GitHub token in Settings (or
+  `AMY_GITHUB_TOKEN`).
 - **Attachments** (v0.8): add files to a task with **Add files**, by dropping them on the task, or
   by pasting a screenshot anywhere in it. Images show as thumbnails; everything else as a file
   you open or download. Up to `AMY_MAX_UPLOAD_MB` (25 MB) each, kept in the data volume (and its
@@ -112,6 +118,7 @@ Then connect it in the AI Platform: *Settings → Connected apps → Add*, URL
 | `AMY_API_KEY` | generated into `/data/secrets/api_key` | Key for the web UI, API and MCP. |
 | `AMY_DATA_DIR` | `/data` | SQLite database and secrets. |
 | `AMY_TRASH_DAYS` | `30` | Days deleted tasks and notes are kept. |
+| `AMY_GITHUB_TOKEN` | *(none)* | GitHub token for GitHub links on tasks (private repos); usually set in Settings instead. |
 | `AMY_MAX_UPLOAD_MB` | `25` | Largest file that can be attached to a task. |
 | `TZ` | UTC | Sets what "today" means for due dates, reminders and Amy's `my_day`. |
 | `AMY_AI_URL`, `AMY_AI_KEY` | | The AI Platform, for the AI helpers (the hub sets them). |
@@ -143,6 +150,8 @@ only what they own or what was shared with them; the key sees everything:
 | POST | `/api/tasks/{key}/move` | `{status, after}`: place on the board after another task (top if null). |
 | POST | `/api/tasks/{key}/complete` | Done (`?done=false` reopens). |
 | POST/DELETE | `/api/tasks/{key}/comments[/{id}]` | Comment, or remove one. |
+| GET | `/api/tasks/{key}/github` | Pull requests, branches and commits that mention the task, from the places its project lists (`github` on the project, set with `PATCH /api/projects/{key}`). |
+| GET/PUT/DELETE | `/api/github` | Whether a GitHub token is set; set (`{"token"}`, checked with GitHub) or remove it (admins). |
 | POST | `/api/tasks/{key}/attachments` | Attach a file (multipart, field `file`; 413 over the limit). Editors only. Listed as `attachments` on the task. |
 | GET/DELETE | `/api/tasks/{key}/attachments/{id}` | The file (images, PDFs, text and media inline, anything else as a download, `?download=true` forces one; never served as HTML/SVG), or remove it. |
 | GET/POST | `/api/notes` | List (`project, q, trash`) or create. |

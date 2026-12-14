@@ -392,6 +392,7 @@ function ProjectSettings({ api, project, onError, onSaved, go }: {
   const [fields, setFields] = useState<(FieldDef & { optionsText?: string })[]>(
     (project.fields ?? []).map((f) => ({ ...f, optionsText: (f.options ?? []).join(", ") })),
   );
+  const [github, setGithub] = useState((project.github ?? []).join(", "));
   const [saved, setSaved] = useState(false);
 
   async function save() {
@@ -400,7 +401,8 @@ function ProjectSettings({ api, project, onError, onSaved, go }: {
         ...f,
         options: f.type === "select" ? (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) : undefined,
       }));
-      await api.updateProject(project.key, { name, description, statuses, fields: defs });
+      const repos = github.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+      await api.updateProject(project.key, { name, description, statuses, fields: defs, github: repos });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
       onSaved();
@@ -430,6 +432,14 @@ function ProjectSettings({ api, project, onError, onSaved, go }: {
           <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
         <p className="muted small">The key {project.key} is part of every task's name ({project.key}-1), so it can't change.</p>
+      </section>
+      <section className="card setting">
+        <h2>GitHub</h2>
+        <p className="muted small">
+          Repos (<code>owner/name</code>) or whole users and orgs (<code>owner</code>) where this project's work happens. Pull requests,
+          commits and branches that mention a task's key ({project.key}-12) show on that task. Needs a GitHub token in Settings.
+        </p>
+        <input value={github} onChange={(e) => setGithub(e.target.value)} placeholder="Amy-WorkspAIce/tasks, Amy-WorkspAIce" aria-label="GitHub repos" />
       </section>
       <section className="card setting">
         <h2>Workflow</h2>

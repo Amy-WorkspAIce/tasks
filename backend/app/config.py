@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     ai_url: str | None = None
     ai_key: str | None = None
 
+    # GitHub token for GitHub links on tasks; usually set in Settings instead (this wins).
+    github_token: str | None = None
+
     # Largest file that can be attached to a task, in MB.
     max_upload_mb: int = 25
 

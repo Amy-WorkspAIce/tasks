@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
-import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
+import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
 import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark, TypeMark } from "../components";
 import { Icon } from "../icons";
 
@@ -350,6 +350,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
       <Relations api={api} task={task} openTask={openTask} onError={onError} reload={load} />
       <Pages task={task} save={save} />
       <Attachments api={api} task={task} readOnly={readOnly} onError={onError} reload={load} />
+      <GitHubLinksSection api={api} taskKey={task.key} />
 
       <section className="drawer-section feed">
         <div className="segmented small" role="tablist" aria-label="Comments and history">
@@ -835,6 +836,71 @@ function Pages({ task, save }: { task: TaskDetail; save: (f: Partial<Task>) => P
           </button>
         )}
       </form>
+    </section>
+  );
+}
+
+/** Pull requests, commits and branches on GitHub that mention this task (when its project
+ * says where to look). Loaded separately, so a slow GitHub never holds up the task. */
+function GitHubLinksSection({ api, taskKey }: { api: Api; taskKey: string }) {
+  const [links, setLinks] = useState<GitHubLinks | null>(null);
+  useEffect(() => {
+    let live = true;
+    setLinks(null);
+    api
+      .taskGithub(taskKey)
+      .then((l) => live && setLinks(l))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [api, taskKey]);
+  if (!links || links.sources.length === 0) return null;
+  const empty = !links.pulls.length && !links.commits.length && !links.branches.length;
+  return (
+    <section className="drawer-section">
+      <h3 className="label">GitHub</h3>
+      {links.error && <p className="muted small">{links.error}</p>}
+      {!links.error && empty && (
+        <p className="muted small">
+          Nothing mentions {taskKey} yet. Put it in a branch name, commit message or pull request title to link them.
+        </p>
+      )}
+      <ul className="subtasks gh-links">
+        {links.pulls.map((p) => (
+          <li key={`${p.repo}#${p.number}`}>
+            <span className={`gh-state ${p.state}`}>{p.state}</span>
+            <a className="link page-link" href={p.url} target="_blank" rel="noopener noreferrer">
+              {p.title}
+            </a>
+            <span className="muted small">
+              {p.repo}#{p.number}
+              {p.author ? ` · ${p.author}` : ""}
+            </span>
+          </li>
+        ))}
+        {links.branches.map((b) => (
+          <li key={`${b.repo}:${b.name}`}>
+            <span className="gh-state branch">branch</span>
+            <a className="link page-link" href={b.url} target="_blank" rel="noopener noreferrer">
+              {b.name}
+            </a>
+            <span className="muted small">{b.repo}</span>
+          </li>
+        ))}
+        {links.commits.map((c) => (
+          <li key={c.url}>
+            <code className="small">{c.sha}</code>
+            <a className="link page-link" href={c.url} target="_blank" rel="noopener noreferrer">
+              {c.message}
+            </a>
+            <span className="muted small">
+              {c.author ?? ""}
+              {c.date ? ` · ${c.date.slice(0, 10)}` : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

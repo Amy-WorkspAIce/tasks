@@ -114,6 +114,10 @@ export class Api {
     this.send<{ owner: string }>("POST", `/api/shares/${type}/${encodeURIComponent(ref)}/transfer`, { username });
   signOut = () => this.send<{ signed_out: boolean }>("POST", "/api/auth/sign-out");
 
+  githubStatus = () => this.request<GitHubStatus>("/api/github");
+  setGithubToken = (token: string) => this.send<GitHubStatus>("PUT", "/api/github", { token });
+  clearGithubToken = () => this.send<GitHubStatus>("DELETE", "/api/github");
+  taskGithub = (key: string) => this.request<GitHubLinks>(`/api/tasks/${key}/github`);
   attach = async (key: string, file: File) => {
     const form = new FormData();
     form.append("file", file, file.name || "pasted-image.png");
@@ -125,7 +129,7 @@ export class Api {
   projects = (archived = false) => this.request<Project[]>(`/api/projects${archived ? "?archived=true" : ""}`);
   project = (key: string) => this.request<Project & { sprints: Sprint[]; watching?: boolean; shared?: boolean }>(`/api/projects/${key}`);
   createProject = (body: { key: string; name: string; description?: string }) => this.send<Project>("POST", "/api/projects", body);
-  updateProject = (key: string, body: Partial<{ name: string; description: string; statuses: Status[]; fields: FieldDef[]; archived: boolean }>) =>
+  updateProject = (key: string, body: Partial<{ name: string; description: string; statuses: Status[]; fields: FieldDef[]; github: string[]; archived: boolean }>) =>
     this.send<Project>("PATCH", `/api/projects/${key}`, body);
 
   sprints = (key: string, closed = false) => this.request<Sprint[]>(`/api/projects/${key}/sprints${closed ? "?closed=true" : ""}`);
@@ -304,6 +308,7 @@ export type Project = {
   description: string;
   statuses: Status[];
   fields: FieldDef[];
+  github?: string[]; // owner/repo or owner: where GitHub links for its tasks come from
   archived_at: number | null;
   owner?: string | null;
   personal?: number;
@@ -383,6 +388,16 @@ export type Task = {
 export type Brief = Pick<Task, "id" | "key" | "title" | "status" | "priority" | "assignee" | "due" | "done_at" | "type" | "blocked">;
 
 export type Comment = { id: string; task_id: string; author: string; body: string; created_at: number };
+
+export type GitHubStatus = { token_set: boolean; login: string | null; source: "env" | "ui" | null };
+export type GitHubLinks = {
+  sources: string[];
+  pulls: { repo: string; number: number; title: string; state: "open" | "draft" | "merged" | "closed"; author: string | null; url: string }[];
+  commits: { repo: string | null; sha: string; message: string; author: string | null; date: string | null; url: string }[];
+  branches: { repo: string; name: string; url: string }[];
+  error?: string;
+  partial?: boolean;
+};
 
 export type Attachment = { id: string; task_id: string; name: string; mime: string; size: number; author: string; created_at: number };
 

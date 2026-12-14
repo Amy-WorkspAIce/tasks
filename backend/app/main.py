@@ -18,6 +18,7 @@ from app.assist import Assistant
 from app.attachments import Attachments
 from app.config import Settings, get_settings
 from app.db import Database
+from app.github import GitHub
 from app.mcp import McpServer
 from app.notify import Notifier, NotifyError
 from app.push import Push
@@ -49,6 +50,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.api_key = load_or_create_api_key(settings)
     app.state.http = http or httpx.AsyncClient(timeout=30)
     app.state.tracker = Tracker(Database(settings.data_dir / "tasks.db"), Events())
+    app.state.github = GitHub(settings.data_dir, app.state.http, settings.github_token)
     app.state.tracker.attachments = Attachments(
         app.state.tracker.db, settings.data_dir / "attachments", settings.max_upload_mb << 20
     )

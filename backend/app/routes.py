@@ -13,6 +13,7 @@ from app import __version__, quick
 from app.access import ITEM_TYPES, Access, AccessError, Actor
 from app.assist import AssistError
 from app.attachments import AttachmentError
+from app.github import GitHubError
 from app.notify import NotifyError
 from app.push import EVENT_TYPES, Push, PushError, clean_patterns, matches
 from app.security import require_api_key
@@ -279,6 +280,7 @@ class ProjectPatch(BaseModel):
     description: str | None = Field(default=None, max_length=5000)
     statuses: list[dict | str] | None = None
     fields: list[dict | str] | None = None  # custom field definitions
+    github: list[str] | str | None = None  # owner/repo or owner, where its tasks are mentioned
     archived: bool | None = None
 
 
@@ -487,6 +489,52 @@ async def delete_comment(request: Request, ref: str, cid: str) -> Response:
     if not t.db.delete_comment(_run(t.task, ref, "editor")["id"], cid):
         raise HTTPException(404, "No such comment")
     return Response(status_code=204)
+
+
+class GitHubToken(BaseModel):
+    token: str = Field(min_length=8, max_length=500)
+
+
+@router.get("/github")
+async def github_status(request: Request) -> dict:
+    """Whether a GitHub token is set (for GitHub links on tasks)."""
+    return request.app.state.github.status()
+
+
+@router.put("/github")
+async def set_github_token(request: Request, body: GitHubToken) -> dict:
+    _admin(request)
+    try:
+        return await request.app.state.github.set_token(body.token)
+    except GitHubError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+@router.delete("/github")
+async def clear_github_token(request: Request) -> dict:
+    _admin(request)
+    try:
+        return request.app.state.github.clear_token()
+    except GitHubError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.get("/tasks/{ref}/github")
+async def task_github(request: Request, ref: str) -> dict:
+    """Pull requests, commits and branches that name the task's key, in the places its
+    project lists (cached for 5 minutes)."""
+    t = _t(request)
+    task = _run(t.task, ref)
+    project = t.db.project(task["project_id"])
+    gh = request.app.state.github
+    sources = project.get("github") or []
+    try:
+        return await gh.links(task["key"], sources)
+    except GitHubError as exc:
+        error = str(exc)
+        if not gh.status()["token_set"]:  # public repos work without one; private ones don't
+            error += " (No GitHub token is set: an admin can add one in Settings.)"
+        return {"sources": sources, "pulls": [], "commits": [], "branches": [], "error": error}
 
 
 @router.post("/tasks/{ref}/attachments", status_code=201)

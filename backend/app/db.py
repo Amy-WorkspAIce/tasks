@@ -144,9 +144,11 @@ MIGRATIONS = [
     ("projects", "owner", "TEXT"),
     ("projects", "personal", "INTEGER NOT NULL DEFAULT 0"),
     ("notes", "owner", "TEXT"),
+    # v0.9: where to look on GitHub for a project's tasks (app.github).
+    ("projects", "github", "TEXT NOT NULL DEFAULT '[]'"),
 ]
 
-JSON_FIELDS = ("statuses", "labels", "checklist", "repeat", "custom", "links", "fields")
+JSON_FIELDS = ("statuses", "labels", "checklist", "repeat", "custom", "links", "fields", "github")
 COALESCE_SECONDS = 10 * 60
 MAX_REVISIONS = 100
 

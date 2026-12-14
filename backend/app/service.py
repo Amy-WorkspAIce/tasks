@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from app import recur
 from app.db import Database
+from app.github import GitHubError, clean_sources
 
 ALL = "*"
 
@@ -393,6 +394,11 @@ class Tracker:
                                         [("status", t["status"], statuses[0]["id"])])  # fmt: skip
         if fields.get("fields") is not None:
             change["fields"] = self._field_defs(fields["fields"])
+        if fields.get("github") is not None:
+            try:
+                change["github"] = clean_sources(fields["github"])
+            except GitHubError as exc:
+                raise TrackerError(str(exc)) from None
         if fields.get("archived") is not None:
             change["archived_at"] = time.time() if fields["archived"] else None
         p = self.db.update_project(p["id"], change)

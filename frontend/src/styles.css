@@ -675,3 +675,11 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .thumb-remove { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; padding: 0; display: none; place-items: center; }
 .thumb:hover .thumb-remove, .thumb:focus-within .thumb-remove { display: grid; }
 @media (hover: none) { .thumb-remove { display: grid; } }
+
+/* GitHub links on a task */
+.gh-links li { gap: 0.5rem; }
+.gh-state { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.05rem 0.4rem; border-radius: 999px; border: 1px solid currentColor; flex: none; }
+.gh-state.open { color: #3fb950; }
+.gh-state.draft, .gh-state.branch { color: #8b949e; }
+.gh-state.merged { color: #a371f7; }
+.gh-state.closed { color: #f85149; }
