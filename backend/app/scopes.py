@@ -69,6 +69,8 @@ SCOPES = ScopeMap(
         ("GET /api/system", "tasks:read"),
         # Notes
         ("GET /api/notes*", "notes:read"),
+        ("GET /api/files", "notes:read"),
+        ("* /api/files/*", "notes:write"),
         ("* /api/notes*", "notes:write"),
         # Activity, live changes, notifications
         ("GET /api/activity", "activity:read"),

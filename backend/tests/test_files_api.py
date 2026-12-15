@@ -1,0 +1,50 @@
+"""The files API for Home (ADR-0017): notes, with projects as folders."""
+
+import time
+
+from app.access import sign_token
+from tests.test_accounts import SECRET, app_client, sign_in  # noqa: F401 - app_client is a fixture
+
+
+def access(name: str, role: str = "member") -> dict:
+    now = int(time.time())
+    claims = {"v": 1, "kind": "access", "aud": "tasks", "sub": name, "name": name, "role": role,
+              "iat": now, "exp": now + 300}  # fmt: skip
+    return {"Authorization": f"Bearer {sign_token(SECRET, claims)}"}
+
+
+def test_notes_as_files(app_client):  # noqa: F811
+    c = app_client
+    alex = sign_in(c, "alex", "admin")
+    bob = sign_in(c, "bob")
+    c.post("/api/projects", json={"key": "AMY", "name": "Amy"}, headers=alex)
+    n = c.post("/api/notes", json={"title": "Plan", "project": "AMY"}, headers=alex).json()
+    c.post("/api/notes", json={"title": "Bob's"}, headers=bob)
+
+    got = c.get("/api/files", headers=access("alex", "admin")).json()
+    assert got["app"] == "Tasks"
+    item = next(i for i in got["items"] if i["name"] == "Plan")
+    assert item["path"] == "Amy" and item["open"] == f"/notes/{n['id']}" and item["kind"] == "note"
+    assert all(i["name"] != "Bob's" for i in got["items"])
+    assert [i["name"] for i in c.get("/api/files", headers=access("bob")).json()["items"]] == [
+        "Bob's"
+    ]
+    assert (
+        c.patch(f"/api/files/{n['id']}", headers=access("bob"), json={"name": "x"}).status_code
+        == 404
+    )
+    assert [
+        i["name"]
+        for i in c.get("/api/files?folder=AMY", headers=access("alex", "admin")).json()["items"]
+    ] == ["Plan"]
+    r = c.patch(
+        f"/api/files/{n['id']}",
+        headers=access("alex", "admin"),
+        json={"name": "Plan 2", "folder": ""},
+    )
+    assert r.status_code == 200 and r.json()["name"] == "Plan 2" and r.json()["folder"] is None
+    assert c.delete(f"/api/files/{n['id']}", headers=access("alex", "admin")).status_code == 204
+    assert all(
+        i["id"] != n["id"]
+        for i in c.get("/api/files", headers=access("alex", "admin")).json()["items"]
+    )

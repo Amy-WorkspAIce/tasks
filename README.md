@@ -6,8 +6,11 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
-## Features (v0.16)
+## Features (v0.17)
 
+- **Notes for Home** (v0.17): `GET/PATCH/DELETE /api/files` lists the notes you can see, with
+  projects as folders, for the Home app. Home also shows your tasks due and your notifications
+  on its My day page. It calls Tasks with a 5-minute access token from the hub, as you.
 - **Board settings** (v0.16): the gear on the board picks which **columns** it shows (hide Done,
   say), how long finished tasks stay, **compact cards**, and which parts cards show; group and
   sort are saved with them. Settings are kept on the server, so every device shows the same
