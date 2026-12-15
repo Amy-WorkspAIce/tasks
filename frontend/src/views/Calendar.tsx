@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { localToday, type Api, type Project, type Sprint, type Task } from "../api";
 import { PriorityMark } from "../components";
+import { useDrag } from "../drag";
 import { Icon } from "../icons";
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -33,9 +34,18 @@ export function CalendarView({ api, project, tasks, sprints, onError, openTask, 
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
   });
-  const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const drag = useDrag<string>({
+    onMove: (_key, target) => setOver(target?.id ?? null),
+    onDrop: (key, target) => {
+      setOver(null);
+      if (target) void move(key, target.id);
+    },
+    onCancel: () => setOver(null),
+  });
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Phones: the grid is too narrow for titles, so a tapped day is listed under it.
+  const [picked, setPicked] = useState(today);
   const canEdit = project.role !== "viewer" && project.role !== "guest";
   const doneIds = useMemo(() => new Set(project.statuses.filter((s) => s.category === "done").map((s) => s.id)), [project.statuses]);
 
@@ -95,7 +105,7 @@ export function CalendarView({ api, project, tasks, sprints, onError, openTask, 
         </button>
         <span className="muted small calendar-note">
           {overdue > 0 && <span className="overdue">{overdue} overdue · </span>}
-          {undated} open without a due date{canEdit ? " · drag a task to another day to reschedule it" : ""}
+          {undated} open without a due date{canEdit ? " · drag a task to another day to reschedule it (on a phone: hold it first, or tap the day)" : ""}
         </span>
       </div>
       <div className="calendar-grid" role="grid" aria-label={title}>
@@ -119,21 +129,14 @@ export function CalendarView({ api, project, tasks, sprints, onError, openTask, 
                 d.getMonth() !== month.getMonth() && "other-month",
                 day === today && "today",
                 over === day && "drop-over",
+                picked === day && "picked",
                 sprint && "in-sprint",
               ]
                 .filter(Boolean)
                 .join(" ")}
-              onDragOver={(e) => {
-                if (!dragging) return;
-                e.preventDefault();
-                setOver(day);
-              }}
-              onDragLeave={() => setOver((o) => (o === day ? null : o))}
-              onDrop={(e) => {
-                e.preventDefault();
-                setOver(null);
-                if (dragging) void move(dragging, day);
-                setDragging(null);
+              data-drop={day}
+              onClick={(e) => {
+                if (e.target === e.currentTarget || (e.target as HTMLElement).closest(".calendar-date")) setPicked(day);
               }}
             >
               <div className="calendar-date">
@@ -146,16 +149,7 @@ export function CalendarView({ api, project, tasks, sprints, onError, openTask, 
                   <button
                     key={t.id}
                     className={`calendar-task${done ? " done" : ""}${!done && day < today ? " late" : ""}`}
-                    draggable={canEdit}
-                    onDragStart={(e) => {
-                      setDragging(t.key);
-                      e.dataTransfer.effectAllowed = "move";
-                      e.dataTransfer.setData("text/plain", t.key);
-                    }}
-                    onDragEnd={() => {
-                      setDragging(null);
-                      setOver(null);
-                    }}
+                    {...drag.source(t.key, !canEdit)}
                     onClick={() => openTask(t.key)}
                     title={`${t.key} ${t.title}`}
                   >
@@ -173,6 +167,32 @@ export function CalendarView({ api, project, tasks, sprints, onError, openTask, 
           );
         })}
       </div>
+      <section className="calendar-agenda" aria-label="Tasks on the chosen day">
+        <h3>{new Date(`${picked}T00:00`).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</h3>
+        {(byDay.get(picked) ?? []).length === 0 ? (
+          <p className="muted small">Nothing due. Tap another day to see its tasks.</p>
+        ) : (
+          <ul className="task-list">
+            {(byDay.get(picked) ?? []).map((t) => (
+              <li key={t.id} className={`agenda-row${doneIds.has(t.status) ? " done" : ""}`}>
+                <button className="agenda-open" onClick={() => openTask(t.key)}>
+                  <span className="task-key">{t.key}</span>
+                  <PriorityMark p={t.priority} />
+                  <span className="task-title">{t.title}</span>
+                </button>
+                {canEdit && (
+                  <input
+                    type="date"
+                    aria-label={`Due date for ${t.key}`}
+                    value={t.due ?? ""}
+                    onChange={(e) => e.target.value && void move(t.key, e.target.value)}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       {!tasks.some((t) => t.due) && (
         <p className="muted small calendar-empty">
           <Icon name="calendar" size={14} /> Nothing here has a due date yet. Give tasks one (or ask Amy) and they show up on the calendar.

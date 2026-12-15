@@ -38,3 +38,34 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  # Every screen at phone widths: nothing scrolls sideways, plus screenshots to look at (AMY-118).
+  phone:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: pip install -e "backend"
+      - run: npm ci && npm run build && npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Start Tasks
+        working-directory: backend
+        run: |
+          AMY_DATA_DIR=$RUNNER_TEMP/data AMY_API_KEY=test-key AMY_STATIC_DIR=$GITHUB_WORKSPACE/frontend/dist \
+            nohup python -m uvicorn app.main:create_app --factory --port 8530 > $RUNNER_TEMP/tasks.log 2>&1 &
+      - run: node e2e/seed.mjs && npx playwright test
+        working-directory: frontend
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-screenshots
+          path: frontend/e2e/screens/
+      - if: failure()
+        run: cat $RUNNER_TEMP/tasks.log

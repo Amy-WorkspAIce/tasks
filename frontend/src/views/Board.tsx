@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getPref, isMe, person, setPref, type Api, type BoardSettings, type BoardView, type CardPart, type FieldDef, type Project, type Sprint, type Status, type Task } from "../api";
 import { Assignee, Due, Marks, PRIORITIES, PriorityMark, TypeMark } from "../components";
+import { useDrag } from "../drag";
 import { Icon } from "../icons";
 
 export type GroupBy = "none" | "epic" | "assignee" | "priority" | "type" | "label";
@@ -353,12 +354,37 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
     return i < 0 ? cards.length : i;
   }
 
-  async function drop(lane: Lane, status: Status) {
-    const from = dragging;
-    const at = over?.index ?? 0;
+  const split = (id: string) => {
+    const cut = id.lastIndexOf("|");
+    return { lane: id.slice(0, cut), status: id.slice(cut + 1) };
+  };
+  const drag = useDrag<{ key: string; lane: string }>({
+    onStart: (item) => setDragging(item),
+    onMove: (_item, target) => {
+      if (!target) return setOver(null);
+      const { lane, status } = split(target.id);
+      const index = indexAt(lane, status, target.y);
+      setOver((o) => (o?.lane === lane && o.status === status && o.index === index ? o : { lane, status, index }));
+    },
+    onDrop: (item, target) => {
+      const where = target ? split(target.id) : null;
+      const lane = where && lanes.find((l) => l.id === where.lane);
+      const status = where && statuses.find((s) => s.id === where.status);
+      if (lane && status) void drop(lane, status, item, indexAt(lane.id, status.id, target!.y));
+      else {
+        setDragging(null);
+        setOver(null);
+      }
+    },
+    onCancel: () => {
+      setDragging(null);
+      setOver(null);
+    },
+  });
+
+  async function drop(lane: Lane, status: Status, from: { key: string; lane: string }, at: number) {
     setDragging(null);
     setOver(null);
-    if (!from) return;
     const moving = local.find((t) => t.key === from.key);
     if (!moving) return;
     const col = inCell(lane, status).filter((t) => t.key !== from.key);
@@ -392,16 +418,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
     return (
       <button
         className={`card-task ${dragging?.key === t.key ? "dragging" : ""}`}
-        draggable
-        onDragStart={(e) => {
-          e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain", t.key);
-          setDragging({ key: t.key, lane: lane.id });
-        }}
-        onDragEnd={() => {
-          setDragging(null);
-          setOver(null);
-        }}
+        {...drag.source({ key: t.key, lane: lane.id })}
         onClick={() => openTask(t.key)}
       >
         {epic && !compact && !off.has("epic") && <span className="card-epic" title={`Epic ${epic.key}`}>{epic.title}</span>}
@@ -461,19 +478,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
         ref={(el) => {
           cells.current[k] = el;
         }}
-        onDragOver={(e) => {
-          if (!dragging) return;
-          e.preventDefault();
-          const index = indexAt(lane.id, s.id, e.clientY);
-          if (!here || over.index !== index) setOver({ lane: lane.id, status: s.id, index });
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null);
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          void drop(lane, s);
-        }}
+        data-drop={k}
       >
         {adding?.lane === lane.id && adding.status === s.id && <NewCard onCancel={() => setAdding(null)} onSubmit={(title) => add(lane, s, title)} />}
         {items.map((t, i) => (
@@ -487,7 +492,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
     );
   }
 
-  const cols = { gridTemplateColumns: `repeat(${statuses.length}, minmax(240px, 1fr))` };
+  const cols = { "--cols": statuses.length } as React.CSSProperties;
   const heads = (
     <div className="board-heads" style={cols}>
       {statuses.map((s) => {
