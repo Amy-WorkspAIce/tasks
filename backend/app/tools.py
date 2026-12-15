@@ -212,6 +212,17 @@ def tools(tracker: Tracker) -> list[McpTool]:
             s["name"] for s in p["statuses"]
         )
 
+    async def update_project(args: dict) -> str:
+        fields = {k: args[k] for k in ("name", "description", "statuses", "board") if k in args}
+        p = run(tracker.update_project, str(args.get("project") or ""), fields, by="amy")
+        out = f"Updated project {p['key']} ({p['name']})"
+        if p.get("board"):
+            hidden = [s["name"] for s in p["statuses"] if s["id"] in p["board"].get("hidden", [])]
+            out += f"; board default: {p['board']}" + (
+                f" (hides {', '.join(hidden)})" if hidden else ""
+            )
+        return out
+
     async def list_tasks(args: dict) -> str:
         found = run(tracker.list_tasks, project=args.get("project"), status=args.get("status"),
                     assignee=args.get("assignee"), sprint=args.get("sprint"),
@@ -704,6 +715,18 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 {"key": {"type": "string", "description": "2-10 letters/digits, like WEB"},
                  "name": {"type": "string"}, "description": {"type": "string"},
                  "statuses": {"type": "array", "items": {"type": "string"}}}, ["key", "name"]),
+        McpTool("update_project", "Change a project", "Rename a project, change its statuses, or "
+                "set its board's default view (board: {hidden: [column names], group, sort, "
+                "done_days, compact, card_hide}). Each person can still keep their own view.",
+                update_project,
+                {"project": {"type": "string", "description": "Project key"},
+                 "name": {"type": "string"}, "description": {"type": "string"},
+                 "statuses": {"type": "array", "items": {"type": "string"}},
+                 "board": {"type": "object", "description": "hidden: column names to leave off "
+                           "the board (e.g. [\"Done\"]); group: none/epic/assignee/priority/type/"
+                           "label; sort: rank/priority/due/created/updated/title; done_days: "
+                           "0-365; compact: true/false; card_hide: parts of cards to hide"}},
+                ["project"]),
         McpTool("list_tasks", "Find tasks", "Find tasks by project, status, assignee, sprint, due date, "
                 "label, priority or words. Open tasks only unless include_done.", list_tasks,
                 task_filters, read_only=True),

@@ -6,7 +6,6 @@ must send it as ``Authorization: Bearer <key>``, or a session token from signing
 the hub (see app.access).
 """
 
-import hmac
 import logging
 import os
 import secrets
@@ -15,8 +14,9 @@ from pathlib import Path
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.access import SERVICE, Actor, use
+from app.access import Actor, use
 from app.config import Settings
+from app.scopes import SCOPES
 
 log = logging.getLogger(__name__)
 
@@ -56,15 +56,8 @@ async def require_api_key(
     """The API key (the service: Amy, scripts), a service key (a bot with access to chosen
     projects) or a session from signing in through the hub.
     Sets who the request acts for (app.access.current)."""
-    expected: str = request.app.state.api_key
     token = credentials.credentials if credentials else ""
-    actor = None
-    if token and hmac.compare_digest(token.encode(), expected.encode()):
-        actor = SERVICE
-    elif token.startswith("tks_"):
-        actor = request.app.state.access.session(token)
-    elif token.startswith(("tsk_", "amy_")):  # Tasks' own keys, or a hub service account
-        actor = request.app.state.access.service_key(token)
+    actor = request.app.state.access.actor_for(token, request.app.state.api_key)
     if actor is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -72,5 +65,7 @@ async def require_api_key(
             headers={"WWW-Authenticate": "Bearer"},
         )
     request.state.actor = actor
+    request.state.scopes = actor.scopes
+    SCOPES.check(request)  # a service account only gets what its scopes allow (AMY-116)
     use(actor)
     return actor

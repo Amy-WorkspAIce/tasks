@@ -34,5 +34,67 @@
       "optional": true
     }
   },
-  "available": true
+  "available": true,
+  "scopes": [
+    {
+      "id": "tasks:read",
+      "label": "Read tasks",
+      "description": "Projects, tasks, comments, sprints, time, search",
+      "write": false
+    },
+    {
+      "id": "notes:read",
+      "label": "Read notes",
+      "description": "Notes and their history",
+      "write": false
+    },
+    {
+      "id": "activity:read",
+      "label": "Read activity",
+      "description": "Activity, live changes, notifications",
+      "write": false
+    },
+    {
+      "id": "tasks:write",
+      "label": "Change tasks",
+      "description": "Create, edit, move, complete, comment, log time",
+      "write": true
+    },
+    {
+      "id": "notes:write",
+      "label": "Change notes",
+      "description": "Create, edit and delete notes",
+      "write": true
+    },
+    {
+      "id": "attachments:write",
+      "label": "Add attachments",
+      "description": "Attach files to tasks, remove them",
+      "write": true
+    },
+    {
+      "id": "sprints:write",
+      "label": "Change sprints",
+      "description": "Plan, start and finish sprints",
+      "write": true
+    },
+    {
+      "id": "webhooks:write",
+      "label": "Manage webhooks",
+      "description": "See, add and remove webhooks",
+      "write": true
+    },
+    {
+      "id": "projects:admin",
+      "label": "Manage projects",
+      "description": "Create projects, change their settings, share them, import from Jira",
+      "write": true
+    },
+    {
+      "id": "ai:use",
+      "label": "Use writing help",
+      "description": "Break down, describe and plan with AI",
+      "write": true
+    }
+  ]
 }

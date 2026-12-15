@@ -135,6 +135,13 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS board_settings (  -- each person's own view of a project's board
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    username TEXT NOT NULL COLLATE NOCASE,
+    settings TEXT NOT NULL,                  -- JSON, see app.board
+    updated_at REAL NOT NULL,
+    PRIMARY KEY (project_id, username)
+);
 """
 
 # Columns added after v0.1: (table, column, definition). Added to older databases on start.
@@ -153,9 +160,12 @@ MIGRATIONS = [
     ("notes", "owner", "TEXT"),
     # v0.9: where to look on GitHub for a project's tasks (app.github).
     ("projects", "github", "TEXT NOT NULL DEFAULT '[]'"),
+    # v0.16: the board's default view (app.board); each person can override it.
+    ("projects", "board", "TEXT NOT NULL DEFAULT '{}'"),
 ]
 
-JSON_FIELDS = ("statuses", "labels", "checklist", "repeat", "custom", "links", "fields", "github")
+JSON_FIELDS = ("statuses", "labels", "checklist", "repeat", "custom", "links", "fields", "github",
+               "board")  # fmt: skip
 COALESCE_SECONDS = 10 * 60
 MAX_REVISIONS = 100
 
@@ -243,6 +253,24 @@ class Database:
             db.execute(f"UPDATE projects SET {cols} WHERE id = ?",
                        (*[_dump(v) for v in fields.values()], pid))  # fmt: skip
         return self.project(pid)
+
+    def board_settings(self, project_id: str, username: str) -> dict | None:
+        row = self.one("SELECT settings FROM board_settings WHERE project_id = ? AND username = ?",
+                       (project_id, username))  # fmt: skip
+        return json.loads(row["settings"]) if row else None
+
+    def set_board_settings(self, project_id: str, username: str, settings: dict | None) -> None:
+        with self.connect() as db:
+            if settings is None:
+                db.execute("DELETE FROM board_settings WHERE project_id = ? AND username = ?",
+                           (project_id, username))  # fmt: skip
+            else:
+                db.execute(
+                    "INSERT INTO board_settings VALUES (?, ?, ?, ?) ON CONFLICT(project_id, "
+                    "username) DO UPDATE SET settings = excluded.settings, "
+                    "updated_at = excluded.updated_at",
+                    (project_id, username, json.dumps(settings), time.time()),
+                )
 
     # ---- sprints ----
 

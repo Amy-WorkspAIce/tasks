@@ -24,6 +24,7 @@ from app.github import GitHub
 from app.jira_import import Importer
 from app.notify import Notifier, NotifyError
 from app.push import Push
+from app.scopes import SCOPES
 from app.security import load_or_create_api_key
 from app.service import Events, Tracker
 from app.suite_links import SuiteTitles
@@ -73,7 +74,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.push = Push(app.state.tracker.db, app.state.tracker.settings, events.publish,
                           lambda e: events.publish_to("stream", e))  # fmt: skip
     app.state.tracker.push = app.state.push
-    access = Access(app.state.tracker.db, settings.hub_secret)
+    access = Access(app.state.tracker.db, settings.hub_secret, scopes=SCOPES)
     app.state.access = app.state.tracker.access = access
     app.state.push.is_person = access.is_person
     app.state.push.can_notify = access.can_notify
@@ -83,7 +84,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.ai = AIClient(settings.ai_url, settings.ai_key, app.state.http, app="Tasks")
     app.state.assistant = Assistant(app.state.tracker, app.state.ai)
     app.state.mcp = McpServer(
-        "Tasks", __version__, tools.INSTRUCTIONS, tools.tools(app.state.tracker)
+        "Tasks", __version__, tools.INSTRUCTIONS, tools.tools(app.state.tracker), scopes=SCOPES
     )
 
     app.add_middleware(GZipMiddleware, minimum_size=2048)

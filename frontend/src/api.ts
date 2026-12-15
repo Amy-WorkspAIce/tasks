@@ -147,6 +147,9 @@ export class Api {
   createProject = (body: { key: string; name: string; description?: string }) => this.send<Project>("POST", "/api/projects", body);
   updateProject = (key: string, body: Partial<{ name: string; description: string; statuses: Status[]; fields: FieldDef[]; github: string[]; archived: boolean }>) =>
     this.send<Project>("PATCH", `/api/projects/${key}`, body);
+  boardSettings = (key: string) => this.request<BoardView>(`/api/projects/${key}/board-settings`);
+  setBoardSettings = (key: string, settings: Partial<BoardSettings> | null, which: "mine" | "default" = "mine") =>
+    this.send<BoardView>("PUT", `/api/projects/${key}/board-settings`, { settings, which });
 
   sprints = (key: string, closed = false) => this.request<Sprint[]>(`/api/projects/${key}/sprints${closed ? "?closed=true" : ""}`);
   createSprint = (key: string, body: Partial<Sprint> = {}) => this.send<Sprint>("POST", `/api/projects/${key}/sprints`, body);
@@ -335,6 +338,24 @@ export type Project = {
   owner?: string | null;
   personal?: number;
   role?: Role | null; // yours: owner, editor, viewer, or guest (you see one shared task in it)
+};
+
+export type CardPart = "epic" | "fields" | "labels" | "type" | "priority" | "checklist" | "subtasks" | "points" | "due" | "assignee";
+/** How a project's board looks (AMY-117): the project's default, and each person's own. */
+export type BoardSettings = {
+  hidden: string[]; // status ids left off the board
+  group: "none" | "epic" | "assignee" | "priority" | "type" | "label";
+  sort: "rank" | "priority" | "due" | "created" | "updated" | "title";
+  done_days: number;
+  compact: boolean;
+  card_hide: CardPart[];
+};
+export type BoardView = {
+  project: string;
+  default: Partial<BoardSettings>;
+  mine: Partial<BoardSettings> | null;
+  effective: BoardSettings;
+  can_set_default: boolean;
 };
 
 export type Role = "owner" | "editor" | "viewer" | "guest";

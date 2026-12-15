@@ -401,11 +401,63 @@ class Tracker:
                 raise TrackerError(str(exc)) from None
         if fields.get("archived") is not None:
             change["archived_at"] = time.time() if fields["archived"] else None
+        if fields.get("board") is not None:
+            self._need_board_default(p)
+            change["board"] = self._board(fields["board"], change.get("statuses", p["statuses"]))
         p = self.db.update_project(p["id"], change)
         self._changed("project", "changed", p, by,
                       changes=[(k, None, None) for k in change if k != "updated_at"],
                       extra={"archived": bool(fields.get("archived"))})  # fmt: skip
         return p
+
+    # ---- board settings (app.board) ----
+
+    def _board(self, settings, statuses) -> dict:
+        from app.board import BoardError, clean
+
+        try:
+            return clean(settings, statuses)
+        except BoardError as exc:
+            raise TrackerError(str(exc)) from None
+
+    def _can_set_board_default(self, p: dict) -> bool:
+        if self.access is None:
+            return True
+        from app.access import current
+
+        return current().admin or self.access.project_role(p) == "owner"
+
+    def _need_board_default(self, p: dict) -> None:
+        if not self._can_set_board_default(p):
+            from app.access import AccessError
+
+            raise AccessError("Only the project's owner or a hub admin sets its board default; "
+                              "save it for yourself instead.")  # fmt: skip
+
+    def board_settings(self, ref: str) -> dict:
+        """The board's view for the current person: the project's default, their own
+        settings (None: they use the default) and the result."""
+        from app.board import effective
+
+        p = self.project(ref)
+        default, mine = p.get("board") or {}, self.db.board_settings(p["id"], self.me())
+        return {"project": p["key"], "default": default, "mine": mine,
+                "effective": effective(default, mine, p["statuses"]),
+                "can_set_default": self._can_set_board_default(p)}  # fmt: skip
+
+    def set_board_settings(self, ref: str, settings: dict | None, which: str = "mine",
+                           by: str = "you") -> dict:  # fmt: skip
+        """Save board settings for yourself (``mine``; None goes back to the default) or as
+        the project's default (``default``: its owner or a hub admin)."""
+        p = self.project(ref)
+        if which == "default":
+            self.update_project(p["key"], {"board": settings or {}}, by)
+        elif which == "mine":
+            cleaned = None if settings is None else self._board(settings, p["statuses"])
+            self.db.set_board_settings(p["id"], self.me(), cleaned)
+        else:
+            raise TrackerError('Save board settings as "mine" or "default".')
+        return self.board_settings(p["key"])
 
     def _field_defs(self, defs) -> list[dict]:
         if not isinstance(defs, list):

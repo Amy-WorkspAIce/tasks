@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getPref, isMe, person, setPref, type Api, type FieldDef, type Project, type Sprint, type Status, type Task } from "../api";
+import { getPref, isMe, person, setPref, type Api, type BoardSettings, type BoardView, type CardPart, type FieldDef, type Project, type Sprint, type Status, type Task } from "../api";
 import { Assignee, Due, Marks, PRIORITIES, PriorityMark, TypeMark } from "../components";
 import { Icon } from "../icons";
 
@@ -27,25 +27,152 @@ export const SORTS: [SortBy, string][] = [
 const PRIORITY_ORDER: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
 const TYPE_ORDER = ["story", "task", "bug", "epic"];
 const TYPE_NAMES: Record<string, string> = { story: "Stories", task: "Tasks", bug: "Bugs", epic: "Epics" };
-const DONE_SHOWN_DAYS = 14;
 const NONE = "__none";
 
-/** The board's grouping and sort, remembered per project. */
-export function useBoardView(projectKey: string) {
-  const [group, setGroupState] = useState<GroupBy>(() => (getPref(`board.${projectKey}.group`) as GroupBy) || "none");
-  const [sort, setSortState] = useState<SortBy>(() => (getPref(`board.${projectKey}.sort`) as SortBy) || "rank");
+export const CARD_PARTS: [CardPart, string][] = [
+  ["epic", "Epic"],
+  ["fields", "Custom fields"],
+  ["labels", "Labels"],
+  ["type", "Type"],
+  ["priority", "Priority"],
+  ["checklist", "Checklist progress"],
+  ["subtasks", "Subtask count"],
+  ["points", "Points"],
+  ["due", "Due date"],
+  ["assignee", "Assignee"],
+];
+
+const FALLBACK: BoardSettings = { hidden: [], group: "none", sort: "rank", done_days: 14, compact: false, card_hide: [] };
+
+/** The board's settings for you, saved on the server (so every device shows the same board):
+ * the project's default, with your own changes on top. */
+export function useBoardView(api: Api, projectKey: string, onError: (e: unknown) => void) {
+  const [view, setView] = useState<BoardView | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .boardSettings(projectKey)
+      .then(async (v) => {
+        // Grouping and sort used to be kept in this browser: carry them over once.
+        const group = getPref(`board.${projectKey}.group`) as GroupBy;
+        const sort = getPref(`board.${projectKey}.sort`) as SortBy;
+        if (!v.mine && ((group && group !== "none") || (sort && sort !== "rank"))) {
+          v = await api.setBoardSettings(projectKey, { ...(group ? { group } : {}), ...(sort ? { sort } : {}) });
+        }
+        setPref(`board.${projectKey}.group`, "");
+        setPref(`board.${projectKey}.sort`, "");
+        if (live) setView(v);
+      })
+      .catch(onError);
+    return () => {
+      live = false;
+    };
+  }, [api, projectKey, onError]);
+  const settings = view?.effective ?? FALLBACK;
+  async function save(change: Partial<BoardSettings> | null, which: "mine" | "default" = "mine") {
+    if (view && change) setView({ ...view, effective: { ...view.effective, ...change } });
+    try {
+      const body = which === "mine" && change ? { ...(view?.mine ?? {}), ...change } : change;
+      setView(await api.setBoardSettings(projectKey, body, which));
+    } catch (e) {
+      onError(e);
+    }
+  }
   return {
-    group,
-    sort,
-    setGroup: (g: GroupBy) => {
-      setPref(`board.${projectKey}.group`, g);
-      setGroupState(g);
-    },
-    setSort: (s: SortBy) => {
-      setPref(`board.${projectKey}.sort`, s);
-      setSortState(s);
-    },
+    view,
+    settings,
+    group: settings.group,
+    sort: settings.sort,
+    setGroup: (g: GroupBy) => void save({ group: g }),
+    setSort: (s: SortBy) => void save({ sort: s }),
+    save,
   };
+}
+
+/** The gear on the board: columns to show, and how cards look. */
+export function BoardMenu({ project, view, save }: { project: Project; view: BoardView | null; save: (c: Partial<BoardSettings> | null, which?: "mine" | "default") => Promise<void> }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    // Close on a click outside, or Escape.
+    const close = (e: Event) => {
+      const el = ref.current;
+      if (!el?.open) return;
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !el.contains(e.target as Node)) el.open = false;
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, []);
+  if (!view) return null;
+  const s = view.effective;
+  const hidden = s.hidden.length;
+  const toggleColumn = (id: string, show: boolean) => void save({ hidden: show ? s.hidden.filter((h) => h !== id) : [...s.hidden, id] });
+  const toggleCard = (part: CardPart, show: boolean) => void save({ card_hide: show ? s.card_hide.filter((p) => p !== part) : [...s.card_hide, part] });
+  const open = () => ref.current && (ref.current.open = true);
+  return (
+    <>
+      {hidden > 0 && (
+        <button className="chip hidden-chip" onPointerDown={(e) => e.stopPropagation()} onClick={open} title={project.statuses.filter((x) => s.hidden.includes(x.id)).map((x) => x.name).join(", ")}>
+          {hidden} hidden
+        </button>
+      )}
+      <details className="menu board-menu" ref={ref}>
+        <summary className="link" aria-label="Board settings" title="Board settings">
+          <Icon name="settings" />
+        </summary>
+        <div className="menu-items board-settings">
+          <strong className="small">Columns</strong>
+          {project.statuses.map((st) => {
+            const shown = !s.hidden.includes(st.id);
+            const last = shown && project.statuses.length - hidden <= 1;
+            return (
+              <label key={st.id} className="toggle small">
+                <input type="checkbox" checked={shown} disabled={last} onChange={(e) => toggleColumn(st.id, e.target.checked)} /> {st.name}
+              </label>
+            );
+          })}
+          <p className="muted small">Hidden columns only leave the board: their tasks still show in lists, search and Today.</p>
+          <label className="small board-days">
+            Show finished tasks for
+            <input type="number" min={0} max={365} value={s.done_days} onChange={(e) => void save({ done_days: Math.max(0, Math.min(365, Number(e.target.value) || 0)) })} />
+            days
+          </label>
+          <label className="toggle small">
+            <input type="checkbox" checked={s.compact} onChange={(e) => void save({ compact: e.target.checked })} /> Compact cards (title and key)
+          </label>
+          {!s.compact && (
+            <>
+              <strong className="small">On cards</strong>
+              <div className="card-parts">
+                {CARD_PARTS.map(([id, name]) => (
+                  <label key={id} className="toggle small">
+                    <input type="checkbox" checked={!s.card_hide.includes(id)} onChange={(e) => toggleCard(id, e.target.checked)} /> {name}
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="board-menu-foot">
+            {view.mine ? (
+              <button className="link small" onClick={() => void save(null)} title="Forget your own settings for this board">
+                Use the project's default
+              </button>
+            ) : (
+              <span className="muted small">Using the project's default</span>
+            )}
+            {view.can_set_default && view.mine && (
+              <button className="link small" onClick={() => void save(s, "default")} title="Everyone without their own settings sees this">
+                Make this the default
+              </button>
+            )}
+          </div>
+        </div>
+      </details>
+    </>
+  );
 }
 
 function compare(sort: SortBy) {
@@ -162,14 +289,13 @@ function laneFields(group: GroupBy, laneId: string): Partial<Task> | null {
   }
 }
 
-export function Board({ api, project, tasks, allTasks, sprint, group, sort, onError, openTask, reload }: {
+export function Board({ api, project, tasks, allTasks, sprint, settings, onError, openTask, reload }: {
   api: Api;
   project: Project;
   tasks: Task[];
   allTasks: Task[]; // unfiltered, to find epics
   sprint?: Sprint;
-  group: GroupBy;
-  sort: SortBy;
+  settings: BoardSettings;
   onError: (e: unknown) => void;
   openTask: (key: string) => void;
   reload: () => Promise<void>;
@@ -178,6 +304,23 @@ export function Board({ api, project, tasks, allTasks, sprint, group, sort, onEr
   const [over, setOver] = useState<{ lane: string; status: string; index: number } | null>(null);
   const [local, setLocal] = useState<Task[]>(tasks);
   const [adding, setAdding] = useState<{ lane: string; status: string } | null>(null);
+  const { group, sort, hidden, compact } = settings;
+  const off = new Set(settings.card_hide);
+  const statuses = project.statuses.filter((s) => !hidden.includes(s.id));
+  // A card that went into a hidden column (from its drawer, or Amy): say so, with an undo.
+  const [moved, setMoved] = useState<{ key: string; title: string; from: string; to: string } | null>(null);
+  const before = useRef(new Map<string, string>());
+  useEffect(() => {
+    const was = before.current;
+    for (const t of tasks) {
+      const old = was.get(t.id);
+      if (old && old !== t.status && hidden.includes(t.status) && !hidden.includes(old)) {
+        setMoved({ key: t.key, title: t.title, from: old, to: t.status });
+        setTimeout(() => setMoved((m) => (m?.key === t.key ? null : m)), 8000);
+      }
+    }
+    before.current = new Map(tasks.map((t) => [t.id, t.status]));
+  }, [tasks, hidden]);
   const collapseKey = `board.${project.key}.collapsed.${group}`;
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(JSON.parse(getPref(collapseKey) || "[]") as string[]));
   const cells = useRef<Record<string, HTMLDivElement | null>>({});
@@ -185,7 +328,7 @@ export function Board({ api, project, tasks, allTasks, sprint, group, sort, onEr
   useEffect(() => setCollapsed(new Set(JSON.parse(getPref(collapseKey) || "[]") as string[])), [collapseKey]);
 
   const doneIds = useMemo(() => new Set(project.statuses.filter((s) => s.category === "done").map((s) => s.id)), [project.statuses]);
-  const cutoff = Date.now() / 1000 - DONE_SHOWN_DAYS * 86400;
+  const cutoff = Date.now() / 1000 - settings.done_days * 86400;
   const shown = local.filter((t) => !doneIds.has(t.status) || sprint || (t.done_at ?? 0) > cutoff);
   const lanes = lanesFor(group, shown, allTasks, doneIds);
   const byId = useMemo(() => new Map(allTasks.map((t) => [t.id, t])), [allTasks]);
@@ -261,10 +404,24 @@ export function Board({ api, project, tasks, allTasks, sprint, group, sort, onEr
         }}
         onClick={() => openTask(t.key)}
       >
-        {epic && <span className="card-epic" title={`Epic ${epic.key}`}>{epic.title}</span>}
+        {epic && !compact && !off.has("epic") && <span className="card-epic" title={`Epic ${epic.key}`}>{epic.title}</span>}
         <span className="card-title">{t.title}</span>
-        <CardFields fields={project.fields ?? []} task={t} />
-        {t.labels.length > 0 && (
+        {compact ? (
+          <span className="card-foot">
+            <span className="task-key">{t.key}</span>
+          </span>
+        ) : (
+          cardBody(t, done)
+        )}
+      </button>
+    );
+  }
+
+  function cardBody(t: Task, done: boolean) {
+    return (
+      <>
+        {!off.has("fields") && <CardFields fields={project.fields ?? []} task={t} />}
+        {t.labels.length > 0 && !off.has("labels") && (
           <span className="card-labels">
             {t.labels.map((l) => (
               <span key={l} className="label">
@@ -275,21 +432,21 @@ export function Board({ api, project, tasks, allTasks, sprint, group, sort, onEr
         )}
         <span className="card-foot">
           <span className="task-key">{t.key}</span>
-          <TypeMark t={t.type} />
-          <PriorityMark p={t.priority} />
-          {t.checklist.length > 0 && (
+          {!off.has("type") && <TypeMark t={t.type} />}
+          {!off.has("priority") && <PriorityMark p={t.priority} />}
+          {t.checklist.length > 0 && !off.has("checklist") && (
             <span className="muted small">
               <Icon name="listTask" size={12} /> {t.checklist.filter((c) => c.done).length}/{t.checklist.length}
             </span>
           )}
-          {t.subtasks > 0 && <span className="muted small">{t.subtasks} sub</span>}
+          {t.subtasks > 0 && !off.has("subtasks") && <span className="muted small">{t.subtasks} sub</span>}
           <Marks task={t} done={done} />
-          {t.estimate !== null && <span className="points">{t.estimate}</span>}
+          {t.estimate !== null && !off.has("points") && <span className="points">{t.estimate}</span>}
           <span className="spacer" />
-          <Due due={t.due} done={done} />
-          <Assignee a={t.assignee} />
+          {!off.has("due") && <Due due={t.due} done={done} />}
+          {!off.has("assignee") && <Assignee a={t.assignee} />}
         </span>
-      </button>
+      </>
     );
   }
 
@@ -330,10 +487,10 @@ export function Board({ api, project, tasks, allTasks, sprint, group, sort, onEr
     );
   }
 
-  const cols = { gridTemplateColumns: `repeat(${project.statuses.length}, minmax(240px, 1fr))` };
+  const cols = { gridTemplateColumns: `repeat(${statuses.length}, minmax(240px, 1fr))` };
   const heads = (
     <div className="board-heads" style={cols}>
-      {project.statuses.map((s) => {
+      {statuses.map((s) => {
         const items = lanes.flatMap((l) => l.tasks).filter((t, i, all) => t.status === s.id && all.indexOf(t) === i);
         const points = items.reduce((n, t) => n + (t.estimate ?? 0), 0);
         return (
@@ -343,7 +500,7 @@ export function Board({ api, project, tasks, allTasks, sprint, group, sort, onEr
               {items.length}
               {points ? ` · ${points} pts` : ""}
             </span>
-            {s.category === "done" && !sprint && <span className="muted small" title={`Done in the last ${DONE_SHOWN_DAYS} days`}>· recent</span>}
+            {s.category === "done" && !sprint && <span className="muted small" title={`Done in the last ${settings.done_days} days`}>· recent</span>}
             {!grouped && (
               <button className="link small add-card" title={`Add to ${s.name}`} aria-label={`Add a task to ${s.name}`} onClick={() => setAdding({ lane: NONE, status: s.id })}>
                 <Icon name="plus" size={14} />
@@ -356,8 +513,27 @@ export function Board({ api, project, tasks, allTasks, sprint, group, sort, onEr
   );
 
   return (
-    <div className={`board ${grouped ? "grouped" : ""}`} role="list">
-      <div className="board-inner" style={{ minWidth: project.statuses.length * 252 }}>
+    <div className={`board ${grouped ? "grouped" : ""} ${compact ? "compact" : ""}`} role="list">
+      {moved && (
+        <div className="toast" role="status">
+          {moved.key} moved to {project.statuses.find((s) => s.id === moved.to)?.name ?? moved.to} (hidden).{" "}
+          <button
+            className="link"
+            onClick={async () => {
+              setMoved(null);
+              try {
+                await api.moveTask(moved.key, moved.from, null);
+                void reload();
+              } catch (e) {
+                onError(e);
+              }
+            }}
+          >
+            Undo
+          </button>
+        </div>
+      )}
+      <div className="board-inner" style={{ minWidth: statuses.length * 252 }}>
         {heads}
         {lanes.map((lane) => {
           const shut = grouped && collapsed.has(lane.id);
@@ -396,7 +572,7 @@ export function Board({ api, project, tasks, allTasks, sprint, group, sort, onEr
                       aria-label={`Add a task to ${lane.title}`}
                       onClick={() => {
                         if (shut) toggle(lane.id);
-                        setAdding({ lane: lane.id, status: project.statuses[0].id });
+                        setAdding({ lane: lane.id, status: statuses[0].id });
                       }}
                     >
                       <Icon name="plus" size={14} />
@@ -406,7 +582,7 @@ export function Board({ api, project, tasks, allTasks, sprint, group, sort, onEr
               )}
               {!shut && (
                 <div className="lane-row" style={cols}>
-                  {project.statuses.map((s) => cell(lane, s))}
+                  {statuses.map((s) => cell(lane, s))}
                 </div>
               )}
             </section>

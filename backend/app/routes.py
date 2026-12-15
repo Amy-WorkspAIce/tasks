@@ -17,6 +17,7 @@ from app.github import GitHubError
 from app.jira_import import MAX_CSV_BYTES, JiraError
 from app.notify import NotifyError
 from app.push import EVENT_TYPES, Push, PushError, clean_patterns, matches
+from app.scopes import SCOPES
 from app.security import require_api_key
 from app.service import ALL, Tracker, TrackerError
 from app.templates import Templates
@@ -109,6 +110,8 @@ async def me(request: Request) -> dict:
 class ServiceKeyScope(BaseModel):
     projects: list[str] = Field(min_length=1, max_length=200)  # project keys
     role: str = "editor"  # viewer or editor
+    # What it may do (GET /api/scopes); left out: reads for a viewer, everything for an editor
+    scopes: list[str] | None = Field(default=None, max_length=100)
 
 
 class NewServiceKey(ServiceKeyScope):
@@ -132,7 +135,7 @@ async def create_service_key(request: Request, body: NewServiceKey) -> dict:
     _admin(request)
     projects = _scope_projects(request, body.projects)
     key, info = _run(_access(request).create_service_key, body.name, projects, body.role,
-                     _actor(request))  # fmt: skip
+                     _actor(request), body.scopes)  # fmt: skip
     return {**info, "key": key}
 
 
@@ -140,7 +143,8 @@ async def create_service_key(request: Request, body: NewServiceKey) -> dict:
 async def set_service_key_scope(request: Request, key_id: str, body: ServiceKeyScope) -> dict:
     _admin(request)
     projects = _scope_projects(request, body.projects)
-    return _run(_access(request).set_service_scope, key_id, projects, body.role, _actor(request))
+    return _run(_access(request).set_service_scope, key_id, projects, body.role, _actor(request),
+                body.scopes)  # fmt: skip
 
 
 @router.post("/service-keys/{key_id}/rotate")
@@ -183,6 +187,26 @@ async def remove_hub_account(request: Request, account_id: str) -> Response:
     _hub_only(request)
     _run(_access(request).remove_hub_account, account_id)
     return Response(status_code=204)
+
+
+@router.get("/scopes")
+async def scopes() -> list[dict]:
+    """Everything a service account can be given, by area (also in the app's manifest)."""
+    return SCOPES.manifest()
+
+
+@router.get("/service-accounts/me")
+async def service_account_me(request: Request) -> dict:
+    """Who this key is and what it may do: ``scopes`` is null when nothing limits it (people,
+    the API key). Any key can ask this."""
+    actor = _actor(request)
+    projects = None
+    if actor.bot:
+        keys = [k for k in _access(request).service_keys() if k["name"] == actor.username]
+        projects = [p["key"] for k in keys for p in k["projects"]]
+    scopes = sorted(actor.scopes) if actor.scopes is not None else None
+    return {"username": actor.username, "role": actor.role, "app": "tasks", "scopes": scopes,
+            "projects": projects}  # fmt: skip
 
 
 @router.get("/users")
@@ -285,6 +309,24 @@ class ProjectPatch(BaseModel):
     fields: list[dict | str] | None = None  # custom field definitions
     github: list[str] | str | None = None  # owner/repo or owner, where its tasks are mentioned
     archived: bool | None = None
+    board: dict | None = None  # the board's default view (owner or hub admin), see board-settings
+
+
+class BoardSettingsIn(BaseModel):
+    settings: dict | None = None  # partial: hidden, group, sort, done_days, compact, card_hide
+    which: str = "mine"  # mine (None: back to the default) or default (owner or hub admin)
+
+
+@router.get("/projects/{ref}/board-settings")
+async def board_settings(request: Request, ref: str) -> dict:
+    """Your view of the project's board: ``default`` (the project's), ``mine`` (yours, or
+    null) and ``effective`` (what the board shows)."""
+    return _run(_t(request).board_settings, ref)
+
+
+@router.put("/projects/{ref}/board-settings")
+async def set_board_settings(request: Request, ref: str, body: BoardSettingsIn) -> dict:
+    return _run(_t(request).set_board_settings, ref, body.settings, body.which, _by(request))
 
 
 @router.get("/projects")

@@ -3,7 +3,7 @@ import { FromTemplate, TemplatesSettings } from "./Templates";
 import { CalendarView } from "./Calendar";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
-import { Board, GROUPS, SORTS, useBoardView, type GroupBy, type SortBy } from "./Board";
+import { Board, BoardMenu, GROUPS, SORTS, useBoardView, type GroupBy, type SortBy } from "./Board";
 import type { Route } from "../App";
 import { hm, person, type Api, type FieldDef, type Project, type Sprint, type SprintReport, type Status, type Task } from "../api";
 import { Burndown } from "../Burndown";
@@ -32,7 +32,7 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
   const [query, setQuery] = useState("");
   const [assignee, setAssignee] = useState("");
   const [sprintOnly, setSprintOnly] = useState(true);
-  const view = useBoardView(projectKey);
+  const view = useBoardView(api, projectKey, onError);
 
   const load = useCallback(async () => {
     try {
@@ -135,6 +135,7 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
               <input type="checkbox" checked={sprintOnly} onChange={(e) => setSprintOnly(e.target.checked)} /> Only {active.name}
             </label>
           )}
+          {tab === "board" && <BoardMenu project={project} view={view.view} save={view.save} />}
         </div>
       )}
 
@@ -144,8 +145,7 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
           project={project}
           tasks={active && sprintOnly ? filtered.filter((t) => t.sprint_id === active.id) : filtered}
           allTasks={tasks}
-          group={view.group}
-          sort={view.sort}
+          settings={view.settings}
           sprint={active && sprintOnly ? active : undefined}
           onError={onError}
           openTask={openTask}

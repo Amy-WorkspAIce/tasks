@@ -1,0 +1,123 @@
+"""What Tasks' service accounts may be given (AMY-116): every API route and MCP tool belongs
+to a scope. People and the API key aren't limited by scopes (projects and shares still are).
+A service account also needs its projects: a scope says *what* it may do, its projects *where*.
+"""
+
+from amy_common.scopes import ANY, NEVER, PUBLIC, TOOLS, Scope, ScopeMap
+
+SCOPES = ScopeMap(
+    [
+        Scope("tasks:read", "Read tasks", "Projects, tasks, comments, sprints, time, search"),
+        Scope("notes:read", "Read notes", "Notes and their history"),
+        Scope("activity:read", "Read activity", "Activity, live changes, notifications"),
+        Scope("tasks:write", "Change tasks", "Create, edit, move, complete, comment, log time"),
+        Scope("notes:write", "Change notes", "Create, edit and delete notes"),
+        Scope("attachments:write", "Add attachments", "Attach files to tasks, remove them"),
+        Scope("sprints:write", "Change sprints", "Plan, start and finish sprints"),
+        Scope("webhooks:write", "Manage webhooks", "See, add and remove webhooks"),
+        Scope(
+            "projects:admin",
+            "Manage projects",
+            "Create projects, change their settings, share them, import from Jira",
+        ),  # fmt: skip
+        Scope("ai:use", "Use writing help", "Break down, describe and plan with AI"),
+    ],
+    [
+        # Keys, tokens, accounts and the whole data: never for a service account.
+        ("* /api/service-keys*", NEVER),
+        ("* /api/backup*", NEVER),
+        ("* /api/export*", NEVER),
+        ("* /api/github", NEVER),
+        ("* /api/settings*", NEVER),
+        ("* /api/auth/sign-out", NEVER),
+        ("GET /api/service-accounts/me", ANY),
+        ("GET /api/scopes", ANY),
+        # No key at all
+        ("* /api/auth/hub", PUBLIC),
+        ("* /api/public/*", PUBLIC),
+        ("GET /mcp", PUBLIC),
+        ("POST /mcp", TOOLS),
+        # Projects
+        ("GET /api/projects/*/board-settings", "tasks:read"),
+        ("* /api/projects/*/board-settings", "projects:admin"),
+        ("GET /api/projects*", "tasks:read"),
+        ("POST /api/projects/*/sprints", "sprints:write"),
+        ("* /api/projects*", "projects:admin"),
+        ("GET /api/shares/*", "tasks:read"),
+        ("* /api/shares/*", "projects:admin"),
+        ("* /api/import/*", "projects:admin"),
+        ("* /api/forms*", "projects:admin"),
+        ("GET /api/templates*", "tasks:read"),
+        ("POST /api/templates/*/tasks", "tasks:write"),
+        ("* /api/templates*", "projects:admin"),
+        # Tasks
+        ("POST /api/tasks/*/attachments", "attachments:write"),
+        ("DELETE /api/tasks/*/attachments/*", "attachments:write"),
+        ("GET /api/tasks*", "tasks:read"),
+        ("* /api/tasks*", "tasks:write"),
+        ("POST /api/quick", "tasks:write"),
+        ("GET /api/sprints*", "tasks:read"),
+        ("* /api/sprints*", "sprints:write"),
+        ("GET /api/time", "tasks:read"),
+        ("GET /api/timer", "tasks:read"),
+        ("* /api/timer*", "tasks:write"),
+        ("GET /api/trash", "tasks:read"),
+        ("GET /api/search", "tasks:read"),
+        ("GET /api/shared", "tasks:read"),
+        ("GET /api/users", "tasks:read"),
+        ("GET /api/me", "tasks:read"),
+        ("GET /api/system", "tasks:read"),
+        # Notes
+        ("GET /api/notes*", "notes:read"),
+        ("* /api/notes*", "notes:write"),
+        # Activity, live changes, notifications
+        ("GET /api/activity", "activity:read"),
+        ("GET /api/events", "activity:read"),
+        ("GET /api/event-types", "activity:read"),
+        ("GET /api/stream", "activity:read"),
+        ("GET /api/notifications", "activity:read"),
+        ("* /api/notifications*", "activity:read"),  # marking them read
+        ("GET /api/watches", "activity:read"),
+        ("* /api/watches", "tasks:write"),
+        # Webhooks
+        ("* /api/webhooks*", "webhooks:write"),
+        ("* /api/deliveries/*", "webhooks:write"),
+        # Writing help
+        ("GET /api/ai/models", "ai:use"),
+        ("* /api/ai/*", "ai:use"),
+    ],
+    tools=[
+        ("list_notes", "notes:read"),
+        ("read_note", "notes:read"),
+        ("create_note", "notes:write"),
+        ("edit_note", "notes:write"),
+        ("delete_note", "notes:write"),
+        ("recent_activity", "activity:read"),
+        ("notifications", "activity:read"),
+        ("list_webhooks", "webhooks:write"),
+        ("create_webhook", "webhooks:write"),
+        ("delete_webhook", "webhooks:write"),
+        ("create_project", "projects:admin"),
+        ("update_project", "projects:admin"),
+        ("share", "projects:admin"),
+        ("create_sprint", "sprints:write"),
+        ("update_sprint", "sprints:write"),
+        ("attach_file", "attachments:write"),
+        ("my_day", "tasks:read"),
+        ("list_*", "tasks:read"),
+        ("get_task", "tasks:read"),
+        ("sprint_report", "tasks:read"),
+        ("create_tasks", "tasks:write"),
+        ("update_task", "tasks:write"),
+        ("complete_task", "tasks:write"),
+        ("add_comment", "tasks:write"),
+        ("delete_task", "tasks:write"),
+        ("link_tasks", "tasks:write"),
+        ("unlink_tasks", "tasks:write"),
+        ("log_time", "tasks:write"),
+        ("start_timer", "tasks:write"),
+        ("stop_timer", "tasks:write"),
+        ("watch", "tasks:write"),
+        ("unwatch", "tasks:write"),
+    ],
+)

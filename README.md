@@ -6,8 +6,23 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
-## Features (v0.15)
+## Features (v0.16)
 
+- **Board settings** (v0.16): the gear on the board picks which **columns** it shows (hide Done,
+  say), how long finished tasks stay, **compact cards**, and which parts cards show; group and
+  sort are saved with them. Settings are kept on the server, so every device shows the same
+  board. The project's owner (or a hub admin) sets its **default**; anyone can keep their own
+  and go back to the default later. A "N hidden" chip opens the menu, and a task moved into a
+  hidden column says so, with **Undo**. Hidden columns only leave the board: their tasks stay
+  in lists, search, Today and counts.
+- **Scopes for service accounts** (v0.16): every API route and Amy tool belongs to a scope
+  (`tasks:read`, `tasks:write`, `notes:read`, `projects:admin`...; the list is in
+  `amy-app.json` and `GET /api/scopes`). A service account only gets what its scopes allow, on
+  the projects it was given; key, account and backup routes are never open to one. A refusal
+  names the missing scope. Keys from before keep what their role allowed (viewer: reads;
+  editor: everything).
+- **Accounts on amy-common** (v0.16): sign-in, sessions, service keys and shares come from the
+  suite's shared `amy_common.identity` (as in Docs); the tables and data are unchanged.
 - **Calendar** (v0.12): each project has a **Calendar** tab, a month of its tasks by due date
   (the board's filters apply). Drag a task to another day to reschedule it, click to open it.
   Today is marked, overdue tasks have a red edge, finished ones are struck through, the active
@@ -162,9 +177,12 @@ only what they own or what was shared with them; the key sees everything:
 | POST | `/api/auth/hub` | `{token}` (from the hub's Open, `#amy-id=`): starts a session. No key needed. `POST /api/auth/sign-out` ends it. |
 | GET | `/api/me`, `/api/users` | Who you are (`username, role, owner, accounts, personal_project`); people who've signed in. |
 | GET/POST | `/api/service-keys` | (Admins) List service keys; create one `{name, projects: [keys], role: viewer\|editor}`: returns the `tsk_` key once. |
-| PUT/DELETE | `/api/service-keys/{id}` | Change its projects and role; revoke it (its bot loses all access). |
+| PUT/DELETE | `/api/service-keys/{id}` | Change its projects, role and `scopes`; revoke it (its bot loses all access). |
 | POST | `/api/service-keys/{id}/rotate` | A new key for the same bot; the old one stops working. |
-| PUT/DELETE | `/api/service-keys/hub/{id}` | (The hub, with the API key) Add or update a hub service account `{name, key_hash, grants: {projects?, role?}}`; remove it. |
+| PUT/DELETE | `/api/service-keys/hub/{id}` | (The hub, with the API key) Add or update a hub service account `{name, key_hash, grants: {projects?, role?, scopes?}}`; remove it. Unknown scopes come back in `notes`. |
+| GET | `/api/scopes` | Everything a service account can be given. |
+| GET | `/api/service-accounts/me` | Who this key is, its `scopes` (null: not limited) and projects. |
+| GET/PUT | `/api/projects/{key}/board-settings` | The board's view: `default`, `mine`, `effective`. PUT `{settings, which: mine\|default}`; `settings: null` goes back to the default. Settings: `hidden` (columns), `group`, `sort`, `done_days`, `compact`, `card_hide`. |
 | GET | `/api/shared` | Projects, tasks and notes others shared with you. |
 | GET/PUT/DELETE | `/api/shares/{project\|task\|note}/{ref}` | Who has it; `{username or "everyone", role: viewer\|editor}` to share; `?username=` to stop. |
 | POST | `/api/shares/{project\|note}/{ref}/transfer` | `{username}`: give it away (you stay an editor). |
