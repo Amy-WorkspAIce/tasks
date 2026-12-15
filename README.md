@@ -6,6 +6,17 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
+## Phones and customizing (v0.18)
+
+- **Phones:** the board shows one column at a time and snaps as you swipe; long project names
+  wrap; menus open as bottom sheets; the calendar lists the day you tap (with a date field to
+  move a task); every screen is checked at 360, 390 and 430 px wide (and sideways) in CI, with
+  screenshots kept as a build artifact (`frontend/e2e`, AMY-118).
+- **Drag and drop on phones:** hold a card for a moment, then drag it to another column or
+  day; the board scrolls when you reach its edge. The mouse works as before (AMY-84).
+- **Admins can turn parts off** in the Admin Dashboard (Apps → Customize): the calendar,
+  notes, activity and AI help (AMY-87).
+
 ## Features (v0.17)
 
 - **Notes for Home** (v0.17): `GET/PATCH/DELETE /api/files` lists the notes you can see, with

@@ -1,6 +1,6 @@
 [project]
 name = "amy-tasks"
-version = "0.17.0"
+version = "0.18.0"
 description = "Tasks: to-dos, a project tracker and notes for Amy-WorkspAIce."
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.11"

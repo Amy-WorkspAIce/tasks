@@ -4,6 +4,7 @@ import { ShareButton } from "./ShareViews";
 import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
 import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark, TypeMark } from "../components";
 import { Icon } from "../icons";
+import { useFeature } from "../suite/theme";
 
 type Props = {
   api: Api;
@@ -34,6 +35,7 @@ const REPEATS: [string, string][] = [
 
 /** A task's details, editable in place; every change saves straight away. */
 export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask, version }: Props) {
+  const aiOn = useFeature("ai"); // the admin can turn AI help off (AMY-87)
   const [task, setTask] = useState<TaskDetail | null>(null);
   const [sprints, setSprints] = useState<Sprint[]>([]);
   const [editingDesc, setEditingDesc] = useState(false);
@@ -231,20 +233,22 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
         <div className="section-head">
           <h3 className="label">Description</h3>
           <span className="head-actions">
-            <button
-              className="link small"
-              disabled={!!aiBusy}
-              title="Draft a description with acceptance criteria (AI)"
-              onClick={async () => {
-                const r = await ai("describe", () => api.aiDescribe(task.key));
-                if (r) {
-                  setDesc(r.description);
-                  setEditingDesc(true);
-                }
-              }}
-            >
-              <Icon name="sparkle" size={14} /> {aiBusy === "describe" ? "Writing…" : "Draft"}
-            </button>
+            {aiOn && (
+              <button
+                className="link small"
+                disabled={!!aiBusy}
+                title="Draft a description with acceptance criteria (AI)"
+                onClick={async () => {
+                  const r = await ai("describe", () => api.aiDescribe(task.key));
+                  if (r) {
+                    setDesc(r.description);
+                    setEditingDesc(true);
+                  }
+                }}
+              >
+                <Icon name="sparkle" size={14} /> {aiBusy === "describe" ? "Writing…" : "Draft"}
+              </button>
+            )}
             {!editingDesc && (
               <button className="link small" onClick={() => setEditingDesc(true)}>
                 <Icon name="edit" size={14} /> Edit
@@ -333,17 +337,19 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
       <section className="drawer-section">
         <div className="section-head">
           <h3 className="label">Subtasks {task.children.length > 0 && <span className="muted">{task.children.length}</span>}</h3>
-          <button
-            className="link small"
-            disabled={!!aiBusy}
-            title="Suggest subtasks (AI)"
-            onClick={async () => {
-              const r = await ai("breakdown", () => api.aiBreakdown(task.key));
-              if (r) setSuggested(r.subtasks.map((x) => ({ ...x, pick: true })));
-            }}
-          >
-            <Icon name="sparkle" size={14} /> {aiBusy === "breakdown" ? "Thinking…" : "Break down"}
-          </button>
+          {aiOn && (
+            <button
+              className="link small"
+              disabled={!!aiBusy}
+              title="Suggest subtasks (AI)"
+              onClick={async () => {
+                const r = await ai("breakdown", () => api.aiBreakdown(task.key));
+                if (r) setSuggested(r.subtasks.map((x) => ({ ...x, pick: true })));
+              }}
+            >
+              <Icon name="sparkle" size={14} /> {aiBusy === "breakdown" ? "Thinking…" : "Break down"}
+            </button>
+          )}
         </div>
         {suggested && (
           <div className="suggest">

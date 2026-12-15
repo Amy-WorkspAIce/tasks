@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { localToday, type Api, type Project, type Task } from "../api";
 import { Markdown, QuickAdd, statusOf, TaskRow } from "../components";
 import { Icon } from "../icons";
+import { useFeature } from "../suite/theme";
 
 type Props = {
   api: Api;
@@ -13,6 +14,7 @@ type Props = {
 
 /** The to-do list side: what's due for you (or Amy), grouped by when, with quick add. */
 export function TodayView({ api, projects, onError, openTask, version }: Props) {
+  const aiOn = useFeature("ai"); // the admin can turn AI help off (AMY-87)
   const [who, setWho] = useState<"me" | "amy">("me");
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [doneNow, setDoneNow] = useState<Set<string>>(new Set());
@@ -77,24 +79,24 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
           </p>
         </div>
         <div className="head-actions">
-        {who === "me" && (
-          <button
-            className="secondary"
-            disabled={planning}
-            title="Suggest an order for today (AI)"
-            onClick={async () => {
-              setPlanning(true);
-              try {
-                setPlan((await api.aiPlanDay()).plan);
-              } catch (e) {
-                onError(e);
-              } finally {
-                setPlanning(false);
-              }
-            }}
-          >
-            <Icon name="sparkle" /> {planning ? "Planning…" : "Plan my day"}
-          </button>
+        {who === "me" && aiOn && (
+            <button
+              className="secondary"
+              disabled={planning}
+              title="Suggest an order for today (AI)"
+              onClick={async () => {
+                setPlanning(true);
+                try {
+                  setPlan((await api.aiPlanDay()).plan);
+                } catch (e) {
+                  onError(e);
+                } finally {
+                  setPlanning(false);
+                }
+              }}
+            >
+              <Icon name="sparkle" /> {planning ? "Planning…" : "Plan my day"}
+            </button>
         )}
         <div className="segmented" role="group" aria-label="Whose tasks">
           <button className={who === "me" ? "active" : ""} onClick={() => setWho("me")}>

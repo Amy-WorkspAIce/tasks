@@ -10,6 +10,7 @@ import { Burndown } from "../Burndown";
 import { Markdown, QuickAdd, TaskRow } from "../components";
 import { Icon } from "../icons";
 import { NotesView } from "./NotesView";
+import { useFeature } from "../suite/theme";
 
 type Tab = "board" | "backlog" | "calendar" | "notes" | "settings";
 
@@ -27,6 +28,8 @@ type Props = {
 
 /** One project: a board by status, a backlog with sprints, its notes and its settings. */
 export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTask, onProjectChanged, version }: Props) {
+  const calendarOn = useFeature("calendar"); // parts the admin can turn off (AMY-87)
+  const notesOn = useFeature("notes");
   const [project, setProject] = useState<(Project & { sprints: Sprint[]; watching?: boolean; shared?: boolean }) | null>(null);
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [query, setQuery] = useState("");
@@ -84,8 +87,8 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
         <nav className="tabs" aria-label="Project views">
           {tabLink("board", "board", "Board")}
           {tabLink("backlog", "listTask", "Backlog")}
-          {tabLink("calendar", "calendar", "Calendar")}
-          {tabLink("notes", "note", "Notes")}
+          {calendarOn && tabLink("calendar", "calendar", "Calendar")}
+          {notesOn && tabLink("notes", "note", "Notes")}
           {(project.role === "owner" || project.role === "editor" || !project.role) && tabLink("settings", "settings", "Settings")}
         </nav>
       </header>

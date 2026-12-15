@@ -35,6 +35,28 @@
       "optional": true
     }
   },
+  "features": [
+    {
+      "id": "calendar",
+      "label": "Calendar",
+      "description": "The calendar tab in projects."
+    },
+    {
+      "id": "notes",
+      "label": "Notes",
+      "description": "Notes in the menu and in projects."
+    },
+    {
+      "id": "activity",
+      "label": "Activity",
+      "description": "The activity feed in the menu."
+    },
+    {
+      "id": "ai",
+      "label": "AI help",
+      "description": "Plan my day, Draft and Break down (needs the AI Platform)."
+    }
+  ],
   "available": true,
   "scopes": [
     {

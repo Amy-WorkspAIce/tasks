@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Api, AuthError, CLIENT, getApiKey, hm, isMe, person, setApiKey, setCurrentUser, type Me, type Project, type RunningTimer } from "./api";
-import { useSuiteTheme } from "./suite/theme";
+import { useFeature, useSuiteTheme } from "./suite/theme";
 import { follow } from "./events";
 import { Icon } from "./icons";
 import { SearchView, TrashView } from "./views/ListsView";
@@ -57,6 +57,9 @@ const browseKey = () => /^\/browse\/([A-Za-z][A-Za-z0-9_]*-\d+)\/?$/.exec(locati
 const taskParam = () => new URLSearchParams(location.search).get("task") ?? browseKey();
 
 export function App({ signInError = "" }: { signInError?: string }) {
+  // Parts the hub's admin can turn off (AMY-87).
+  const notesOn = useFeature("notes");
+  const activityOn = useFeature("activity");
   const [key, setKey] = useState(getApiKey);
   const [me, setMe] = useState<Me | null>(null);
   const api = useMemo(() => new Api(key), [key]);
@@ -230,8 +233,8 @@ export function App({ signInError = "" }: { signInError?: string }) {
         <SidebarTimer api={api} version={version} openTask={(k) => openTask(k)} onError={onError} />
         <nav>
           {navButton({ view: "today" }, "sun", "My day", route.view === "today")}
-          {navButton({ view: "notes" }, "note", "Notes", route.view === "notes")}
-          {navButton({ view: "activity" }, "pulse", "Activity", route.view === "activity")}
+          {notesOn && navButton({ view: "notes" }, "note", "Notes", route.view === "notes")}
+          {activityOn && navButton({ view: "activity" }, "pulse", "Activity", route.view === "activity")}
           {me?.accounts && !me.service && navButton({ view: "shared" }, "users", "Shared with me", route.view === "shared")}
         </nav>
         <div className="side-head">
