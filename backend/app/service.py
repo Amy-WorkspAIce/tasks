@@ -511,6 +511,7 @@ class Tracker:
             **t,
             "repeat_text": recur.describe(t.get("repeat")),
             "relations": self.relations(t),
+            "aliases": self.db.aliases(t["id"]),
             "time_entries": self.db.time_entries(t["id"]),
             "comments": self.db.comments(t["id"]),
             "attachments": self.attachments.list(t["id"]) if self.attachments else [],

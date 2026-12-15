@@ -194,6 +194,14 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
             <span className="muted">/</span>
             <TypeMark t={task.type} />
             <span className="task-key">{task.key}</span>
+            {(() => {
+              const old = (task.aliases ?? []).filter((a) => a.toUpperCase() !== task.key.toUpperCase());
+              return old.length > 0 && (
+                <span className="muted small" title="Its old key (from Jira) still finds it">
+                  was {old.join(", ")}
+                </span>
+              );
+            })()}
           </nav>
           <span className="spacer" />
           {readOnly && <span className="role-badge">View only</span>}
@@ -480,7 +488,9 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
               <strong>{whoDid(a.author)}</strong>{" "}
               {a.field === "created"
                 ? "created this task"
-                : a.field === "attachment"
+                : a.field === "imported"
+                  ? `imported this task from ${a.new}`
+                  : a.field === "attachment"
                   ? a.new ? `attached ${a.new}` : `removed the attachment ${a.old}`
                   : a.field === "description" || a.old === null && a.new === null
                   ? `changed the ${FIELD_NAMES[a.field] ?? a.field}`

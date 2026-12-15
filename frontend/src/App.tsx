@@ -52,7 +52,9 @@ function pathOf(r: Route): string {
   }
 }
 
-const taskParam = () => new URLSearchParams(location.search).get("task");
+// /browse/PH-12 (a Jira link with this site's address) opens the task with that Jira key.
+const browseKey = () => /^\/browse\/([A-Za-z][A-Za-z0-9_]*-\d+)\/?$/.exec(location.pathname)?.[1] ?? null;
+const taskParam = () => new URLSearchParams(location.search).get("task") ?? browseKey();
 
 export function App({ signInError = "" }: { signInError?: string }) {
   const [key, setKey] = useState(getApiKey);
@@ -71,6 +73,8 @@ export function App({ signInError = "" }: { signInError?: string }) {
   const [reminders, setReminders] = useState<{ key: string; title: string; due?: string | null }[]>([]);
 
   useEffect(() => {
+    const jira = browseKey();
+    if (jira) history.replaceState(null, "", `/?task=${encodeURIComponent(jira)}`);
     fetch("/health")
       .then((r) => r.json())
       .then((h) => setAppVersion(h.version ?? ""))

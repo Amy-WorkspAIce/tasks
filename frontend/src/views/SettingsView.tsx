@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getPref, setPref, type Api, type AppSettings, type GitHubStatus, type SystemInfo } from "../api";
 import { SuiteThemeNote, useSuiteTheme } from "../suite/theme";
+import { JiraImport } from "./JiraImport";
 import { PushSettings } from "./PushViews";
 import { ServiceKeys } from "./ServiceKeys";
 
@@ -65,6 +66,7 @@ export function SettingsView({ api, onSignOut }: { api: Api; onSignOut: () => vo
       </section>
 
       <GitHubSettings api={api} />
+      <JiraImport api={api} />
       <PushSettings api={api} />
       <ServiceKeys api={api} />
 

@@ -125,6 +125,15 @@ export class Api {
   setGithubToken = (token: string) => this.send<GitHubStatus>("PUT", "/api/github", { token });
   clearGithubToken = () => this.send<GitHubStatus>("DELETE", "/api/github");
   taskGithub = (key: string) => this.request<GitHubLinks>(`/api/tasks/${key}/github`);
+  jiraProjects = (site: JiraSite) => this.send<JiraPreview>("POST", "/api/import/jira/projects", site);
+  jiraCsv = async (file: File) => {
+    const form = new FormData();
+    form.append("file", file, file.name || "jira.csv");
+    return (await (await this.raw("/api/import/jira/csv", { method: "POST", body: form })).json()) as JiraPreview;
+  };
+  startJiraImport = (body: { cloud?: JiraSite; file?: string; projects: { jira: string; key: string }[]; attachments: boolean }) =>
+    this.send<JiraJob>("POST", "/api/import/jira", body);
+  jiraJob = (id: string) => this.request<JiraJob>(`/api/import/jira/${id}`);
   attach = async (key: string, file: File) => {
     const form = new FormData();
     form.append("file", file, file.name || "pasted-image.png");
@@ -428,6 +437,24 @@ export async function publicForm<T>(path: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
+export type JiraSite = { site: string; email: string; token: string };
+export type JiraPreview = {
+  source: string;
+  file?: string; // a CSV, kept for an hour
+  // key: the Jira key; suggested: the key to give it here (where it went before, if resume)
+  projects: { key: string; name: string; issues?: number; statuses?: string[]; suggested: string; resume: boolean }[];
+};
+export type JiraJob = {
+  id: string;
+  state: "running" | "done" | "failed";
+  step: string;
+  done: number;
+  total: number;
+  projects: { jira: string; key: string; name: string; imported: number; skipped: number }[];
+  warnings: string[];
+  kept_names: string[];
+  error: string;
+};
 export type GitHubStatus = { token_set: boolean; login: string | null; source: "env" | "ui" | null };
 export type GitHubLinks = {
   sources: string[];
@@ -449,6 +476,7 @@ export type TaskDetail = Task & {
   sprint: Sprint | null;
   repeat_text: string;
   relations: { id: string; relation: string; task: Brief }[];
+  aliases?: string[]; // old keys that still find it (its Jira key)
   time_entries: TimeEntry[];
   watchers?: string[];
   watching?: boolean;

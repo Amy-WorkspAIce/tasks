@@ -124,6 +124,13 @@ CREATE TABLE IF NOT EXISTS time_entries (
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS time_by_task ON time_entries(task_id);
+CREATE TABLE IF NOT EXISTS task_aliases (
+    alias TEXT PRIMARY KEY COLLATE NOCASE,  -- an old key that still opens the task (PH-12 in Jira)
+    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    source TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS task_aliases_by_task ON task_aliases(task_id);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -292,7 +299,15 @@ class Database:
                     f"{self.TASK_SELECT} WHERE p.key = ? COLLATE NOCASE AND t.number = ? {gone}",
                     (key, int(num)),
                 )
+        if row is None and ref:  # a key it had elsewhere, like its Jira key (AMY-57)
+            alias = self.one("SELECT task_id FROM task_aliases WHERE alias = ?", (ref,))
+            if alias:
+                row = self.one(f"{self.TASK_SELECT} WHERE t.id = ? {gone}", (alias["task_id"],))
         return row
+
+    def aliases(self, tid: str) -> list[str]:
+        return [r["alias"] for r in self.rows(
+            "SELECT alias FROM task_aliases WHERE task_id = ? ORDER BY created_at", (tid,))]  # fmt: skip
 
     def find_tasks(self, where: list[str], params: list, order: str, limit: int) -> list[dict]:
         clause = " AND ".join(["t.deleted_at IS NULL", *where])

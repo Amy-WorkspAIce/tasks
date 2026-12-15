@@ -768,3 +768,20 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
   min-height: 60px;
   background: var(--night-200);
 }
+
+/* Settings → Import from Jira */
+.jira-import .segmented { margin-bottom: var(--space-3); }
+.jira-form { display: flex; flex-direction: column; gap: var(--space-2); max-width: 460px; }
+.jira-form label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.jira-form label.button { flex-direction: row; align-self: flex-start; cursor: pointer; border: 1px solid var(--line-strong); padding: var(--space-2) var(--space-3); font-weight: 600; background: var(--night-200); }
+.jira-form button { align-self: flex-start; }
+.jira-projects { list-style: none; margin: var(--space-2) 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.jira-projects li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.jira-projects label { display: flex; align-items: center; gap: var(--space-2); }
+.jira-key input { width: 7em; text-transform: uppercase; }
+.jira-import label.jira-check { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; }
+.jira-import .jira-row { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.jira-job progress { width: 100%; max-width: 460px; }
+@media (max-width: 640px) {
+  .jira-projects li { flex-direction: column; align-items: flex-start; }
+}

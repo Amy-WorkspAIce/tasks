@@ -14,6 +14,7 @@ from app.access import ITEM_TYPES, Access, AccessError, Actor
 from app.assist import AssistError
 from app.attachments import AttachmentError
 from app.github import GitHubError
+from app.jira_import import MAX_CSV_BYTES, JiraError
 from app.notify import NotifyError
 from app.push import EVENT_TYPES, Push, PushError, clean_patterns, matches
 from app.security import require_api_key
@@ -653,6 +654,74 @@ async def attach(request: Request, ref: str, file: UploadFile) -> dict:
     t._changed("task", "changed", task, by, _client(request), types=["task.attached"],
                extra={"attachment": {"id": a["id"], "name": a["name"], "size": a["size"]}})  # fmt: skip
     return a
+
+
+# ---- import from Jira (AMY-57) ----
+
+
+class JiraSite(BaseModel):
+    site: str = Field(max_length=300)
+    email: str = Field(max_length=300)
+    token: str = Field(max_length=2000)
+
+
+class JiraPlanItem(BaseModel):
+    jira: str = Field(max_length=40)  # the Jira project key
+    key: str = Field(default="", max_length=10)  # the Tasks key to give it
+    name: str = Field(default="", max_length=120)
+
+
+class JiraImport(BaseModel):
+    cloud: JiraSite | None = None  # import over the API...
+    file: str | None = Field(default=None, max_length=40)  # ...or from a CSV sent before
+    projects: list[JiraPlanItem] = Field(max_length=100)
+    attachments: bool = True
+    people: dict[str, str] = Field(default_factory=dict)  # Jira name -> username here
+
+
+def _jira(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except JiraError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+@router.post("/import/jira/projects")
+async def jira_projects(request: Request, body: JiraSite) -> dict:
+    """The projects on a Jira Cloud site, each with the Tasks key it would get. The token is
+    used for this call only."""
+    try:
+        return await request.app.state.jira.preview_cloud(body.site, body.email, body.token)
+    except JiraError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+@router.post("/import/jira/csv")
+async def jira_csv(request: Request, file: UploadFile) -> dict:
+    """Read a Jira CSV export (multipart field "file"): the projects in it. Import them with
+    POST /api/import/jira and the returned "file" within an hour."""
+    data = await file.read(MAX_CSV_BYTES + 1)
+    return await asyncio.to_thread(_jira, request.app.state.jira.stage_csv, data, _by(request))
+
+
+@router.post("/import/jira", status_code=202)
+async def jira_import(request: Request, body: JiraImport) -> dict:
+    """Start importing; follow it with GET /api/import/jira/{id}."""
+    if (body.cloud is None) == (body.file is None):
+        raise HTTPException(400, 'Give either "cloud" (site, email, token) or a CSV "file".')
+    job = _jira(request.app.state.jira.start, _by(request),
+                [p.model_dump() for p in body.projects],
+                cloud=body.cloud.model_dump() if body.cloud else None, file=body.file,
+                attachments=body.attachments, people=body.people)  # fmt: skip
+    return job.public()
+
+
+@router.get("/import/jira/{jid}")
+async def jira_job(request: Request, jid: str) -> dict:
+    job = request.app.state.jira.job(jid)
+    if job is None or (job.by != _by(request) and not _actor(request).admin):
+        raise HTTPException(404, "No such import.")
+    return job.public()
 
 
 @router.get("/tasks/{ref}/attachments/{aid}")

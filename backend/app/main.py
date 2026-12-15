@@ -21,6 +21,7 @@ from app.attachments import Attachments
 from app.config import Settings, get_settings
 from app.db import Database
 from app.github import GitHub
+from app.jira_import import Importer
 from app.notify import Notifier, NotifyError
 from app.push import Push
 from app.security import load_or_create_api_key
@@ -64,6 +65,9 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.github = GitHub(settings.data_dir, app.state.http, settings.github_token)
     app.state.tracker.attachments = Attachments(
         app.state.tracker.db, settings.data_dir / "attachments", settings.max_upload_mb << 20
+    )
+    app.state.jira = Importer(
+        app.state.tracker, app.state.tracker.attachments, settings.max_upload_mb << 20
     )
     events = app.state.tracker.events
     app.state.push = Push(app.state.tracker.db, app.state.tracker.settings, events.publish,

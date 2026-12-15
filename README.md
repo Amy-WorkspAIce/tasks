@@ -6,7 +6,7 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
-## Features (v0.13)
+## Features (v0.15)
 
 - **Calendar** (v0.12): each project has a **Calendar** tab, a month of its tasks by due date
   (the board's filters apply). Drag a task to another day to reschedule it, click to open it.
@@ -107,6 +107,13 @@ plans, updates and checks off your work. Everything Amy changes shows in the tas
   subtasks), checklist, comments and an activity log of every change.
 - **Notes**: Markdown pages, on their own or in a project, pinned, saved as you type, with
   history. Task keys in notes (WEB-12) link to the task.
+- **Import from Jira** (Settings): projects with their statuses, epics, issues and sub-tasks,
+  comments, links, sprints, story points and (from Jira Cloud) attachments, from a Jira Cloud
+  site (email and API token, used only while it runs) or a CSV export ("Export Excel CSV (all
+  fields)", for Jira Server and Data Center too). Issues keep their numbers, and their Jira keys
+  stay as aliases: `PH-12` in the API and Amy's tools, and `/browse/PH-12` on this site, still
+  find the task under any project key. Running it again picks up where it stopped. People
+  with an account of the same name get their tasks; others keep their Jira name.
 - **Search** across tasks and notes; **trash** keeps deleted ones for 30 days. Live: changes
   from Amy or another tab show up right away.
 - **Amy's tools (MCP)** at `/mcp`: `my_day`, `list_projects`, `create_project`, `list_tasks`,
@@ -166,6 +173,10 @@ only what they own or what was shared with them; the key sees everything:
 | GET/POST | `/api/projects/{key}/sprints` | Sprints (`?closed=true` includes finished ones); plan one. |
 | PATCH | `/api/sprints/{id}` | Rename, re-date, `state: active` (start) or `closed` (complete, `move_open_to`). |
 | GET/POST | `/api/tasks` | Find (`project, status, assignee, sprint=id\|active\|backlog, q, due=overdue\|today\|week\|none, label, priority, parent, blocked, field.<name>=value, include_done`) or create. |
+| POST | `/api/import/jira/projects` | `{site, email, token}`: the projects on a Jira Cloud site, each with the key it would get here (`suggested`; `resume` if imported before). |
+| POST | `/api/import/jira/csv` | A Jira CSV export (multipart `file`): its projects, and a `file` id to import within an hour. |
+| POST | `/api/import/jira` | `{cloud: {site, email, token} \| file, projects: [{jira, key}], attachments?, people?: {jira name: username}}`: starts an import (202). |
+| GET | `/api/import/jira/{id}` | How it's going: `state` (running, done, failed), `done`/`total`, per-project counts, `warnings`, `kept_names`. |
 | POST | `/api/quick` | `{text, project?}`: quick add. |
 | GET/PATCH/DELETE | `/api/tasks/{key}` | Details (comments, activity, subtasks), change fields, move to trash (`?forever=true` from the trash). |
 | POST | `/api/tasks/{key}/move` | `{status, after}`: place on the board after another task (top if null). |
