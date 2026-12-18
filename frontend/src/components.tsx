@@ -170,7 +170,6 @@ export function Markdown({
   const ref = useRef<HTMLDivElement>(null);
   const html = useMemo(() => render(text), [text]);
 
-  // ![caption](attachment:<id>) images: fetched with the API key, shown from object URLs.
   useEffect(() => {
     const imgs = Array.from(ref.current?.querySelectorAll<HTMLImageElement>("img[data-attachment]") ?? []);
     if (!imgs.length) return;
@@ -218,7 +217,6 @@ export function Markdown({
           if (attachments) void openBlob(attachments(file.dataset.attachmentLink!), file.textContent || "file");
           return;
         }
-        // Click a picture to see it full size.
         if (el instanceof HTMLImageElement && el.dataset.attachment && attachments) void openBlob(attachments(el.dataset.attachment), el.alt || "image");
       }}
       dangerouslySetInnerHTML={{ __html: html }}

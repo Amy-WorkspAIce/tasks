@@ -41,7 +41,6 @@ def test_tasks_board_and_activity(client):
     assert (a["key"], b["key"], c["key"]) == ("WEB-1", "WEB-2", "WEB-3")
     assert a["labels"] == ["ui", "design"] and a["status"] == "todo" and c["status"] == "doing"
 
-    # New tasks go to the top of their column; moving places them after another.
     todo = get(client, "/api/tasks?project=WEB&status=todo").json()
     assert [t["key"] for t in todo] == ["WEB-2", "WEB-1"]
     moved = post(client, "/api/tasks/WEB-2/move", {"status": "todo", "after": "WEB-1"}).json()
@@ -56,7 +55,6 @@ def test_tasks_board_and_activity(client):
         "WEB-3",
     ]
 
-    # Done sets done_at; reopening clears it.
     done = post(client, "/api/tasks/WEB-1/complete").json()
     assert done["status"] == "done" and done["done_at"]
     assert post(client, "/api/tasks/WEB-1/complete?done=false").json()["done_at"] is None
@@ -70,18 +68,15 @@ def test_tasks_board_and_activity(client):
     assert fields[:2] == ["assignee", "checklist"] or set(fields[:2]) == {"assignee", "checklist"}
     assert "status" in fields and fields[-1] == "created"
 
-    # Subtasks, and no loops.
     sub = post(
         client, "/api/tasks", {"project": "WEB", "title": "Logo", "parent_id": "WEB-1"}
     ).json()
     assert get(client, "/api/tasks/WEB-1").json()["children"][0]["key"] == sub["key"]
     assert patch(client, "/api/tasks/WEB-1", {"parent_id": sub["key"]}).status_code == 400
 
-    # Comments.
     assert post(client, "/api/tasks/WEB-1/comments", {"body": "Looks good"}).status_code == 201
     assert get(client, "/api/tasks/WEB-1").json()["comments"][0]["body"] == "Looks good"
 
-    # Mistakes.
     assert (
         patch(client, "/api/tasks/WEB-1", {"status": "Blocked"})
         .json()["detail"]
@@ -148,7 +143,7 @@ def test_sprints(client):
     assert closed["state"] == "closed"
     b = get(client, "/api/tasks/APP-2").json()
     assert b["sprint_id"] == s2["id"]
-    assert get(client, "/api/tasks/APP-1").json()["sprint_id"] == s1["id"]  # done tasks stay
+    assert get(client, "/api/tasks/APP-1").json()["sprint_id"] == s1["id"]
     assert [s["name"] for s in get(client, "/api/projects/APP/sprints").json()] == ["APP Sprint 2"]
 
 
@@ -165,12 +160,12 @@ def test_project_statuses(client):
         ("doing", "doing"),
         ("shipped", "done"),
     ]
-    assert get(client, "/api/tasks/OPS-1").json()["status"] == "backlog"  # its status went away
+    assert get(client, "/api/tasks/OPS-1").json()["status"] == "backlog"
     assert patch(client, "/api/projects/OPS", {"statuses": ["A", "B"]}).status_code == 400
 
 
 def test_quick_add(client):
-    today = dt.date(2026, 11, 27)  # a Friday
+    today = dt.date(2026, 11, 27)
     q = quick.parse("Call the bank tomorrow !high #finance @amy +HOME", today)
     assert q == {"title": "Call the bank", "priority": "high", "labels": ["finance"], "assignee": "amy",
                  "project": "HOME", "due": "2026-11-28"}  # fmt: skip
@@ -200,7 +195,7 @@ def test_notes(client):
     n = post(client, "/api/notes", {"title": "Ideas", "body": "See ME-1"}).json()
     p = patch(client, f"/api/notes/{n['id']}", {"body": "See ME-1 and ME-2", "pinned": True}).json()
     assert p["version"] == 2 and p["pinned"]
-    assert len(get(client, f"/api/notes/{n['id']}/revisions").json()) == 1  # quick edits coalesce
+    assert len(get(client, f"/api/notes/{n['id']}/revisions").json()) == 1
     assert [x["title"] for x in get(client, "/api/notes?q=ME-2").json()] == ["Ideas"]
     found = get(client, "/api/search?q=ideas").json()
     assert found["notes"][0]["id"] == n["id"]

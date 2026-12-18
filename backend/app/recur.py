@@ -83,7 +83,7 @@ def step(rule: dict, base: dt.date) -> dt.date:
         if not days:
             return base + dt.timedelta(weeks=every)
         later = [d for d in days if d > base.weekday()]
-        if later:  # another chosen day in the same week
+        if later:
             return base + dt.timedelta(days=later[0] - base.weekday())
         monday = base - dt.timedelta(days=base.weekday())
         return monday + dt.timedelta(weeks=every, days=days[0])
@@ -97,7 +97,7 @@ def next_due(rule: dict, due: dt.date | None, done_on: dt.date, today: dt.date) 
     if rule.get("from") == "done" or due is None:
         return step(rule, done_on)
     nxt = step(rule, due)
-    for _ in range(2000):  # on schedule: skip the ones already past
+    for _ in range(2000):
         if nxt > today:
             break
         nxt = step(rule, nxt)

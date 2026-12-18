@@ -30,9 +30,6 @@ def get(c, path):
     return c.get(path, headers=AUTH)
 
 
-# ---- recurrence ----
-
-
 @pytest.mark.parametrize(
     ("rule", "base", "expected"),
     [
@@ -42,12 +39,12 @@ def get(c, path):
             {"unit": "week", "every": 1, "days": [0, 4]},
             D(2026, 11, 23),
             D(2026, 11, 27),
-        ),  # Mon -> Fri
+        ),
         (
             {"unit": "week", "every": 1, "days": [0, 4]},
             D(2026, 11, 27),
             D(2026, 11, 30),
-        ),  # Fri -> Mon
+        ),
         ({"unit": "week", "every": 2, "days": [0]}, D(2026, 11, 23), D(2026, 12, 7)),
         ({"unit": "week", "every": 1, "days": [0, 1, 2, 3, 4]}, D(2026, 11, 27), D(2026, 11, 30)),
         ({"unit": "month", "every": 1, "monthday": 31}, D(2026, 1, 31), D(2026, 2, 28)),
@@ -63,7 +60,6 @@ def test_recurrence_steps(rule, base, expected):
 
 def test_recurrence_schedule_and_words():
     weekly = recur.normalize("every monday")
-    # On schedule: a late finish skips to the next Monday after today.
     assert recur.next_due(weekly, D(2026, 11, 2), D(2026, 11, 27), D(2026, 11, 27)) == D(
         2026, 11, 30
     )
@@ -86,22 +82,20 @@ def test_recurrence_schedule_and_words():
 
 
 def test_quick_add_repeat_and_reminders():
-    now = dt.datetime(2026, 11, 27, 10, 0)  # a Friday morning
+    now = dt.datetime(2026, 11, 27, 10, 0)
     q = quick.parse("Gym every monday and thursday at 7am #health", now=now)
     assert q["repeat"]["days"] == [0, 3] and q["due"] == "2026-11-30" and q["labels"] == ["health"]
     assert q["remind_at"] == "2026-11-30T07:00" and q["title"] == "Gym"
     q = quick.parse("Pay rent every month on the 1st remind 9am", now=now)
     assert q["due"] == "2026-12-01" and q["remind_at"] == "2026-12-01T09:00"
-    assert (
-        quick.parse("Call mom remind 8am", now=now)["remind_at"] == "2026-11-28T08:00"
-    )  # passed: tomorrow
+    assert quick.parse("Call mom remind 8am", now=now)["remind_at"] == "2026-11-28T08:00"
     assert quick.parse("Call mom remind 5pm", now=now)["remind_at"] == "2026-11-27T17:00"
     assert quick.parse("Standup daily at 9:30", now=now)["repeat"] == {
         "unit": "day",
         "every": 1,
         "from": "due",
     }
-    q = quick.parse("Meet at the cafe", now=now)  # "at" without a time isn't a reminder
+    q = quick.parse("Meet at the cafe", now=now)
     assert "remind_at" not in q and q["title"] == "Meet at the cafe"
 
 
@@ -124,19 +118,14 @@ def test_completing_a_recurring_task_schedules_the_next(client):
     assert nxt["remind_at"] == f"{(today + dt.timedelta(days=3)).isoformat()}T08:00"
     assert all(not c["done"] for c in nxt["checklist"]) and nxt["series_id"] == t["id"]
     assert nxt["repeat_text"] == "every 3 days after done"
-    # Reopening and finishing again doesn't make another.
     post(client, "/api/tasks/ME-1/complete?done=false")
     post(client, "/api/tasks/ME-1/complete")
     assert get(client, "/api/tasks/ME-3").status_code == 404
-    # Stopping the repeat.
     assert patch(client, "/api/tasks/ME-2", {"repeat": None}).json()["repeat"] is None
     assert patch(client, "/api/tasks/ME-2", {"repeat": "sometimes"}).status_code == 400
 
     q = post(client, "/api/quick", {"text": "Report every friday"}).json()
     assert q["repeat"]["days"] == [4]
-
-
-# ---- reminders ----
 
 
 @pytest.fixture
@@ -186,16 +175,13 @@ def test_reminders_and_ntfy(wired):
     )
     post(c, "/api/tasks", {"project": "ME", "title": "Later", "remind_at": "2026-11-27T15:00"})
 
-    # Before the time: nothing; at the time: once, as an event (no ntfy set yet).
     assert asyncio.run(notifier.tick(dt.datetime(2026, 11, 27, 8, 59)))["reminders"] == []
     assert asyncio.run(notifier.tick(dt.datetime(2026, 11, 27, 9, 0)))["reminders"] == ["ME-1"]
     assert asyncio.run(notifier.tick(dt.datetime(2026, 11, 27, 9, 1)))["reminders"] == []
     assert not [r for r in c.sent if r.url.host == "ntfy.example"]
-    # Done tasks don't remind.
     post(c, "/api/tasks/ME-2/complete")
     assert asyncio.run(notifier.tick(dt.datetime(2026, 11, 27, 16, 0)))["reminders"] == []
 
-    # Settings: ntfy topic and token (write-only), test push, bad addresses.
     s = c.put("/api/settings", headers=AUTH, json={"ntfy_url": "https://ntfy.example/my-tasks", "ntfy_token": "tk_secret",
                                                    "app_url": "http://nas:8530"}).json()  # fmt: skip
     assert s["ntfy_token_set"] and "ntfy_token" not in s
@@ -203,7 +189,6 @@ def test_reminders_and_ntfy(wired):
     assert c.sent[-1].headers["authorization"] == "Bearer tk_secret"
     assert c.put("/api/settings", headers=AUTH, json={"ntfy_url": "ftp://x"}).status_code == 400
 
-    # Snooze puts it back in the queue; the push carries the title and a link back.
     post(c, "/api/tasks/ME-1/snooze", {"minutes": 10})
     remind = get(c, "/api/tasks/ME-1").json()["remind_at"]
     at = dt.datetime.fromisoformat(remind)
@@ -214,7 +199,6 @@ def test_reminders_and_ntfy(wired):
     tomorrow = post(c, "/api/tasks/ME-1/snooze", {"until": "tomorrow"}).json()
     assert tomorrow["remind_at"].endswith("T09:00") and not tomorrow["reminded"]
 
-    # A failing ntfy doesn't stop reminders.
     c.put("/api/settings", headers=AUTH, json={"ntfy_url": "https://ntfy.bad/t"})
     assert post(c, "/api/settings/ntfy/test").status_code == 502
 
@@ -247,12 +231,7 @@ def test_daily_digest(wired):
     assert asyncio.run(notifier.tick(morning))["digest"] is None
     out = asyncio.run(notifier.tick(morning + dt.timedelta(minutes=1)))["digest"]
     assert "Overdue (1)" in out and "Late thing" in out and "Amy's thing" not in out
-    assert (
-        asyncio.run(notifier.tick(morning + dt.timedelta(minutes=5)))["digest"] is None
-    )  # once a day
-
-
-# ---- time ----
+    assert asyncio.run(notifier.tick(morning + dt.timedelta(minutes=5)))["digest"] is None
 
 
 def test_timers_and_time_logs(client):
@@ -260,13 +239,12 @@ def test_timers_and_time_logs(client):
     post(client, "/api/tasks", {"project": "ME", "title": "Review"})
     started = post(client, "/api/tasks/ME-1/timer").json()
     assert started["key"] == "ME-1" and get(client, "/api/timer").json()["running"]["key"] == "ME-1"
-    # Make it look like it ran for half an hour.
     with client.app.state.tracker.db.connect() as db:
         db.execute(
             "UPDATE time_entries SET start = ? WHERE id = ?", (time.time() - 1800, started["id"])
         )
     switched = post(client, "/api/tasks/ME-2/timer").json()
-    assert switched["stopped"]["task_id"] == started["task_id"]  # one timer at a time
+    assert switched["stopped"]["task_id"] == started["task_id"]
     stopped = post(client, "/api/timer/stop").json()["stopped"]
     assert stopped["key"] == "ME-2" and get(client, "/api/timer").json()["running"] is None
     assert post(client, "/api/timer/stop").json()["stopped"] is None
@@ -278,9 +256,6 @@ def test_timers_and_time_logs(client):
     assert post(client, "/api/tasks/ME-1/time", {"minutes": 0}).status_code == 400
     eid = detail["time_entries"][0]["id"]
     assert client.delete(f"/api/tasks/ME-1/time/{eid}", headers=AUTH).status_code == 204
-
-
-# ---- relations ----
 
 
 def test_relations_and_blocked(client):
@@ -297,7 +272,6 @@ def test_relations_and_blocked(client):
     assert [t["key"] for t in get(client, "/api/tasks?blocked=true").json()] == ["ME-2"]
     post(client, "/api/tasks/ME-3/relations", {"relation": "duplicates", "other": "ME-2"})
     assert get(client, "/api/tasks/ME-2").json()["relations"][1]["relation"] == "duplicated by"
-    # The blocker finished: no longer blocked.
     post(client, "/api/tasks/ME-1/complete")
     assert get(client, "/api/tasks/ME-2").json()["blocked"] is False
     assert (
@@ -315,9 +289,6 @@ def test_relations_and_blocked(client):
     rid = get(client, "/api/tasks/ME-2").json()["relations"][0]["id"]
     assert client.delete(f"/api/tasks/ME-2/relations/{rid}", headers=AUTH).status_code == 204
     assert len(get(client, "/api/tasks/ME-1").json()["relations"]) == 0
-
-
-# ---- custom fields and links ----
 
 
 def test_custom_fields_and_links(client):
@@ -374,9 +345,6 @@ def test_custom_fields_and_links(client):
     assert patch(client, "/api/tasks/CRM-1", {"links": ["javascript:alert(1)"]}).status_code == 400
 
 
-# ---- sprint reports ----
-
-
 def test_sprint_report_burndown(client):
     db = client.app.state.tracker.db
     today = dt.date.today()
@@ -392,8 +360,6 @@ def test_sprint_report_burndown(client):
         )
     patch(client, f"/api/sprints/{s['id']}", {"state": "active"})
     post(client, "/api/tasks/APP-1/complete")
-    # Rewrite history: A, B, C existed before the start; A was done two days ago; C was
-    # added after the start (yesterday); D joins today.
     at = lambda d: time.mktime(d.timetuple())  # noqa: E731
     with db.connect() as conn:
         conn.execute("UPDATE tasks SET created_at = ?", (at(start - dt.timedelta(days=1)),))
@@ -411,13 +377,10 @@ def test_sprint_report_burndown(client):
     rem = {d["date"]: d["remaining"] for d in r["days"]}
     day = lambda n: (today + dt.timedelta(days=n)).isoformat()  # noqa: E731
     assert rem[day(-4)] == 8 and rem[day(-2)] == 5 and rem[day(-1)] == 7 and rem[day(0)] == 8
-    assert rem[day(1)] is None  # the future isn't drawn
+    assert rem[day(1)] is None
     assert r["days"][0]["ideal"] == 8 and r["days"][-1]["ideal"] == 0
     assert [t["key"] for t in r["done"]] == ["APP-1"]
     assert sorted(t["key"] for t in r["added"]) == ["APP-3", "APP-4"]
-
-
-# ---- MCP tools for v0.2 ----
 
 
 def test_mcp_v2_tools(client):
@@ -454,9 +417,6 @@ def test_mcp_v2_tools(client):
     mcp.call("update_sprint", project="APP", sprint="S1", action="start")
     text, err = mcp.call("sprint_report", project="APP")
     assert not err and text.startswith("Sprint S1 [active]")
-
-
-# ---- AI ----
 
 
 def test_ai_helpers(wired):

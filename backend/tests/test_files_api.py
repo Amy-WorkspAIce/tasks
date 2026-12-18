@@ -3,7 +3,7 @@
 import time
 
 from app.access import sign_token
-from tests.test_accounts import SECRET, app_client, sign_in  # noqa: F401 - app_client is a fixture
+from tests.test_accounts import SECRET, app_client, sign_in  # noqa: F401
 
 
 def access(name: str, role: str = "member") -> dict:

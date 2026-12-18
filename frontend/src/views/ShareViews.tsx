@@ -19,7 +19,7 @@ const label = (u: string) => (u === "*" ? "Everyone signed in" : person(u));
 export function ShareButton({ api, type, target, shared, onError }: {
   api: Api;
   type: ShareType;
-  target: string; // project key, task key or note id
+  target: string;
   shared?: boolean;
   onError: (e: unknown) => void;
 }) {

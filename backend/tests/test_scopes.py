@@ -43,7 +43,6 @@ def test_a_bot_gets_only_its_scopes(client):
                   "projects": ["AMY"]}  # fmt: skip
     assert c.get("/api/service-accounts/me", headers=AUTH).json()["scopes"] is None
 
-    # Through MCP: only the tools it may use are listed; others say which scope they need.
     def rpc(method, params):
         body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
         return c.post("/mcp", json=body, headers=bot).json()["result"]
@@ -53,7 +52,6 @@ def test_a_bot_gets_only_its_scopes(client):
     out = rpc("tools/call", {"name": "create_tasks", "arguments": {"tasks": []}})
     assert out["isError"] and "tasks:write" in out["content"][0]["text"]
 
-    # Unknown scopes are refused here, and reported to the hub.
     kid = c.get("/api/service-keys", headers=AUTH).json()[0]["id"]
     r = c.put(f"/api/service-keys/{kid}", json={"projects": ["AMY"], "scopes": ["nope:read"]},
               headers=AUTH)  # fmt: skip
@@ -80,7 +78,6 @@ def test_hub_accounts_get_scopes(client):
     assert c.get("/api/notes", headers=bot).status_code == 200
     assert c.post("/api/notes", json={"title": "x"}, headers=bot).status_code == 403
 
-    # Older pushes without scopes: what the role allows (a viewer reads).
     key2 = "amy_" + "y" * 40
     old = {"name": "oldbot", "key_hash": hashlib.sha256(key2.encode()).hexdigest(),
            "grants": {"projects": ["AMY"], "role": "viewer"}}  # fmt: skip

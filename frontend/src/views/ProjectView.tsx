@@ -28,7 +28,7 @@ type Props = {
 
 /** One project: a board by status, a backlog with sprints, its notes and its settings. */
 export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTask, onProjectChanged, version }: Props) {
-  const calendarOn = useFeature("calendar"); // parts the admin can turn off (AMY-87)
+  const calendarOn = useFeature("calendar");
   const notesOn = useFeature("notes");
   const [project, setProject] = useState<(Project & { sprints: Sprint[]; watching?: boolean; shared?: boolean }) | null>(null);
   const [tasks, setTasks] = useState<Task[] | null>(null);
@@ -178,7 +178,6 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
   );
 }
 
-// ---- backlog and sprints ----
 
 function Backlog({ api, project, tasks, onError, openTask, reload }: {
   api: Api;
@@ -387,7 +386,6 @@ function PastSprints({ api, project, onError, openTask }: { api: Api; project: P
   );
 }
 
-// ---- settings ----
 
 function ProjectSettings({ api, project, onError, onSaved, go }: {
   api: Api;

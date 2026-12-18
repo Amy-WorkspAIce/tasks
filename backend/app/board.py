@@ -12,12 +12,12 @@ CARD_PARTS = ("epic", "fields", "labels", "type", "priority", "checklist", "subt
               "due", "assignee")  # fmt: skip
 
 DEFAULTS = {
-    "hidden": [],  # status ids left off the board
+    "hidden": [],
     "group": "none",
     "sort": "rank",
-    "done_days": 14,  # how long finished tasks stay on the board (outside sprints)
-    "compact": False,  # title and key only
-    "card_hide": [],  # CARD_PARTS not shown on cards
+    "done_days": 14,
+    "compact": False,
+    "card_hide": [],
 }
 
 

@@ -54,7 +54,6 @@ export function useBoardView(api: Api, projectKey: string, onError: (e: unknown)
     api
       .boardSettings(projectKey)
       .then(async (v) => {
-        // Grouping and sort used to be kept in this browser: carry them over once.
         const group = getPref(`board.${projectKey}.group`) as GroupBy;
         const sort = getPref(`board.${projectKey}.sort`) as SortBy;
         if (!v.mine && ((group && group !== "none") || (sort && sort !== "rank"))) {
@@ -94,7 +93,6 @@ export function useBoardView(api: Api, projectKey: string, onError: (e: unknown)
 export function BoardMenu({ project, view, save }: { project: Project; view: BoardView | null; save: (c: Partial<BoardSettings> | null, which?: "mine" | "default") => Promise<void> }) {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    // Close on a click outside, or Escape.
     const close = (e: Event) => {
       const el = ref.current;
       if (!el?.open) return;
@@ -196,7 +194,7 @@ function compare(sort: SortBy) {
 }
 
 type Lane = {
-  id: string; // the group value; NONE for "no epic / unassigned / no label"
+  id: string;
   title: string;
   epic?: Task;
   tasks: Task[];
@@ -218,8 +216,6 @@ function lanesFor(group: GroupBy, tasks: Task[], all: Task[], doneIds: Set<strin
   if (group === "epic") {
     const cards = tasks.filter((t) => t.type !== "epic");
     const lanes = new Map<string, Lane>();
-    // Open epics get a lane even when empty (so you can drag work into them); finished ones
-    // only while something is still shown under them.
     for (const e of all.filter((t) => t.type === "epic").sort((a, b) => a.rank - b.rank)) {
       if (!doneIds.has(e.status)) lanes.set(e.id, { id: e.id, title: e.title, epic: e, tasks: [] });
     }
@@ -286,7 +282,7 @@ function laneFields(group: GroupBy, laneId: string): Partial<Task> | null {
     case "type":
       return { type: (v ?? "task") as Task["type"] };
     default:
-      return null; // labels: a card can be in several lanes; dropping doesn't change them
+      return null;
   }
 }
 
@@ -294,7 +290,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
   api: Api;
   project: Project;
   tasks: Task[];
-  allTasks: Task[]; // unfiltered, to find epics
+  allTasks: Task[];
   sprint?: Sprint;
   settings: BoardSettings;
   onError: (e: unknown) => void;
@@ -308,7 +304,6 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
   const { group, sort, hidden, compact } = settings;
   const off = new Set(settings.card_hide);
   const statuses = project.statuses.filter((s) => !hidden.includes(s.id));
-  // A card that went into a hidden column (from its drawer, or Amy): say so, with an undo.
   const [moved, setMoved] = useState<{ key: string; title: string; from: string; to: string } | null>(null);
   const before = useRef(new Map<string, string>());
   useEffect(() => {
@@ -388,7 +383,6 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
     const moving = local.find((t) => t.key === from.key);
     if (!moving) return;
     const col = inCell(lane, status).filter((t) => t.key !== from.key);
-    // Only board order has a place to drop into; other sorts just change the column.
     const after = manual ? (at > 0 ? col[at - 1] : null) : col.length ? [...col].sort((a, b) => a.rank - b.rank).at(-1)! : null;
     const change = from.lane !== lane.id ? laneFields(group, lane.id) : null;
     const rank = after ? (manual && col[at] ? (after.rank + col[at].rank) / 2 : after.rank + 1) : (col[0]?.rank ?? 0) - 1;

@@ -79,11 +79,10 @@ def test_events_are_typed_and_logged(app_client):
     assert done["task"]["status_name"] == "Done" and done["task"]["done"] is True
     assert log[4]["comment"]["body"] == "Shipped"
 
-    # Filters and paging.
     only = api(c, "GET", "/api/activity?types=task.completed,task.reopened&after=0")["events"]
     assert [e["type"] for e in only] == ["task.completed", "task.reopened"]
     newest = api(c, "GET", "/api/activity?task=WEB-1&limit=2")["events"]
-    assert [e["type"] for e in newest] == ["task.reopened", "task.commented"]  # newest first
+    assert [e["type"] for e in newest] == ["task.reopened", "task.commented"]
     since = api(c, "GET", f"/api/activity?after={log[3]['id']}")["events"]
     assert [e["type"] for e in since] == ["task.commented", "task.reopened"]
     assert c.get("/api/activity?types=nonsense", headers=AUTH).status_code == 400
@@ -96,14 +95,12 @@ def test_watches_turn_others_changes_into_notifications(app_client):
     api(c, "POST", "/api/projects", {"key": "WEB", "name": "Website"})
     api(c, "POST", "/api/tasks", {"project": "WEB", "title": "Header"})
     api(c, "POST", "/api/tasks", {"project": "WEB", "title": "Footer", "assignee": "me"})
-    api(c, "POST", "/api/watches", {"target": "WEB"})  # the whole board
+    api(c, "POST", "/api/watches", {"target": "WEB"})
 
     assert api(c, "GET", "/api/projects/WEB")["watching"] is True
-    # The user's own changes don't notify the user.
     api(c, "PATCH", "/api/tasks/WEB-1", {"priority": "low"})
     assert api(c, "GET", "/api/notifications")["unread"] == 0
 
-    # Amy's do.
     mcp.call("update_task", task="WEB-1", status="In progress")
     mcp.call("add_comment", task="WEB-2", text="Started on it")
     got = api(c, "GET", "/api/notifications")
@@ -113,14 +110,12 @@ def test_watches_turn_others_changes_into_notifications(app_client):
     assert ("WEB-1: Header", "Amy moved it to In progress") in msgs
     assert api(c, "POST", "/api/notifications/read", {})["unread"] == 0
 
-    # Only some types.
     api(c, "POST", "/api/watches", {"target": "WEB", "events": ["task.completed"]})
     mcp.call("update_task", task="WEB-1", priority="high")
     assert api(c, "GET", "/api/notifications")["unread"] == 0
     mcp.call("complete_task", task="WEB-1")
     assert api(c, "GET", "/api/notifications")["unread"] == 1
 
-    # Tasks assigned to the user are watched without asking (WEB-2), until turned off.
     c.request("DELETE", "/api/watches?target=WEB", headers=AUTH)
     api(c, "POST", "/api/notifications/read", {})
     mcp.call("update_task", task="WEB-2", due="2030-01-01")
@@ -129,7 +124,6 @@ def test_watches_turn_others_changes_into_notifications(app_client):
     mcp.call("update_task", task="WEB-2", due="2030-01-02")
     assert api(c, "GET", "/api/notifications")["unread"] == 1
 
-    # Amy watches for herself and reads her notifications.
     text, err = mcp.call("watch", target="WEB-1", watcher="amy")
     assert not err and "notify Amy" in text
     api(c, "POST", "/api/tasks/WEB-1/comments", {"body": "Thanks!"})
@@ -152,13 +146,13 @@ def test_webhooks_are_signed_filtered_and_retried(app_client, receiver, monkeypa
     secret = hook["secret"]
     assert secret.startswith("whsec_") and len(secret) > 20
     listed = api(c, "GET", "/api/webhooks")[0]
-    assert listed["secret"].endswith("…") and secret not in json.dumps(listed)  # shown once
+    assert listed["secret"].endswith("…") and secret not in json.dumps(listed)
     assert api(c, "GET", f"/api/webhooks/{hook['id']}?reveal=true")["secret"] == secret
 
-    api(c, "POST", "/api/tasks", {"project": "WEB", "title": "Header"})  # sent
-    api(c, "POST", "/api/tasks", {"project": "OPS", "title": "Backups"})  # other project
-    api(c, "PATCH", "/api/tasks/WEB-1", {"priority": "high"})  # other type
-    api(c, "PATCH", "/api/tasks/WEB-1", {"status": "In progress"})  # sent
+    api(c, "POST", "/api/tasks", {"project": "WEB", "title": "Header"})
+    api(c, "POST", "/api/tasks", {"project": "OPS", "title": "Backups"})
+    api(c, "PATCH", "/api/tasks/WEB-1", {"priority": "high"})
+    api(c, "PATCH", "/api/tasks/WEB-1", {"status": "In progress"})
     bodies = receiver.wait(2)
     assert [b["type"] for b in bodies] == ["task.created", "task.status_changed"]
     req = receiver.got[1]
@@ -168,7 +162,6 @@ def test_webhooks_are_signed_filtered_and_retried(app_client, receiver, monkeypa
     assert sig == want and req.headers["X-Amy-Event"] == "task.status_changed"
     assert bodies[1]["changes"][0] == {"field": "status", "old": "todo", "new": "doing"}
 
-    # A failing receiver: the delivery waits and tries again, on a schedule.
     receiver.status = 500
     api(c, "PATCH", "/api/tasks/WEB-1", {"status": "Done"})
     receiver.wait(3)
@@ -181,7 +174,6 @@ def test_webhooks_are_signed_filtered_and_retried(app_client, receiver, monkeypa
     assert receiver.wait(4)[-1]["type"] == "task.completed"
     assert api(c, "GET", f"/api/webhooks/{hook['id']}")["failures"] == 0
 
-    # Many failures in a row switch the webhook off.
     receiver.status = 500
     monkeypatch.setattr(push_mod, "DISABLE_AFTER", 3)
     for _ in range(3):
@@ -195,7 +187,6 @@ def test_webhooks_are_signed_filtered_and_retried(app_client, receiver, monkeypa
     on = api(c, "PATCH", f"/api/webhooks/{hook['id']}", {"active": True, "rotate_secret": True})
     assert on["active"] and on["secret"] != secret
 
-    # The test button sends a ping now and says how it went.
     sent = api(c, "POST", f"/api/webhooks/{hook['id']}/test")
     assert sent["status"] == "ok" and sent["response_status"] == 200
     assert receiver.bodies()[-1]["type"] == "ping"

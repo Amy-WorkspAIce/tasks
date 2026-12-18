@@ -61,7 +61,6 @@ export function ActivityView({ api, projects, openTask, onError, version }: {
     void load();
   }, [load, version]);
 
-  // Group by day for reading.
   const days: [string, PushEvent[]][] = [];
   for (const e of events ?? []) {
     const day = new Date(e.at).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });

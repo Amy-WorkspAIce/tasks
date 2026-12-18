@@ -33,7 +33,6 @@ CREATE INDEX IF NOT EXISTS attachments_by_task ON attachments(task_id, created_a
 """
 
 MAX_PER_TASK = 100
-# Shown in the browser; anything else is sent as a download (application/octet-stream).
 INLINE = {
     "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "application/pdf",
     "text/plain", "video/mp4", "video/webm", "audio/mpeg", "audio/ogg", "audio/wav",

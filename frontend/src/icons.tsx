@@ -53,7 +53,6 @@ const PATHS = {
   down: "M12 5v14M5 12l7 7 7-7",
   chevronDown: "M6 9l6 6 6-6",
   chevronRight: "M9 6l6 6-6 6",
-  // Documents
   doc: "M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7",
   sheet: "M4 4h16v16H4zM4 9h16M4 14h16M10 4v16",
   history: "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4M12 8v4l3 2",
@@ -73,7 +72,6 @@ const PATHS = {
   alignRight: "M4 6h16M10 10h10M4 14h16M10 18h10",
   redo: "M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3",
   highlight: "M9 11l-5 5v4h4l5-5M9 11l6-6 4 4-6 6zM14 20h7",
-  // The Orbit, simplified: Amy's presence (memory notices).
   orbit: "M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM2.5 14.6c-.6-2.2 3.3-5 8.7-6.3s10.3-.6 10.9 1.6-3.3 5-8.7 6.3-10.3.6-10.9-1.6z",
 } as const;
 

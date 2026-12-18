@@ -66,7 +66,7 @@ def _date(kind: int, m: re.Match, today: dt.date) -> dt.date | None:
         return today + dt.timedelta(days=n * (7 if m[2].lower().startswith("week") else 1))
     if kind == 3:
         if m[1].lower() == "week":
-            return today + dt.timedelta(days=7 - today.weekday())  # next Monday
+            return today + dt.timedelta(days=7 - today.weekday())
         month = today.month % 12 + 1
         return dt.date(today.year + (today.month == 12), month, 1)
     if kind == 4:
@@ -153,7 +153,7 @@ def parse(text: str, today: dt.date | None = None, now: dt.datetime | None = Non
     if at:
         day = due or today
         if due is None and dt.datetime.combine(day, at) <= now:
-            day = today + dt.timedelta(days=1)  # that time has passed today: tomorrow
+            day = today + dt.timedelta(days=1)
         out["remind_at"] = dt.datetime.combine(day, at).strftime("%Y-%m-%dT%H:%M")
     if due:
         out["due"] = due.isoformat()

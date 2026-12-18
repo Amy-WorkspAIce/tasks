@@ -364,7 +364,6 @@ function FormFill({ token }: { token: string }) {
   const [signedIn, setSignedIn] = useState(false);
 
   useEffect(() => {
-    // Signed in (opened Tasks from the hub before): members-only forms work too.
     const viaAccount = api ? api.memberForm(token).then((f) => (setSignedIn(true), f)) : Promise.reject(new Error());
     viaAccount
       .catch(() => publicForm<FormDef>(token))

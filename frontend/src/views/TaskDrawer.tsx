@@ -35,11 +35,11 @@ const REPEATS: [string, string][] = [
 
 /** A task's details, editable in place; every change saves straight away. */
 export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask, version }: Props) {
-  const aiOn = useFeature("ai"); // the admin can turn AI help off (AMY-87)
+  const aiOn = useFeature("ai");
   const [task, setTask] = useState<TaskDetail | null>(null);
   const [sprints, setSprints] = useState<Sprint[]>([]);
   const [editingDesc, setEditingDesc] = useState(false);
-  const editing = useRef(false); // read by load(), which mustn't replace a description being edited
+  const editing = useRef(false);
   editing.current = editingDesc;
   const [desc, setDesc] = useState("");
   const [title, setTitle] = useState("");
@@ -50,7 +50,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
   const [aiBusy, setAiBusy] = useState("");
   const [suggested, setSuggested] = useState<{ title: string; description: string; pick: boolean }[] | null>(null);
   const [people, setPeople] = useState<string[]>([]);
-  const [ownProject, setOwnProject] = useState<Project | null>(null); // a shared task's project
+  const [ownProject, setOwnProject] = useState<Project | null>(null);
   const [epics, setEpics] = useState<Task[]>([]);
   const [feed, setFeed] = useState<"comments" | "history">("comments");
   const [inserting, setInserting] = useState(0);
@@ -70,7 +70,6 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
       if (!editing.current) setDesc(t.description);
       setMissing(false);
       if (!projects.some((p) => p.id === t.project_id)) setOwnProject(await api.project(t.project_key).catch(() => null));
-      // Someone with just this task shared can't see the project's sprints.
       setSprints(await api.sprints(t.project_key).catch(() => []));
       setEpics((await api.tasks({ project: t.project_key, include_done: false }).catch(() => [] as Task[])).filter((x) => x.type === "epic" && x.id !== t.id));
     } catch {
@@ -85,8 +84,6 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
 
   const loadAttachment = useCallback((id: string) => api.attachmentBlob(taskKey, id), [api, taskKey]);
 
-  // Paste or drop files into the description or a comment: each is attached to the task and
-  // referenced where the cursor was (pictures show inline, other files as links).
   const fileHandlers = (set: (f: (v: string) => string) => void) => {
     const insert = async (files: File[], el: HTMLTextAreaElement) => {
       const at = el.selectionStart ?? el.value.length;
@@ -734,7 +731,6 @@ function Shell({ children, onClose, head, readOnly = false }: { children: React.
             <Icon name="close" />
           </button>
         </div>
-        {/* Viewers read: a disabled fieldset turns every control off at once. */}
         <fieldset className="task-modal-body" disabled={readOnly}>
           {children}
         </fieldset>
@@ -1016,7 +1012,6 @@ function Attachments({
   const [over, setOver] = useState(false);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
 
-  // Images come with the API key, so they're fetched and shown from object URLs.
   useEffect(() => {
     let live = true;
     const made: string[] = [];
@@ -1062,11 +1057,10 @@ function Attachments({
     [api, task.key, readOnly, onError, reload],
   );
 
-  // Paste a screenshot anywhere in the open task (but not text into a text box).
   useEffect(() => {
     if (readOnly) return;
     const onPaste = (e: ClipboardEvent) => {
-      if (e.defaultPrevented) return; // the description or comment box took it
+      if (e.defaultPrevented) return;
       const files = Array.from(e.clipboardData?.files ?? []);
       if (!files.length) return;
       const t = e.target as HTMLElement | null;

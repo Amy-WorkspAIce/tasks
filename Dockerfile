@@ -1,7 +1,4 @@
-# Tasks: to-dos, a project tracker and notes for Amy-WorkspAIce. Amy works in them over MCP (/mcp).
-# Install it from the Amy-WorkspAIce hub, which connects it to the AI Platform.
 
-# ---- frontend build ----
 FROM node:22-alpine AS frontend
 WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
@@ -9,7 +6,6 @@ RUN npm ci --no-fund --no-audit
 COPY frontend/ ./
 RUN npm run build
 
-# ---- tasks ----
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     AMY_DATA_DIR=/data AMY_STATIC_DIR=/app/static

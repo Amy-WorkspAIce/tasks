@@ -65,8 +65,6 @@ class GitHub:
         self.env_token = env_token
         self._cache: dict[tuple, tuple[float, dict]] = {}
 
-    # ---- the token ----
-
     def auth(self) -> dict:
         if self.env_token:
             return {"token": self.env_token, "login": None, "source": "env"}
@@ -121,8 +119,6 @@ class GitHub:
             raise GitHubError(f"GitHub returned {resp.status_code} {message}".strip())
         return resp
 
-    # ---- links for a task ----
-
     async def links(self, key: str, sources: list[str]) -> dict:
         """Pull requests, commits and branches naming ``key`` in ``sources``."""
         if not sources:
@@ -150,7 +146,7 @@ class GitHub:
         if not isinstance(pulls_resp, Exception):
             for i in pulls_resp.json().get("items", []):
                 if not word.search(f"{i.get('title', '')}\n{i.get('body') or ''}"):
-                    continue  # search matched it elsewhere (a comment); keep only real mentions
+                    continue
                 pr = i.get("pull_request") or {}
                 state = "merged" if pr.get("merged_at") else i["state"]
                 if state == "open" and i.get("draft"):

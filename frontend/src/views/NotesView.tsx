@@ -7,7 +7,7 @@ import { Icon } from "../icons";
 
 type Props = {
   api: Api;
-  project?: Project; // notes of one project, or all notes
+  project?: Project;
   noteId?: string;
   go: (r: Route) => void;
   onError: (e: unknown) => void;
@@ -120,7 +120,6 @@ function NoteEditor({ api, id, projectKey, onError, openTask, onChanged, onClose
         setTitle(n.title);
         setBody(n.body);
         latest.current = { title: n.title, body: n.body };
-        // Open finished notes to read, new ones to write.
         if (first.current) setMode(n.body.trim() ? "read" : "write");
         first.current = false;
       }
@@ -281,7 +280,6 @@ function NoteEditor({ api, id, projectKey, onError, openTask, onChanged, onClose
                       const { pick: _pick, ...fields } = t;
                       made.push(await api.createTask({ project: projectKey ?? "ME", ...fields }));
                     }
-                    // Link the new tasks from the note.
                     edit({ body: `${latest.current.body.trimEnd()}\n\nTasks: ${made.map((m) => m.key).join(", ")}\n` });
                     setFound(null);
                   } catch (e) {

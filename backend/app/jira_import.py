@@ -66,15 +66,12 @@ class JiraError(ValueError):
     """Shown to the person importing (HTTP 400)."""
 
 
-# ---- what an import reads: the same shape from the API and from a CSV export ----
-
-
 @dataclass
 class Issue:
     key: str
     id: str = ""
     title: str = ""
-    description: object = None  # ADF (dict) from the API, wiki markup (str) from a CSV
+    description: object = None
     jira_type: str = "Task"
     status: str = ""
     status_category: str = ""
@@ -87,11 +84,11 @@ class Issue:
     created: float | None = None
     updated: float | None = None
     resolved: float | None = None
-    parent: str = ""  # an issue key, or "id:<issue id>" from a CSV
-    links: list = field(default_factory=list)  # [(relation, other key)]
-    comments: list = field(default_factory=list)  # [{author, body, created}]
-    attachments: list = field(default_factory=list)  # [{name, mime, size, url}]
-    sprints: list = field(default_factory=list)  # [{name, state, start, end, goal}]
+    parent: str = ""
+    links: list = field(default_factory=list)
+    comments: list = field(default_factory=list)
+    attachments: list = field(default_factory=list)
+    sprints: list = field(default_factory=list)
 
     @property
     def number(self) -> int:
@@ -104,7 +101,7 @@ class Project:
     key: str
     name: str
     description: str = ""
-    statuses: list = field(default_factory=list)  # [{name, category}] in board order
+    statuses: list = field(default_factory=list)
     issues: list = field(default_factory=list)
 
 
@@ -117,7 +114,6 @@ def _time(value) -> float | None:
             return dt.datetime.strptime(v, fmt).timestamp()
         except ValueError:
             pass
-    # CSV exports: "02/Jan/24 3:04 PM" by default, other formats if the site changed them.
     for fmt in (
         "%d/%b/%y %I:%M %p",
         "%d/%b/%Y %I:%M %p",
@@ -189,9 +185,6 @@ def _relation(link_type: str, outward: bool) -> str:
     if "duplicat" in t:
         return "duplicates" if outward else "duplicated_by"
     return "relates"
-
-
-# ---- Jira Cloud ----
 
 
 def clean_site(site: str) -> str:
@@ -456,9 +449,6 @@ class JiraCloud:
             return bytes(data)
 
 
-# ---- CSV export ----
-
-
 def read_csv(data: bytes) -> list[Project]:
     """The projects in a Jira CSV export (all fields), with their issues."""
     if len(data) > MAX_CSV_BYTES:
@@ -582,8 +572,6 @@ def read_csv(data: bytes) -> list[Project]:
     for p in projects.values():
         p.statuses.sort(key=lambda s: order[s["category"]])
         p.issues.sort(key=lambda i: i.number)
-        # A CSV doesn't say which sprints are finished. The last sprint an issue lists is the
-        # one it's in now; a sprint whose issues aren't all done is treated as still to come.
         open_sprints = {
             i.sprints[-1]["name"]
             for i in p.issues
@@ -595,21 +583,18 @@ def read_csv(data: bytes) -> list[Project]:
     return list(projects.values())
 
 
-# ---- writing it into Tasks ----
-
-
 @dataclass
 class Job:
     id: str
     by: str
     source: str
-    state: str = "running"  # running | done | failed
+    state: str = "running"
     step: str = "Starting"
     done: int = 0
     total: int = 0
-    projects: list = field(default_factory=list)  # [{jira, key, name, imported, skipped}]
+    projects: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
-    kept_names: list = field(default_factory=list)  # people with no account here
+    kept_names: list = field(default_factory=list)
     error: str = ""
     started_at: float = field(default_factory=time.time)
     finished_at: float | None = None
@@ -649,8 +634,6 @@ class Importer:
         self.running: Job | None = None
         with self.db.connect() as conn:
             conn.executescript(SCHEMA)
-
-    # -- choosing what to import --
 
     def _previous(self, source: str, jira_key: str) -> dict | None:
         row = self.db.one(
@@ -708,8 +691,6 @@ class Importer:
             ],
         }
 
-    # -- running --
-
     def job(self, jid: str) -> Job | None:
         return self.jobs.get(jid)
 
@@ -746,7 +727,7 @@ class Importer:
             missing = [p["jira"] for p in plan if p["jira"] not in reader]
             if missing:
                 raise JiraError(f"The file has no project {', '.join(missing)}.")
-        for p in plan:  # a new key must be free; a resumed import goes back where it went
+        for p in plan:
             prev = self._previous(source, p["jira"])
             if prev is None and self.db.project(p["key"]):
                 raise JiraError(f"There is already a project with the key {p['key']}.")
@@ -764,8 +745,8 @@ class Importer:
         cloud = isinstance(reader, JiraCloud)
         try:
             self._people = self._matcher(people, job)
-            pending: list[tuple[str, Issue]] = []  # (project id, issue) for parents and links
-            ids: dict[str, str] = {}  # Jira issue id -> key, for CSV parents
+            pending: list[tuple[str, Issue]] = []
+            ids: dict[str, str] = {}
             for item in plan:
                 job.step = f"Reading {item['jira']}"
                 if cloud:
@@ -798,7 +779,7 @@ class Importer:
                         )
                     except JiraError:
                         raise
-                    except Exception as exc:  # one odd issue shouldn't stop the rest
+                    except Exception as exc:
                         job.warn(f"{issue.key}: not imported ({exc}).")
                         added = None
                     row["imported" if added else "skipped"] += 1
@@ -815,7 +796,7 @@ class Importer:
             job.state, job.step = "done", "Done"
         except JiraError as exc:
             job.state, job.error = "failed", str(exc)
-        except Exception as exc:  # noqa: BLE001 - shown to the person, never lost silently
+        except Exception as exc:  # noqa: BLE001
             job.state, job.error = "failed", f"The import stopped: {exc}"
         finally:
             job.finished_at = time.time()
@@ -886,7 +867,6 @@ class Importer:
 
     def _bump_numbers(self, p: dict) -> None:
         with self.db.connect() as conn:
-            # Kept numbers moved the counter on too; new tasks follow the highest one used.
             conn.execute(
                 "UPDATE projects SET next_number = (SELECT coalesce(max(number), 0) + 1 "
                 "FROM tasks WHERE project_id = ?) WHERE id = ?",
@@ -949,7 +929,7 @@ class Importer:
         jtype = issue.jira_type.strip()
         kind = TYPES.get(jtype.lower(), "task")
         plain = kind != "task" or jtype.lower() in ("task", "sub-task", "subtask")
-        extra = [] if plain else [jtype]  # Spike, Improvement...: kept as a label
+        extra = [] if plain else [jtype]
         status = self._status(p, issue)
         done = self.tracker.category(p, status) == "done"
         now = time.time()
@@ -973,7 +953,7 @@ class Importer:
             fields["sprint_id"] = self._sprint(p, issue.sprints[-1], sprints)
             for s in issue.sprints[:-1]:
                 self._sprint(p, s, sprints)
-        if not jira:  # a CSV's attachments are links into Jira (they need a Jira sign-in)
+        if not jira:
             links = [
                 {"url": a["url"], "title": f"{a['name']} (in Jira)", "kind": "link"}
                 for a in issue.attachments[:50]
@@ -1066,7 +1046,7 @@ class Importer:
                             "UPDATE tasks SET parent_id = ? WHERE id = ? AND parent_id IS NULL",
                             (pt["id"], tid),
                         )
-                else:  # Tasks keeps a task's parent in its own project
+                else:
                     a, b = sorted((tid, pt["id"]))
                     self.db.add_relation(a, "relates", b, job.by)
             for relation, other_key in issue.links:

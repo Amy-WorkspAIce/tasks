@@ -9,12 +9,12 @@ type Props = {
   projects: Project[];
   onError: (e: unknown) => void;
   openTask: (key: string) => void;
-  version: number; // bumps when something changed elsewhere
+  version: number;
 };
 
 /** The to-do list side: what's due for you (or Amy), grouped by when, with quick add. */
 export function TodayView({ api, projects, onError, openTask, version }: Props) {
-  const aiOn = useFeature("ai"); // the admin can turn AI help off (AMY-87)
+  const aiOn = useFeature("ai");
   const [who, setWho] = useState<"me" | "amy">("me");
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [doneNow, setDoneNow] = useState<Set<string>>(new Set());

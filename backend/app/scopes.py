@@ -23,7 +23,6 @@ SCOPES = ScopeMap(
         Scope("ai:use", "Use writing help", "Break down, describe and plan with AI"),
     ],
     [
-        # Keys, tokens, accounts and the whole data: never for a service account.
         ("* /api/service-keys*", NEVER),
         ("* /api/backup*", NEVER),
         ("* /api/export*", NEVER),
@@ -32,12 +31,10 @@ SCOPES = ScopeMap(
         ("* /api/auth/sign-out", NEVER),
         ("GET /api/service-accounts/me", ANY),
         ("GET /api/scopes", ANY),
-        # No key at all
         ("* /api/auth/hub", PUBLIC),
         ("* /api/public/*", PUBLIC),
         ("GET /mcp", PUBLIC),
         ("POST /mcp", TOOLS),
-        # Projects
         ("GET /api/projects/*/board-settings", "tasks:read"),
         ("* /api/projects/*/board-settings", "projects:admin"),
         ("GET /api/projects*", "tasks:read"),
@@ -50,7 +47,6 @@ SCOPES = ScopeMap(
         ("GET /api/templates*", "tasks:read"),
         ("POST /api/templates/*/tasks", "tasks:write"),
         ("* /api/templates*", "projects:admin"),
-        # Tasks
         ("POST /api/tasks/*/attachments", "attachments:write"),
         ("DELETE /api/tasks/*/attachments/*", "attachments:write"),
         ("GET /api/tasks*", "tasks:read"),
@@ -67,24 +63,20 @@ SCOPES = ScopeMap(
         ("GET /api/users", "tasks:read"),
         ("GET /api/me", "tasks:read"),
         ("GET /api/system", "tasks:read"),
-        # Notes
         ("GET /api/notes*", "notes:read"),
         ("GET /api/files", "notes:read"),
         ("* /api/files/*", "notes:write"),
         ("* /api/notes*", "notes:write"),
-        # Activity, live changes, notifications
         ("GET /api/activity", "activity:read"),
         ("GET /api/events", "activity:read"),
         ("GET /api/event-types", "activity:read"),
         ("GET /api/stream", "activity:read"),
         ("GET /api/notifications", "activity:read"),
-        ("* /api/notifications*", "activity:read"),  # marking them read
+        ("* /api/notifications*", "activity:read"),
         ("GET /api/watches", "activity:read"),
         ("* /api/watches", "tasks:write"),
-        # Webhooks
         ("* /api/webhooks*", "webhooks:write"),
         ("* /api/deliveries/*", "webhooks:write"),
-        # Writing help
         ("GET /api/ai/models", "ai:use"),
         ("* /api/ai/*", "ai:use"),
     ],

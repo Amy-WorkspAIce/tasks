@@ -33,10 +33,10 @@ def test_links_show_their_live_titles(tmp_path):
             "key"
         ]
         links = [
-            {"url": "http://192.168.50.132:8500/d/abc123"},  # default title "Document"
+            {"url": "http://192.168.50.132:8500/d/abc123"},
             {"url": "http://192.168.50.132:8510/w/wb1", "title": "My budget"},
             {"url": "http://192.168.50.132:8500/d/gone99"},
-            {"url": "http://192.168.50.132:8520/d/deck1"},  # Slides isn't connected
+            {"url": "http://192.168.50.132:8520/d/deck1"},
             {"url": "https://example.com/spec"},
         ]
         out = c.patch(f"/api/tasks/{key}", json={"links": links}, headers=AUTH).json()["links"]
@@ -49,8 +49,7 @@ def test_links_show_their_live_titles(tmp_path):
 
         n = len(calls)
         assert c.get(f"/api/tasks/{key}", headers=AUTH).json()["links"][0]["live_title"]
-        assert len(calls) == n  # cached
-        # Stored links keep what was typed; live titles are only added when shown.
+        assert len(calls) == n
         assert "live_title" not in c.app.state.tracker.task(key)["links"][0]
 
 

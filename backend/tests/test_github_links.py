@@ -70,11 +70,9 @@ def test_links_on_a_task(gh_client, tmp_path):
     key = c.post("/api/tasks", json={"project": "WEB", "title": "Crash"}, headers=AUTH).json()[
         "key"
     ]
-    # No places to look yet: nothing asked of GitHub.
     assert c.get(f"/api/tasks/{key}/github", headers=AUTH).json()["sources"] == []
     r = c.patch("/api/projects/WEB", json={"github": ["https://github.com/o/web"]}, headers=AUTH)
     assert r.json()["github"] == ["o/web"]
-    # Without a token, public repos still work (the stand-in answers without one too).
     assert c.get(f"/api/tasks/{key}/github", headers=AUTH).json()["pulls"][0]["number"] == 5
     assert c.calls[-1][2] is None
     c.app.state.github._cache.clear()
@@ -94,7 +92,7 @@ def test_links_on_a_task(gh_client, tmp_path):
 
     n = len(c.calls)
     c.get(f"/api/tasks/{key}/github", headers=AUTH)
-    assert len(c.calls) == n  # cached
+    assert len(c.calls) == n
 
     assert c.delete("/api/github", headers=AUTH).json()["token_set"] is False
 

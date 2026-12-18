@@ -43,7 +43,6 @@ def test_export_is_readable_and_has_no_secrets(client):
     everything = b"".join(z.read(n) for n in names)
     assert b"test-key" not in everything and b"key_hash" not in everything
 
-    # Only the app's own key: not people or service keys.
     assert client.get("/api/export").status_code == 401
 
 
@@ -61,9 +60,8 @@ def test_backup_and_restore(tmp_path):
         )
         staged = c.post("/api/backup/restore", headers=AUTH, content=backup.content)
         assert staged.status_code == 200 and staged.json()["backup"]["app"] == "tasks"
-    # The restart (the hub does it) swaps the backup in.
     with TestClient(create_app(settings)) as c:
         r = c.get("/api/tasks", headers=AUTH)
         titles = [t["title"] for t in r.json()]
         assert "Keep me" in titles and "Made after the backup" not in titles
-    assert (tmp_path / ".restore-previous" / "tasks.db").is_file()  # the old data is kept
+    assert (tmp_path / ".restore-previous" / "tasks.db").is_file()

@@ -3,7 +3,7 @@
 from fastapi.testclient import TestClient
 
 from tests.conftest import AUTH
-from tests.test_accounts import app_client, sign_in  # noqa: F401 - fixture
+from tests.test_accounts import app_client, sign_in  # noqa: F401
 
 BUG_FORM = {
     "name": "Bug report",
@@ -31,7 +31,7 @@ def test_new_task_from_a_template(client):
     assert tpl.status_code == 201, tpl.text
     tpl = tpl.json()
     assert [q["id"] for q in tpl["questions"]][:2] == ["what-happened", "steps-to-reproduce"]
-    assert tpl["questions"][0]["required"] is True  # the title is always required
+    assert tpl["questions"][0]["required"] is True
     assert tpl["form"] == "off"
 
     t = client.post(f"/api/templates/{tpl['id']}/tasks", json={}, headers=AUTH).json()
@@ -72,7 +72,7 @@ def test_public_form_end_to_end(client):
         and form["project"] == "Website"
         and len(form["questions"]) == 5
     )
-    assert "defaults" not in form  # who gets assigned, etc. stays private
+    assert "defaults" not in form
 
     r = client.post(f"/api/public/forms/{token}", json={"answers": {"steps-to-reproduce": "x"}})
     assert r.status_code == 400 and "What happened?" in r.json()["detail"]
@@ -121,8 +121,7 @@ def test_members_only_form(app_client):  # noqa: F811
     tpl = c.post(f"/api/projects/{key}/templates", headers=alex, json={
         "name": "IT request", "form": "members", "questions": [{"label": "Need", "to": "title"}]}).json()  # fmt: skip
     token = tpl["form_token"]
-    assert c.get(f"/api/public/forms/{token}").status_code == 404  # not for anyone with the link
-    # Carol can't see the project, but can answer the form.
+    assert c.get(f"/api/public/forms/{token}").status_code == 404
     assert c.get(f"/api/projects/{key}", headers=carol).status_code == 404
     assert c.get(f"/api/forms/{token}", headers=carol).json()["name"] == "IT request"
     sub = c.post(
@@ -130,9 +129,7 @@ def test_members_only_form(app_client):  # noqa: F811
     ).json()
     task = c.get(f"/api/tasks/{sub['key']}", headers=alex).json()
     assert task["title"] == "New laptop" and task["created_by"] == "carol"
-    # ...and still can't open the task itself, only its status page.
     assert c.get(f"/api/tasks/{sub['key']}", headers=carol).status_code == 404
-    # Templates are the project's: Carol can't list or change them.
     assert c.get(f"/api/projects/{key}/templates", headers=carol).status_code == 404
     assert (
         c.patch(f"/api/templates/{tpl['id']}", json={"name": "x"}, headers=carol).status_code == 404

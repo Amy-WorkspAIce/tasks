@@ -1,5 +1,3 @@
-// Every Tasks screen at phone widths (AMY-118): nothing scrolls sideways, and a screenshot of
-// each for people to look at (CI keeps them as an artifact).
 import { expect, test, type Page } from "@playwright/test";
 
 const KEY = process.env.AMY_KEY ?? "test-key";
@@ -33,7 +31,6 @@ const SCREENS: { name: string; path: string; open?: (p: Page) => Promise<void> }
   },
 ];
 
-// Tasks keeps a live stream open, so the network never goes idle: wait for the page instead.
 async function settle(page: Page) {
   await page.locator(".main").first().waitFor({ timeout: 10_000 });
   await page.waitForFunction(() => !document.body.innerText.includes("Loading…"), null, { timeout: 10_000 }).catch(() => {});
@@ -55,7 +52,6 @@ for (const s of SCREENS) {
     await page.screenshot({ path: `e2e/screens/${info.project.name}/${s.name}.png`, fullPage: true });
     const wide = await page.evaluate(() => {
       const w = document.documentElement.clientWidth;
-      // The page itself mustn't scroll sideways (the board's own columns may).
       return { page: document.documentElement.scrollWidth - w, body: document.body.scrollWidth - w };
     });
     expect(wide.page, "the page scrolls sideways").toBeLessThanOrEqual(1);

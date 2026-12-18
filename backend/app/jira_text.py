@@ -9,7 +9,7 @@ Tasks opens through the issue's kept Jira key.
 
 import re
 
-Files = dict[str, str]  # attachment file name -> attachment id here
+Files = dict[str, str]
 
 
 def _browse(url: str, site: str | None) -> str:
@@ -23,9 +23,6 @@ def _browse(url: str, site: str | None) -> str:
 
 def _escape_link_text(text: str) -> str:
     return text.replace("[", "\\[").replace("]", "\\]")
-
-
-# ---- ADF ----
 
 
 def adf_to_md(doc, files: Files | None = None, site: str | None = None) -> str:
@@ -97,7 +94,7 @@ class _Adf:
             return "\n".join(
                 f"{indent}- Decision: {self.inline(c.get('content') or [])}" for c in content
             )
-        if content:  # anything newer: keep its text
+        if content:
             return self.blocks(content, indent) if _has_blocks(content) else self.inline(content)
         return ""
 
@@ -231,8 +228,6 @@ def _has_blocks(nodes: list) -> bool:
     return any(n.get("type") not in inline for n in nodes)
 
 
-# ---- wiki markup (the CSV export) ----
-
 _WIKI_LINK = re.compile(r"\[([^\[\]|]+)\|([^\[\]]+)\]|\[((?:https?://|mailto:)[^\[\]\s]+)\]")
 _WIKI_IMAGE = re.compile(r"!([^!\s|][^!|\n]*?)(?:\|[^!\n]*)?!")
 _WIKI_MENTION = re.compile(r"\[~(?:accountid:)?([^\]]+)\]")
@@ -292,7 +287,7 @@ def wiki_to_md(text: str | None, files: Files | None = None, site: str | None = 
             i += 1
             continue
         if re.match(r"\s*\{(panel|info|note|tip|warning)(?::[^}]*)?\}\s*$", line):
-            i += 1  # panel edges; what's inside stays
+            i += 1
             continue
         out.append(_wiki_line(line, files, site))
         i += 1
@@ -308,7 +303,6 @@ def _wiki_line(line: str, files: Files, site: str | None) -> str:
         return "> " + _wiki_inline(re.sub(r"\s*bq\.\s+", "", line, count=1), files, site)
     if line.strip() == "----":
         return "---"
-    # "* item", "** nested", "# numbered", "- item" (a space after the marks, so *bold* isn't).
     lst = re.match(r"\s*([*#]+|-)\s+(.*)$", line)
     if lst:
         depth = len(lst[1]) - 1

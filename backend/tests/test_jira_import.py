@@ -20,9 +20,6 @@ def _wait(client, job_id: str) -> dict:
     raise AssertionError("the import didn't finish")
 
 
-# ---- text ----
-
-
 def test_adf_to_markdown():
     doc = {"type": "doc", "content": [
         {"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "Plan"}]},
@@ -72,8 +69,6 @@ def test_wiki_to_markdown():
     assert "![pic.png](attachment:0123456789ab)" in md
     assert "| a | b |\n| --- | --- |\n| 1 | 2 |" in md
 
-
-# ---- CSV export ----
 
 HEAD = [
     "Summary", "Issue key", "Issue id", "Issue Type", "Status", "Status Category", "Project key",
@@ -138,7 +133,7 @@ def test_csv_import(client):
 
     epic = client.get("/api/tasks/PH-1", headers=AUTH).json()
     assert epic["type"] == "epic" and epic["priority"] == "high"
-    assert epic["assignee"] == "Alex Doe"  # no account by that name: kept as written
+    assert epic["assignee"] == "Alex Doe"
     assert epic["description"] == "## Goal\nShip **it**"
     assert epic["due"] == "2024-02-01"
     assert {c["key"] for c in epic["children"]} == {"PH-2", "PH-5"}
@@ -156,11 +151,9 @@ def test_csv_import(client):
     spike = client.get("/api/tasks/PH-6", headers=AUTH).json()
     assert spike["type"] == "task" and "spike" in spike["labels"]
 
-    # Numbers were kept (PH-3 and PH-4 don't exist); new tasks follow on.
     new = client.post("/api/tasks", headers=AUTH, json={"project": "PH", "title": "Next"})
     assert new.json()["key"] == "PH-7"
 
-    # Again: nothing is doubled.
     _, again = _import_csv(client)
     assert again["state"] == "done"
     assert again["projects"][0]["imported"] == 0 and again["projects"][0]["skipped"] == 4
@@ -172,13 +165,13 @@ def test_csv_import_under_another_key_keeps_jira_keys(client):
     client.post("/api/projects", headers=AUTH, json={"key": "PH", "name": "Taken"})
     r = client.post("/api/import/jira/csv", headers=AUTH,
                     files={"file": ("jira.csv", _csv(), "text/csv")})  # fmt: skip
-    assert r.json()["projects"][0]["suggested"] == "PH2"  # PH is taken here
+    assert r.json()["projects"][0]["suggested"] == "PH2"
     bad = client.post("/api/import/jira", headers=AUTH, json={
         "file": r.json()["file"], "projects": [{"jira": "PH", "key": "PH"}]})  # fmt: skip
     assert bad.status_code == 400 and "already a project" in bad.json()["detail"]
     _, job = _import_csv(client, key="OLD")
     assert job["state"] == "done", job
-    t = client.get("/api/tasks/PH-5", headers=AUTH)  # PH-5 isn't in "Taken": the alias finds it
+    t = client.get("/api/tasks/PH-5", headers=AUTH)
     assert t.status_code == 200 and t.json()["key"] == "OLD-5"
 
 
@@ -189,9 +182,6 @@ def test_csv_import_refuses_other_files(client):
     r = client.post("/api/import/jira", headers=AUTH,
                     json={"file": "nope", "projects": [{"jira": "PH"}]})  # fmt: skip
     assert r.status_code == 400 and "expired" in r.json()["detail"]
-
-
-# ---- Jira Cloud ----
 
 
 def _adf(text: str, extra: list | None = None) -> dict:
@@ -307,7 +297,6 @@ def test_cloud_import(client):
     assert att["name"] == "plan.png" and att["size"] == 4
     assert epic["description"] == f"The site\n\n![plan.png](attachment:{att['id']})"
     assert epic["labels"] == ["front"] and epic["sprint"]["state"] == "active"
-    # The media service got no Jira credentials.
     media = [r for r in seen if r.url.host == "api.media.atlassian.com"]
     assert media and "authorization" not in media[0].headers
 

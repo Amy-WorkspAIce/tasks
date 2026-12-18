@@ -3,7 +3,7 @@
 from app.config import Settings
 from app.main import create_app
 from tests.conftest import AUTH
-from tests.test_accounts import app_client, sign_in  # noqa: F401 - fixture
+from tests.test_accounts import app_client, sign_in  # noqa: F401
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
 
@@ -63,7 +63,7 @@ def test_size_limit(tmp_path):
         r = c.post(f"/api/tasks/{key}/attachments", headers=AUTH,
                    files={"file": ("big.bin", b"x" * ((1 << 20) + 1), "application/x-big")})  # fmt: skip
         assert r.status_code == 413 and "1 MB" in r.json()["detail"]
-        assert list((tmp_path / "attachments").iterdir()) == []  # nothing half-written left
+        assert list((tmp_path / "attachments").iterdir()) == []
 
 
 def test_purging_a_task_removes_its_files(client, tmp_path):
@@ -72,7 +72,7 @@ def test_purging_a_task_removes_its_files(client, tmp_path):
                     files={"file": ("log.txt", b"hello", "text/plain")}).json()  # fmt: skip
     tid = client.get(f"/api/tasks/{key}", headers=AUTH).json()["id"]
     client.delete(f"/api/tasks/{key}", headers=AUTH)
-    assert (tmp_path / "attachments" / a["id"]).is_file()  # still restorable from the trash
+    assert (tmp_path / "attachments" / a["id"]).is_file()
     assert client.delete(f"/api/tasks/{tid}?forever=true", headers=AUTH).status_code == 204
     assert not (tmp_path / "attachments" / a["id"]).exists()
 
@@ -118,7 +118,7 @@ def test_amy_attaches_files(client, mcp):
 
     text, err = mcp.call("attach_file", task=key, text="line 1\nline 2", name="log.txt")
     assert not err and "text/plain" in text and "[log.txt](attachment:" in text
-    assert not text.split("write ", 1)[1].startswith("!")  # not a picture: a link
+    assert not text.split("write ", 1)[1].startswith("!")
 
     task = client.get(f"/api/tasks/{key}", headers=AUTH).json()
     assert [a["author"] for a in task["attachments"]] == ["amy", "amy"]
@@ -133,7 +133,6 @@ def test_amy_attaches_files(client, mcp):
     assert err and "name" in text
     text, err = mcp.call("attach_file", task=key, text="a", url="https://example.com/a.png")
     assert err and "exactly one" in text
-    # Links to this machine or the local network are refused (no reaching the suite's services).
     for url in ("http://127.0.0.1:8530/api/tasks", "http://localhost/x.png",
                 "http://192.168.1.10/x.png", "file:///etc/passwd"):  # fmt: skip
         text, err = mcp.call("attach_file", task=key, url=url)

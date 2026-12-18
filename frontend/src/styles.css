@@ -1,5 +1,3 @@
-/* Docs styles over the brand tokens (src/brand/tokens.css, vendored from the brand repo).
-   Dark first; sharp corners; magenta for the one primary action; no gradients. */
 
 :root { font: var(--type-body); color: var(--ink); background: var(--night-000); }
 * { box-sizing: border-box; }
@@ -43,7 +41,6 @@ a.button {
 a.button.disabled { opacity: 0.45; pointer-events: none; }
 :focus-visible, input:focus, select:focus, textarea:focus { outline: none; box-shadow: var(--focus-ring); }
 
-/* ---- shell ---- */
 .shell { display: flex; height: 100%; }
 .sidebar {
   width: 240px; flex-shrink: 0; background: var(--night-100); border-right: 1px solid var(--line);
@@ -85,7 +82,6 @@ a.button.disabled { opacity: 0.45; pointer-events: none; }
   .page { padding-top: var(--space-2); }
 }
 
-/* ---- cards, apps ---- */
 .card { background: var(--night-100); border: 1px solid var(--line); padding: var(--space-4); }
 .notice-card { margin-bottom: var(--space-6); border-color: var(--warning); }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
@@ -105,7 +101,6 @@ a.button.disabled { opacity: 0.45; pointer-events: none; }
 .progress > div { height: 100%; background: var(--cyan); transition: width 0.4s ease; }
 .problems summary { cursor: pointer; }
 
-/* ---- dialogs ---- */
 .dialog-backdrop { position: fixed; inset: 0; z-index: 30; background: rgb(0 0 0 / 0.6); display: grid; place-items: center; padding: 16px; }
 .dialog {
   background: var(--night-100); border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop);
@@ -120,7 +115,6 @@ a.button.disabled { opacity: 0.45; pointer-events: none; }
 .field { display: flex; flex-direction: column; gap: var(--space-1); }
 .logs { background: var(--night-000); border: 1px solid var(--line); padding: var(--space-3); margin: 0; max-height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 
-/* ---- settings ---- */
 .settings .setting { margin-bottom: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
 .setting h2 { margin: 0; }
 .setting-head { display: flex; align-items: center; gap: var(--space-2); }
@@ -138,7 +132,6 @@ a.button.disabled { opacity: 0.45; pointer-events: none; }
 .head-actions, .row-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .empty { display: flex; flex-direction: column; gap: var(--space-2); max-width: 560px; margin-top: var(--space-6); }
 
-/* ---- documents ---- */
 .search { display: flex; align-items: center; gap: var(--space-2); border: 1px solid var(--line-strong); background: var(--night-100); padding: 0 var(--space-3); margin-bottom: var(--space-4); max-width: 520px; }
 .search input { flex: 1; min-width: 0; border: none; background: none; padding-left: 0; }
 .search input:focus { box-shadow: none; }
@@ -154,7 +147,6 @@ a.doc-open:hover { background: var(--night-100); }
 .doc-actions .link { color: var(--ink-faint); }
 .doc-actions .link:hover { color: var(--danger); }
 
-/* ---- editor ---- */
 .editor-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .editor-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .doc-title-input { flex: 1; min-width: 160px; font: var(--type-h2); background: none; border-color: transparent; padding: var(--space-1) var(--space-2); }
@@ -180,14 +172,12 @@ button.active { background: var(--magenta-soft); }
 
 .editor-body { flex: 1; min-height: 0; display: flex; }
 .doc-scroll { flex: 1; min-width: 0; overflow-y: auto; padding: var(--space-6) 16px var(--space-12); display: flex; flex-direction: column; }
-/* The page fills the window; the editable text fills the page, so a click anywhere on it writes. */
 .doc-paper { flex: 1 0 auto; width: 100%; max-width: 800px; margin: 0 auto; background: var(--night-100); border: 1px solid var(--line); padding: var(--space-8) clamp(16px, 6vw, 72px); min-height: 70vh; display: flex; flex-direction: column; cursor: text; }
 .doc-paper > div { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .doc-paper .doc-body { flex: 1; }
 .doc-paper .doc-body:focus, .doc-paper .doc-body:focus-visible { outline: none; box-shadow: none; }
 .doc-counts { max-width: 800px; margin: var(--space-2) auto 0; text-align: right; }
 
-/* The document itself (editor and history previews). */
 .doc-body { outline: none; font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; }
 .doc-body img { display: block; max-width: 100%; height: auto; margin: 1em auto; border-radius: 4px; }
 .doc-body img.ProseMirror-selectednode { outline: 2px solid var(--cyan); outline-offset: 2px; }
@@ -222,7 +212,6 @@ button.active { background: var(--magenta-soft); }
 .doc-body p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--ink-faint); float: left; height: 0; pointer-events: none; }
 .tableWrapper { overflow-x: auto; }
 
-/* ---- history ---- */
 .revisions { width: min(360px, 100%); flex-shrink: 0; border-left: 1px solid var(--line); background: var(--night-100); overflow-y: auto; padding: var(--space-4); }
 .revision-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .revision { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: none; border: 1px solid transparent; font-weight: 400; text-align: left; }
@@ -231,7 +220,6 @@ button.active { background: var(--magenta-soft); }
 .revision-preview { display: flex; flex-direction: column; gap: var(--space-2); }
 .revision-preview .doc-body { font-size: 14px; border-top: 1px solid var(--line); padding-top: var(--space-2); }
 
-/* ---- menus ---- */
 .menu { position: relative; }
 .menu summary { list-style: none; cursor: pointer; }
 .menu summary::-webkit-details-marker { display: none; }
@@ -248,7 +236,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
   .revisions { position: fixed; inset: 0 0 0 auto; z-index: 15; width: min(360px, 90vw); box-shadow: var(--shadow-pop); }
 }
 
-/* Print / Save as PDF: just the document. */
 @media print {
   .sidebar, .menu-toggle, .editor-head, .toolbar, .banner-row, .revisions, .doc-counts, .banner { display: none !important; }
   html, body, #root, .shell, .main, .editor-page, .editor-body, .doc-scroll { display: block; height: auto; overflow: visible; background: #fff; }
@@ -258,7 +245,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 }
 
 
-/* ---- sidebar ---- */
 .sidebar { overflow-y: auto; }
 .side-search { display: flex; align-items: center; gap: var(--space-2); border: 1px solid var(--line); background: var(--night-000); padding: 0 var(--space-2); margin: 0 var(--space-1) var(--space-2); }
 .side-search input { flex: 1; min-width: 0; border: none; background: none; padding: var(--space-1) 0; font-size: 13px; }
@@ -269,7 +255,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .project-key { font-family: var(--font-mono); font-size: 11px; color: var(--cyan); letter-spacing: 0.04em; }
 .side-foot { margin-top: auto; }
 
-/* ---- task rows ---- */
 .task-group { margin-bottom: var(--space-6); }
 .task-group h2 { margin-bottom: var(--space-2); }
 .task-group h2.late { color: var(--danger); }
@@ -311,7 +296,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .quick-hint { cursor: help; border: 1px solid var(--line); border-radius: 50%; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; }
 .empty .icon { color: var(--solar); }
 
-/* ---- projects ---- */
 .project-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .project-head { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; padding: var(--space-4) var(--space-6) 0; border-bottom: 1px solid var(--line); }
 .project-title { display: flex; align-items: baseline; gap: var(--space-2); }
@@ -324,7 +308,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .toggle { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
 .page.wide { padding-left: var(--space-6); padding-right: var(--space-6); }
 
-/* ---- board ---- */
 .board { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-6) var(--space-4); }
 .board-inner { display: flex; flex-direction: column; min-height: 100%; }
 .board:not(.grouped) .board-inner { height: 100%; }
@@ -363,7 +346,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .drop-line { height: 3px; background: var(--cyan); margin: -2px 0; }
 .new-card textarea { width: 100%; resize: none; }
 
-/* ---- backlog ---- */
 .sprint-section { border: 1px solid var(--line); padding: var(--space-4); background: var(--night-100); }
 .sprint-section.active { border-color: var(--cyan); }
 .sprint-section.backlog { background: none; }
@@ -378,7 +360,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .status-edit li { display: flex; gap: var(--space-2); align-items: center; }
 .status-edit input { flex: 1; }
 
-/* ---- notes ---- */
 .notes-page { flex: 1; min-height: 0; display: flex; }
 .notes-list { width: 300px; flex-shrink: 0; border-right: 1px solid var(--line); overflow-y: auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
 .notes-list-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
@@ -401,7 +382,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .note-read { min-height: 50vh; }
 .mobile-only { display: none; }
 
-/* ---- markdown ---- */
 .md { line-height: 1.6; overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
@@ -416,9 +396,7 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .md table { border-collapse: collapse; }
 .md td, .md th { border: 1px solid var(--line-strong); padding: 2px 8px; }
 
-/* ---- task drawer ---- */
 .drawer-scrim { position: fixed; inset: 0; background: rgb(0 0 0 / 0.55); z-index: 30; }
-/* The open task: a wide dialog, the work on the left and its details on the right. */
 .task-modal { position: fixed; z-index: 31; top: 4vh; left: 50%; transform: translateX(-50%); width: min(1160px, 94vw); height: 92vh; background: var(--night-100); border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop); display: flex; flex-direction: column; }
 .task-modal-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-5, 20px); border-bottom: 1px solid var(--line); }
 .task-crumbs { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: 13px; }
@@ -490,7 +468,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .activity summary { cursor: pointer; }
 .drawer-foot { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-top: var(--space-3); margin-top: auto; }
 
-/* ---- dialogs, toasts ---- */
 .dialog { position: fixed; z-index: 31; top: 20vh; left: 50%; transform: translateX(-50%); width: min(440px, calc(100% - 32px)); display: flex; flex-direction: column; gap: var(--space-3); box-shadow: var(--shadow-pop); }
 .dialog h2 { margin: 0; }
 .toast { position: fixed; bottom: var(--space-4); left: 50%; transform: translateX(-50%); background: var(--night-200); border: 1px solid var(--magenta); padding: var(--space-2) var(--space-4); z-index: 40; box-shadow: var(--shadow-pop); }
@@ -511,9 +488,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
   .row-sprint { max-width: 90px; }
 }
 
-/* ---- v0.2 ---- */
-/* Chart series color: slot 1 of a validated colorblind-safe categorical palette, its own step
-   per theme. The ideal line is a neutral reference, not a series color. */
 :root { --series-1: #3987e5; }
 :root[data-theme="light"] { --series-1: #2a78d6; }
 @media (prefers-color-scheme: light) {
@@ -584,7 +558,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
   .burn-readout { margin-left: 0; width: 100%; }
 }
 
-/* ---- push: bell, watch, activity, webhooks ---- */
 .product-row { display: flex; align-items: center; justify-content: space-between; padding-right: var(--space-1); }
 .product-row .product { padding-bottom: 0; margin: 0; }
 .bell { position: relative; }
@@ -628,7 +601,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .secret-row { flex-wrap: wrap; gap: var(--space-2); }
 .secret-row code { overflow-wrap: anywhere; }
 
-/* ---- accounts and sharing ---- */
 .share { padding: 2px var(--space-2); font-size: 12px; gap: var(--space-1); }
 .share.active { border-color: var(--magenta); color: var(--magenta); }
 .project-title .share { align-self: center; }
@@ -665,7 +637,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .service-keys { list-style: none; margin: var(--space-3) 0 0; padding: 0; }
 .service-keys li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
 
-/* Attachments */
 .attachments.drop-over { outline: 2px dashed var(--accent, #7c5cff); outline-offset: 4px; border-radius: 8px; }
 .attach-pick { cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; }
 .thumbs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.4rem 0; }
@@ -676,7 +647,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .thumb:hover .thumb-remove, .thumb:focus-within .thumb-remove { display: grid; }
 @media (hover: none) { .thumb-remove { display: grid; } }
 
-/* GitHub links on a task */
 .gh-links li { gap: 0.5rem; }
 .gh-state { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.05rem 0.4rem; border-radius: 999px; border: 1px solid currentColor; flex: none; }
 .gh-state.open { color: #3fb950; }
@@ -685,7 +655,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .gh-state.closed { color: #f85149; }
 .page-link.missing { text-decoration: line-through; opacity: 0.6; }
 
-/* Templates and intake forms */
 .from-template { max-width: 14rem; }
 .templates { list-style: none; padding: 0; margin: 0.5rem 0; display: grid; gap: 0.4rem; }
 .template-row { display: flex; gap: 0.75rem; align-items: baseline; }
@@ -706,7 +675,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .hp { position: absolute; left: -10000px; width: 1px; height: 1px; opacity: 0; }
 .status-done { color: #3fb950; }
 
-/* Calendar */
 .calendar { padding: 0 1rem 1rem; }
 .calendar-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin: 0.5rem 0 0.75rem; }
 .calendar-head h2 { margin: 0; min-width: 11rem; text-align: center; font-size: 1.15rem; }
@@ -730,11 +698,8 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .calendar-empty { margin-top: 0.75rem; display: flex; gap: 0.4rem; align-items: center; }
 @media (max-width: 700px) { .calendar-day { min-height: 4.5rem; } .calendar-task-title { display: none; } }
 
-/* ---- phones ---- */
-/* Page titles and their buttons share a row on wide screens; on narrow ones the buttons move under the title. */
 .section-head { flex-wrap: wrap; }
 @media (max-width: 760px) {
-  /* iPhone Safari zooms the whole page into any text field smaller than 16px when it gets focus. */
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.cell-input), textarea:not(.s-field), select { font-size: 16px; }
 }
 .sprint-section h2 { flex-wrap: wrap; gap: var(--space-2); }
@@ -746,12 +711,10 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
   .tabs { scrollbar-width: none; }
 }
 
-/* ---- suite theme: the hoster's own logo or name ---- */
 .brand-custom { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .brand-logo.custom { display: block; max-height: 28px; max-width: 180px; object-fit: contain; }
 .brand-name { font: var(--type-h2); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Pictures attached to the task, shown inside descriptions and comments. */
 .md img {
   max-width: 100%;
   height: auto;
@@ -769,7 +732,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
   background: var(--night-200);
 }
 
-/* Settings → Import from Jira */
 .jira-import .segmented { margin-bottom: var(--space-3); }
 .jira-form { display: flex; flex-direction: column; gap: var(--space-2); max-width: 460px; }
 .jira-form label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
@@ -786,7 +748,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
   .jira-projects li { flex-direction: column; align-items: flex-start; }
 }
 
-/* Board settings (AMY-117) */
 .board-menu .menu-items.board-settings { min-width: 260px; gap: var(--space-1); padding: var(--space-3); max-height: 70vh; overflow: auto; }
 .board-settings strong { margin-top: var(--space-2); }
 .board-settings p { margin: 0 0 var(--space-1); }
@@ -797,13 +758,11 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .hidden-chip { cursor: pointer; border: 1px dashed var(--line-strong); background: none; color: var(--ink-dim, inherit); }
 .board.compact .card-task { padding-block: var(--space-1); }
 
-/* Drag and drop that works on phones (src/drag.ts, AMY-84) */
 [data-drag] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 html.is-dragging, html.is-dragging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
 .drag-ghost { box-shadow: var(--shadow-pop); outline: 1px solid var(--magenta); }
 [data-drop-over] { outline: 2px dashed var(--magenta); outline-offset: -2px; }
 
-/* ---- phones (AMY-118) ---- */
 .board-heads, .lane-row { grid-template-columns: repeat(var(--cols, 4), minmax(240px, 1fr)); }
 html, body, #root { height: 100dvh; }
 .sidebar { padding-top: max(var(--space-3), env(safe-area-inset-top)); padding-bottom: max(var(--space-3), env(safe-area-inset-bottom)); padding-left: max(var(--space-3), env(safe-area-inset-left)); }
@@ -812,25 +771,20 @@ html, body, #root { height: 100dvh; }
 .dialog { max-height: calc(100dvh - 32px); overflow: auto; }
 @media (max-width: 760px) {
   main, .main { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
-  /* Long project names: the title gets a line of its own, Watch and Share sit under it. */
   .project-head { gap: var(--space-2); padding-top: var(--space-2); }
   .project-title { flex-wrap: wrap; align-items: center; row-gap: var(--space-2); min-width: 0; width: 100%; }
   .project-title h1 { flex: 1 1 calc(100% - 64px); min-width: 0; font-size: 20px; overflow-wrap: anywhere; }
   .tabs button { flex-shrink: 0; min-height: 44px; }
-  /* Board: one column at a time, swipe sideways, each column snaps into place. */
   .board-heads, .lane-row { grid-template-columns: repeat(var(--cols, 4), min(85vw, 340px)); }
   .board { scroll-snap-type: x mandatory; scroll-padding-left: var(--space-3); overscroll-behavior-x: contain; }
   .column-head { scroll-snap-align: start; }
   .card-task { min-height: 44px; }
   .card-title, .task-title { overflow-wrap: anywhere; }
-  /* Menus that open from a button stay on screen. */
   .menu-items { position: fixed; left: var(--space-2); right: var(--space-2); top: auto; bottom: max(var(--space-2), env(safe-area-inset-bottom)); min-width: 0; max-height: 75dvh; overflow: auto; z-index: 32; }
   .board-menu .menu-items.board-settings { min-width: 0; max-height: 75dvh; }
-  /* Backlog: the sprint picker goes under the task instead of squeezing its title. */
   .backlog-row { flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: var(--space-1); }
   .backlog-row .task-row { flex-basis: 100%; border-bottom: none; }
   .backlog-row .row-sprint { max-width: none; margin: 0 0 0 44px; }
-  /* Tap targets. */
   .sidebar nav button, .task-row, .menu-items button, .menu-items label { min-height: 44px; }
   .brand .version { display: none; }
   .dialog { top: auto; bottom: 0; left: 0; right: 0; transform: none; width: 100%; max-height: 90dvh; padding-bottom: max(var(--space-4), env(safe-area-inset-bottom)); }
@@ -848,5 +802,4 @@ html, body, #root { height: 100dvh; }
   .agenda-row input[type="date"] { margin-left: var(--space-6); }
   .calendar-note { flex-basis: 100%; }
 }
-/* Snapping would pull each auto-scroll step straight back. */
 html.is-dragging * { scroll-snap-type: none !important; }

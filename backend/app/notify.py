@@ -75,7 +75,7 @@ class Notifier:
                 self.tracker.push.record({**event, "notify": False})
             if not self._mine(t):
                 sent["reminders"].append(t["key"])
-                continue  # ntfy is the main user's: other people see reminders in the app
+                continue
             due = f" (due {t['due']})" if t["due"] else ""
             try:
                 await self.push(f"{t['key']}: {t['title']}", f"Reminder{due}", tags="bell",
@@ -133,6 +133,6 @@ class Notifier:
         while True:
             try:
                 await self.tick()
-            except Exception:  # noqa: BLE001 - never stop the loop
+            except Exception:  # noqa: BLE001
                 log.exception("Checking reminders failed")
             await asyncio.sleep(60 - dt.datetime.now().second + 1)

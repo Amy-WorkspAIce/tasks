@@ -67,9 +67,7 @@ EVENT_TYPES: dict[str, str] = {
 }
 
 KEEP_SECONDS = 30 * 86400
-# Seconds to wait before each retry of a failed delivery; after the last, it's given up.
 RETRIES = [60, 300, 1800, 7200, 21600]
-# A webhook that fails this many deliveries in a row is switched off.
 DISABLE_AFTER = 20
 TIMEOUT = 10
 
@@ -242,10 +240,8 @@ class Push:
                  stream: Callable[[dict], None] | None = None):  # fmt: skip
         self.db = db
         self.settings = settings
-        self.publish = publish  # the app's own pages
-        self.stream = stream or (lambda _e: None)  # /api/stream subscribers: full events
-        # Set by the app (app.access): who counts as a person to notify, whether a watcher may
-        # still see an event, and who "me" is (the owner, for changes made with the API key).
+        self.publish = publish
+        self.stream = stream or (lambda _e: None)
         self.is_person: Callable[[str], bool] = lambda name: name == "me"
         self.can_notify: Callable[[str, dict], bool] = lambda _watcher, _event: True
         self.me: Callable[[], str] = lambda: "me"
@@ -253,10 +249,7 @@ class Push:
         self.loop: asyncio.AbstractEventLoop | None = None
         with db.connect() as conn:
             conn.executescript(SCHEMA)
-            # Deliveries that were being sent when the app stopped go out again.
             conn.execute("UPDATE deliveries SET status = 'pending' WHERE status = 'sending'")
-
-    # ---- recording ----
 
     def record(self, event: dict) -> dict:
         """Store an event, queue its webhooks, make its notifications. Returns it with its id."""
@@ -319,7 +312,6 @@ class Push:
                 (ttype, tid),
             ):
                 watchers.setdefault(w["watcher"], []).extend(json.loads(w["events"]))
-        # Your own tasks are watched without asking (Settings can turn that off).
         if (
             self.is_person(task.get("assignee") or "")
             and self.settings().get("watch_assigned", True) is not False
@@ -338,11 +330,11 @@ class Push:
         by = event.get("by") or ""
         for watcher, patterns in watchers.items():
             if by == watcher or (by == "you" and watcher in ("me", self.me())):
-                continue  # nobody is told about their own changes
+                continue
             if not matches(patterns, event["types"]):
                 continue
             if not self.can_notify(watcher, event):
-                continue  # they can't see it (any more)
+                continue
             title, message = describe(event)
             cur = conn.execute(
                 "INSERT INTO notifications (watcher, event_id, title, message, task_key, created_at) "
@@ -360,8 +352,6 @@ class Push:
             except RuntimeError:
                 pass
 
-    # ---- reading ----
-
     def events(self, *, after: int | None = None, project_id: str | None = None, task_id: str | None = None,
                types: list[str] | None = None, before: int | None = None, limit: int = 100,
                keep: Callable[[dict], bool] | None = None) -> list[dict]:  # fmt: skip
@@ -378,7 +368,6 @@ class Push:
             where.append("task_id = ?")
             params.append(task_id)
         order = "ASC" if after is not None and not before else "DESC"
-        # Filter by type in Python (patterns), reading a little more to fill the page.
         rows = self.db.rows(
             f"SELECT payload FROM event_log WHERE {' AND '.join(where)} ORDER BY id {order} LIMIT ?",
             (*params, limit * 5 if types or keep else limit),
@@ -393,8 +382,6 @@ class Push:
     def last_id(self) -> int:
         row = self.db.one("SELECT max(id) AS id FROM event_log")
         return int((row or {}).get("id") or 0)
-
-    # ---- watches ----
 
     def watch(self, watcher: str, target_type: str, target_id: str, events=None) -> dict:
         patterns = clean_patterns(events)
@@ -449,8 +436,6 @@ class Push:
             r["events"] = json.loads(r["events"])
         return rows
 
-    # ---- notifications ----
-
     def notifications(self, watcher: str, unread_only: bool = False, limit: int = 50) -> list[dict]:
         where = "watcher = ?" + (" AND read_at IS NULL" if unread_only else "")
         return self.db.rows(
@@ -476,8 +461,6 @@ class Push:
                     (time.time(), watcher, *ids),
                 )
         return cur.rowcount
-
-    # ---- webhooks ----
 
     @staticmethod
     def _hook(row: dict | None, reveal: bool = False) -> dict | None:
@@ -596,8 +579,6 @@ class Push:
         self._poke()
         return self.db.one("SELECT * FROM deliveries WHERE id = ?", (did,))
 
-    # ---- sending ----
-
     async def deliver_due(self, http: httpx.AsyncClient, now: float | None = None) -> int:
         """Send every delivery that's due. Returns how many were attempted."""
         now = now or time.time()
@@ -608,7 +589,7 @@ class Push:
             (now,),
         )
         mine = []
-        with self.db.connect() as conn:  # claim each one, so two senders never send it twice
+        with self.db.connect() as conn:
             for d in due:
                 if conn.execute("UPDATE deliveries SET status = 'sending' WHERE id = ? AND status = 'pending'",
                                 (d["id"],)).rowcount:  # fmt: skip
@@ -713,7 +694,7 @@ class Push:
                 for n in notes:
                     await push_note(n)
                 self.mark_pushed([n["id"] for n in notes])
-            except Exception:  # noqa: BLE001 - never stop the loop
+            except Exception:  # noqa: BLE001
                 log.exception("Push loop failed")
             try:
                 await asyncio.wait_for(self.wake.wait(), 15)

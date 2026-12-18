@@ -144,23 +144,19 @@ CREATE TABLE IF NOT EXISTS board_settings (  -- each person's own view of a proj
 );
 """
 
-# Columns added after v0.1: (table, column, definition). Added to older databases on start.
 MIGRATIONS = [
-    ("tasks", "repeat", "TEXT"),  # JSON recurrence rule, see app.recur
-    ("tasks", "series_id", "TEXT"),  # the first task of a recurring series
-    ("tasks", "next_id", "TEXT"),  # the occurrence completing this one created
-    ("tasks", "remind_at", "TEXT"),  # YYYY-MM-DDTHH:MM, local time
+    ("tasks", "repeat", "TEXT"),
+    ("tasks", "series_id", "TEXT"),
+    ("tasks", "next_id", "TEXT"),
+    ("tasks", "remind_at", "TEXT"),
     ("tasks", "reminded", "INTEGER NOT NULL DEFAULT 0"),
     ("tasks", "custom", "TEXT NOT NULL DEFAULT '{}'"),
     ("tasks", "links", "TEXT NOT NULL DEFAULT '[]'"),
     ("projects", "fields", "TEXT NOT NULL DEFAULT '[]'"),
-    # v0.4 accounts (app.access): who owns it; personal = someone's own to-do list.
     ("projects", "owner", "TEXT"),
     ("projects", "personal", "INTEGER NOT NULL DEFAULT 0"),
     ("notes", "owner", "TEXT"),
-    # v0.9: where to look on GitHub for a project's tasks (app.github).
     ("projects", "github", "TEXT NOT NULL DEFAULT '[]'"),
-    # v0.16: the board's default view (app.board); each person can override it.
     ("projects", "board", "TEXT NOT NULL DEFAULT '{}'"),
 ]
 
@@ -224,8 +220,6 @@ class Database:
         with self.connect() as db:
             return _row(db.execute(sql, params).fetchone())
 
-    # ---- projects ----
-
     def projects(self, archived: bool = False) -> list[dict]:
         where = "archived_at IS NOT NULL" if archived else "archived_at IS NULL"
         return self.rows(f"SELECT * FROM projects WHERE {where} ORDER BY name COLLATE NOCASE")
@@ -272,8 +266,6 @@ class Database:
                     (project_id, username, json.dumps(settings), time.time()),
                 )
 
-    # ---- sprints ----
-
     def sprints(self, project_id: str, include_closed: bool = False) -> list[dict]:
         where = "" if include_closed else "AND state != 'closed'"
         return self.rows(
@@ -301,13 +293,10 @@ class Database:
             db.execute(f"UPDATE sprints SET {cols} WHERE id = ?", (*fields.values(), sid))
         return self.sprint(sid)
 
-    # ---- tasks ----
-
     TASK_SELECT = (
         "SELECT t.*, p.key AS project_key, p.key || '-' || t.number AS key, "
         "(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.deleted_at IS NULL) AS subtasks, "
         "(SELECT count(*) FROM comments m WHERE m.task_id = t.id) AS comment_count, "
-        # Blocked: another open task blocks it.
         "EXISTS (SELECT 1 FROM relations r JOIN tasks b ON b.id = r.task_id WHERE r.other_id = t.id "
         "AND r.kind = 'blocks' AND b.done_at IS NULL AND b.deleted_at IS NULL) AS blocked, "
         "(SELECT coalesce(sum(coalesce(e.minutes, (strftime('%s','now') - e.start) / 60.0)), 0) "
@@ -327,7 +316,7 @@ class Database:
                     f"{self.TASK_SELECT} WHERE p.key = ? COLLATE NOCASE AND t.number = ? {gone}",
                     (key, int(num)),
                 )
-        if row is None and ref:  # a key it had elsewhere, like its Jira key (AMY-57)
+        if row is None and ref:
             alias = self.one("SELECT task_id FROM task_aliases WHERE alias = ?", (ref,))
             if alias:
                 row = self.one(f"{self.TASK_SELECT} WHERE t.id = ? {gone}", (alias["task_id"],))
@@ -442,8 +431,6 @@ class Database:
         with self.connect() as db:
             return db.execute("DELETE FROM tasks WHERE id = ? AND deleted_at IS NOT NULL",
                               (tid,)).rowcount > 0  # fmt: skip
-
-    # ---- notes ----
 
     def notes(self, project_id: str | None = None, query: str = "", trash: bool = False,
               limit: int = 500, visible=None) -> list[dict]:  # fmt: skip
@@ -561,8 +548,6 @@ class Database:
                            (cutoff,)).rowcount  # fmt: skip
         return a + b
 
-    # ---- relations ----
-
     def add_relation(self, task_id: str, kind: str, other_id: str, author: str) -> None:
         with self.connect() as db:
             db.execute(
@@ -586,8 +571,6 @@ class Database:
                 ).rowcount
                 > 0
             )
-
-    # ---- time ----
 
     def running_timer(self) -> dict | None:
         return self.one(
@@ -640,8 +623,6 @@ class Database:
                 (time.time(), *params),
             ).fetchone()
         return float(row[0] or 0)
-
-    # ---- settings ----
 
     def settings(self) -> dict:
         with self.connect() as db:

@@ -72,9 +72,6 @@ async def health() -> dict:
     return {"status": "ok", "version": __version__}
 
 
-# ---- accounts and sharing ----
-
-
 class HubSignIn(BaseModel):
     token: str = Field(max_length=4000)
 
@@ -108,9 +105,8 @@ async def me(request: Request) -> dict:
 
 
 class ServiceKeyScope(BaseModel):
-    projects: list[str] = Field(min_length=1, max_length=200)  # project keys
-    role: str = "editor"  # viewer or editor
-    # What it may do (GET /api/scopes); left out: reads for a viewer, everything for an editor
+    projects: list[str] = Field(min_length=1, max_length=200)
+    role: str = "editor"
     scopes: list[str] | None = Field(default=None, max_length=100)
 
 
@@ -292,9 +288,6 @@ async def system(request: Request) -> dict:
             "timezone": now.tzname()}  # fmt: skip
 
 
-# ---- projects ----
-
-
 class NewProject(BaseModel):
     key: str = Field(max_length=10)
     name: str = Field(default="", max_length=120)
@@ -306,15 +299,15 @@ class ProjectPatch(BaseModel):
     name: str | None = Field(default=None, max_length=120)
     description: str | None = Field(default=None, max_length=5000)
     statuses: list[dict | str] | None = None
-    fields: list[dict | str] | None = None  # custom field definitions
-    github: list[str] | str | None = None  # owner/repo or owner, where its tasks are mentioned
+    fields: list[dict | str] | None = None
+    github: list[str] | str | None = None
     archived: bool | None = None
-    board: dict | None = None  # the board's default view (owner or hub admin), see board-settings
+    board: dict | None = None
 
 
 class BoardSettingsIn(BaseModel):
-    settings: dict | None = None  # partial: hidden, group, sort, done_days, compact, card_hide
-    which: str = "mine"  # mine (None: back to the default) or default (owner or hub admin)
+    settings: dict | None = None
+    which: str = "mine"
 
 
 @router.get("/projects/{ref}/board-settings")
@@ -366,9 +359,6 @@ async def update_project(request: Request, ref: str, body: ProjectPatch) -> dict
                 _by(request))  # fmt: skip
 
 
-# ---- sprints ----
-
-
 class NewSprint(BaseModel):
     name: str = Field(default="", max_length=80)
     goal: str = Field(default="", max_length=1000)
@@ -381,10 +371,8 @@ class SprintPatch(BaseModel):
     goal: str | None = Field(default=None, max_length=1000)
     start: str | None = None
     end: str | None = None
-    state: str | None = None  # active (start it) or closed (complete it)
-    move_open_to: str | None = (
-        None  # where unfinished tasks go when it closes: sprint id or backlog
-    )
+    state: str | None = None
+    move_open_to: str | None = None
 
 
 @router.get("/projects/{ref}/sprints")
@@ -404,9 +392,6 @@ async def update_sprint(request: Request, sid: str, body: SprintPatch) -> dict:
     return _run(_t(request).update_sprint, sid, body.model_dump(exclude_unset=True), _by(request))
 
 
-# ---- tasks ----
-
-
 class TaskFields(BaseModel):
     title: str | None = Field(default=None, max_length=300)
     description: str | None = Field(default=None, max_length=50_000)
@@ -420,9 +405,9 @@ class TaskFields(BaseModel):
     sprint_id: str | None = None
     parent_id: str | None = None
     checklist: list[dict | str] | None = None
-    repeat: str | dict | None = None  # words ("every monday") or a rule; null stops it
-    remind_at: str | None = None  # YYYY-MM-DDTHH:MM, local time
-    custom: dict | None = None  # custom field values, by field id or name
+    repeat: str | dict | None = None
+    remind_at: str | None = None
+    custom: dict | None = None
     links: list[dict | str] | None = None
 
 
@@ -433,7 +418,7 @@ class NewTask(TaskFields):
 
 class Move(BaseModel):
     status: str
-    after: str | None = None  # the task it goes after; none puts it at the top
+    after: str | None = None
 
 
 class Quick(BaseModel):
@@ -466,7 +451,6 @@ async def list_tasks(
     blocked: bool | None = None,
     limit: int = Query(2000, le=5000),
 ) -> list[dict]:
-    # Custom fields filter as field.<name or id>=value.
     custom = {k[6:]: v for k, v in request.query_params.items() if k.startswith("field.")}
     return _run(_t(request).list_tasks, project=project, status=status, assignee=assignee,
                 sprint=sprint, query=q, due=due, label=label, priority=priority, parent=parent,
@@ -485,7 +469,7 @@ async def quick_add(request: Request, body: Quick) -> dict:
     t = _t(request)
     parts = quick.parse(body.text)
     project = parts.pop("project", None) or body.project
-    if not project:  # your own list, or the first project if that's gone
+    if not project:
         project = t.default_project()
     parts.setdefault("assignee", "me")
     if not parts["labels"]:
@@ -539,16 +523,13 @@ async def delete_comment(request: Request, ref: str, cid: str) -> Response:
     return Response(status_code=204)
 
 
-# ---- templates and intake forms ----
-
-
 class TemplateBody(BaseModel):
     name: str | None = Field(default=None, max_length=80)
     intro: str | None = Field(default=None, max_length=5000)
     defaults: dict | None = None
     questions: list[dict] | None = None
-    form: str | None = None  # off | members | public
-    new_link: bool = False  # replace the form's link (the old one stops working)
+    form: str | None = None
+    new_link: bool = False
 
 
 class FromTemplate(BaseModel):
@@ -558,8 +539,8 @@ class FromTemplate(BaseModel):
 
 class FormAnswers(BaseModel):
     answers: dict = Field(default_factory=dict)
-    name: str = Field(default="", max_length=60)  # public forms: who's asking (optional)
-    website: str = ""  # a field people don't see: bots fill it in
+    name: str = Field(default="", max_length=60)
+    website: str = ""
 
 
 def _tpl(request: Request) -> Templates:
@@ -676,7 +657,7 @@ async def task_github(request: Request, ref: str) -> dict:
         return await gh.links(task["key"], sources)
     except GitHubError as exc:
         error = str(exc)
-        if not gh.status()["token_set"]:  # public repos work without one; private ones don't
+        if not gh.status()["token_set"]:
             error += " (No GitHub token is set: an admin can add one in Settings.)"
         return {"sources": sources, "pulls": [], "commits": [], "branches": [], "error": error}
 
@@ -698,9 +679,6 @@ async def attach(request: Request, ref: str, file: UploadFile) -> dict:
     return a
 
 
-# ---- import from Jira (AMY-57) ----
-
-
 class JiraSite(BaseModel):
     site: str = Field(max_length=300)
     email: str = Field(max_length=300)
@@ -708,17 +686,17 @@ class JiraSite(BaseModel):
 
 
 class JiraPlanItem(BaseModel):
-    jira: str = Field(max_length=40)  # the Jira project key
-    key: str = Field(default="", max_length=10)  # the Tasks key to give it
+    jira: str = Field(max_length=40)
+    key: str = Field(default="", max_length=10)
     name: str = Field(default="", max_length=120)
 
 
 class JiraImport(BaseModel):
-    cloud: JiraSite | None = None  # import over the API...
-    file: str | None = Field(default=None, max_length=40)  # ...or from a CSV sent before
+    cloud: JiraSite | None = None
+    file: str | None = Field(default=None, max_length=40)
     projects: list[JiraPlanItem] = Field(max_length=100)
     attachments: bool = True
-    people: dict[str, str] = Field(default_factory=dict)  # Jira name -> username here
+    people: dict[str, str] = Field(default_factory=dict)
 
 
 def _jira(fn, *args, **kwargs):
@@ -819,11 +797,11 @@ async def restore_task(request: Request, tid: str) -> dict:
 
 class Snooze(BaseModel):
     minutes: int | None = Field(default=None, ge=1, le=7 * 24 * 60)
-    until: str | None = None  # "tomorrow" (9:00)
+    until: str | None = None
 
 
 class Relation(BaseModel):
-    relation: str  # blocks, blocked_by, duplicates, duplicated_by, relates
+    relation: str
     other: str
 
 
@@ -908,9 +886,6 @@ async def sprint_report(request: Request, sid: str) -> dict:
     return _run(_t(request).sprint_report, sid)
 
 
-# ---- settings ----
-
-
 class SettingsPatch(BaseModel):
     ntfy_url: str | None = Field(default=None, max_length=500)
     ntfy_token: str | None = Field(default=None, max_length=500)
@@ -918,12 +893,12 @@ class SettingsPatch(BaseModel):
     digest_time: str | None = None
     app_url: str | None = Field(default=None, max_length=500)
     ai_model: str | None = Field(default=None, max_length=200)
-    watch_assigned: bool | None = None  # notify me about tasks assigned to me (default on)
+    watch_assigned: bool | None = None
 
 
 def _settings_view(values: dict) -> dict:
     out = {k: v for k, v in values.items() if k not in ("ntfy_token", "digest_sent")}
-    out["ntfy_token_set"] = bool(values.get("ntfy_token"))  # the token is write-only
+    out["ntfy_token_set"] = bool(values.get("ntfy_token"))
     return out
 
 
@@ -948,9 +923,6 @@ async def test_ntfy(request: Request) -> dict:
     if not sent:
         raise HTTPException(400, "Set the ntfy topic address first.")
     return {"sent": True}
-
-
-# ---- AI ----
 
 
 class AiTask(BaseModel):
@@ -1018,9 +990,6 @@ async def ai_note_tasks(request: Request, body: AiNote) -> dict:
             request, request.app.state.assistant.note_tasks, note, dt.date.today()
         )
     }
-
-
-# ---- notes ----
 
 
 class NewNote(BaseModel):
@@ -1127,9 +1096,6 @@ async def restore_note_revision(request: Request, nid: str, rid: str) -> dict:
                 new_revision=True)  # fmt: skip
 
 
-# ---- search and trash ----
-
-
 @router.get("/search")
 async def search(request: Request, q: str = Query(..., min_length=1, max_length=200)) -> dict:
     t = _t(request)
@@ -1143,9 +1109,6 @@ async def trash(request: Request) -> dict:
     tasks = [x for x in t.db.trashed_tasks() if actor.service or
              access.task_role(x, actor) in ("editor", "owner")]  # fmt: skip
     return {"tasks": tasks, "notes": t.db.notes(None, "", trash=True, visible=t.visible())}
-
-
-# ---- live changes ----
 
 
 @router.get("/events")
@@ -1171,9 +1134,6 @@ async def events(request: Request) -> StreamingResponse:
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})  # fmt: skip
-
-
-# ---- push: event log, stream, watches, notifications, webhooks ----
 
 
 def _push(request: Request) -> Push:
@@ -1284,7 +1244,7 @@ async def stream(
         return f"id: {e['id']}\nevent: {e['type']}\ndata: {json.dumps(e)}\n\n"
 
     async def gen():
-        q = hub.subscribe("stream")  # subscribe first, so nothing falls between replay and live
+        q = hub.subscribe("stream")
         sent = 0
         try:
             yield "retry: 3000\n\n"
@@ -1299,7 +1259,6 @@ async def stream(
                     if len(page) < 500:
                         break
                     cursor = page[-1]["id"]
-                # Everything up to here was sent or filtered out: skip it if it comes again live.
                 sent = max(sent, push.last_id())
             while not await request.is_disconnected():
                 try:
@@ -1320,7 +1279,7 @@ async def stream(
 
 class WatchIn(BaseModel):
     target: str = Field(description="A task key (WEB-12) or a project key (WEB)")
-    watcher: str = Field(default="me", max_length=60)  # people can only watch for themselves
+    watcher: str = Field(default="me", max_length=60)
     events: list[str] | None = None
 
 
@@ -1370,7 +1329,7 @@ async def notifications(request: Request, watcher: str = "me", unread: bool = Fa
 
 class ReadIn(BaseModel):
     watcher: str = "me"
-    ids: list[int] | None = None  # none: all of them
+    ids: list[int] | None = None
 
 
 @router.post("/notifications/read")
@@ -1385,8 +1344,8 @@ class WebhookIn(BaseModel):
     name: str = Field(default="", max_length=80)
     url: str = Field(max_length=2000)
     events: list[str] | None = None
-    project: str | None = None  # only events of this project (key)
-    task: str | None = None  # only events of this task (key)
+    project: str | None = None
+    task: str | None = None
 
 
 class WebhookPatch(BaseModel):
@@ -1469,9 +1428,6 @@ async def redeliver(request: Request, did: str) -> dict:
         return _push(request).redeliver(did)
     except KeyError:
         raise HTTPException(404, "No such delivery") from None
-
-
-# ---- MCP ----
 
 
 @mcp.post("/mcp")

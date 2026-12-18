@@ -547,8 +547,6 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 out.append(f"{title}: " + "; ".join(f"{t['key']} {t['title']}" for t in r[key]))
         return "\n".join(out)
 
-    # ---- push: activity, watches, notifications, webhooks ----
-
     def push():
         if tracker.push is None:
             raise ToolFailed("Activity isn't available.")
@@ -590,7 +588,7 @@ def tools(tracker: Tracker) -> list[McpTool]:
         if not events:
             return "Nothing happened" + (" since then." if after is not None else " yet.")
         if after is None:
-            events = list(reversed(events))  # oldest first reads like a story
+            events = list(reversed(events))
         return (f"{len(events)} event(s), oldest first (pass after={events[-1]['id']} to see newer ones):\n"
                 + "\n".join(event_line(e) for e in events))  # fmt: skip
 

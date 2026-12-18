@@ -60,7 +60,6 @@ def test_amy_plans_a_project(client, mcp):
     text, _ = mcp.call("list_tasks", project="LAUNCH", include_done=True, label="pr")
     assert "1 task(s)" in text
 
-    # The board shows what Amy did, as Amy.
     act = client.get("/api/tasks/LAUNCH-2", headers=AUTH).json()["activity"]
     assert {a["author"] for a in act} == {"amy"}
 

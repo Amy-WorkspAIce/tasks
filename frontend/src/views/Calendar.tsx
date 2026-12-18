@@ -44,7 +44,6 @@ export function CalendarView({ api, project, tasks, sprints, onError, openTask, 
     onCancel: () => setOver(null),
   });
   const [expanded, setExpanded] = useState<string | null>(null);
-  // Phones: the grid is too narrow for titles, so a tapped day is listed under it.
   const [picked, setPicked] = useState(today);
   const canEdit = project.role !== "viewer" && project.role !== "guest";
   const doneIds = useMemo(() => new Set(project.statuses.filter((s) => s.category === "done").map((s) => s.id)), [project.statuses]);
@@ -55,7 +54,6 @@ export function CalendarView({ api, project, tasks, sprints, onError, openTask, 
     start.setDate(1 - ((month.getDay() - first + 7) % 7));
     const out: Date[] = [];
     for (let i = 0; i < 42; i++) out.push(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
-    // Drop a last week that's entirely next month.
     return out[35].getMonth() !== month.getMonth() ? out.slice(0, 35) : out;
   }, [month, first]);
 

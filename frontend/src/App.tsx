@@ -52,12 +52,10 @@ function pathOf(r: Route): string {
   }
 }
 
-// /browse/PH-12 (a Jira link with this site's address) opens the task with that Jira key.
 const browseKey = () => /^\/browse\/([A-Za-z][A-Za-z0-9_]*-\d+)\/?$/.exec(location.pathname)?.[1] ?? null;
 const taskParam = () => new URLSearchParams(location.search).get("task") ?? browseKey();
 
 export function App({ signInError = "" }: { signInError?: string }) {
-  // Parts the hub's admin can turn off (AMY-87).
   const notesOn = useFeature("notes");
   const activityOn = useFeature("activity");
   const [key, setKey] = useState(getApiKey);
@@ -110,7 +108,6 @@ export function App({ signInError = "" }: { signInError?: string }) {
   }, [api, key, onError]);
   useEffect(loadProjects, [loadProjects]);
 
-  // Who you are: your hub account, or the API key (which sees everything).
   useEffect(() => {
     if (!key) return;
     api
@@ -118,18 +115,15 @@ export function App({ signInError = "" }: { signInError?: string }) {
       .then((m) => {
         setCurrentUser(m.username, m.owner);
         setMe(m);
-        setVersion((v) => v + 1); // re-render names as "You"/"Me"
+        setVersion((v) => v + 1);
       })
       .catch(onError);
   }, [api, key, onError]);
 
-  // Changes from Amy or other tabs: views reload; Amy's changes get a short notice.
   useEffect(() => {
     if (!key) return;
     return follow(api, (e) => {
       if (e.kind === "notification") {
-        // Someone else changed something you watch: the bell updates; a toast and a system
-        // notification say what.
         if (!isMe(e.watcher)) return;
         setVersion((v) => v + 1);
         setToast(`${e.title}: ${e.message}`);
@@ -148,7 +142,6 @@ export function App({ signInError = "" }: { signInError?: string }) {
         return;
       }
       if (e.kind === "reminder" && e.key) {
-        // A reminder: a toast here, and a system notification if the browser allows it.
         setReminders((r) => [...r.filter((x) => x.key !== e.key), { key: e.key!, title: e.title ?? "", due: e.due }]);
         try {
           if ("Notification" in window && Notification.permission === "granted") {
@@ -379,7 +372,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
 /** The running timer, if any: which task, how long so far, and a stop button. */
 function SidebarTimer({ api, version, openTask, onError }: { api: Api; version: number; openTask: (k: string) => void; onError: (e: unknown) => void }) {
   const [running, setRunning] = useState<RunningTimer | null>(null);
-  const [offset, setOffset] = useState(0); // server clock minus this one
+  const [offset, setOffset] = useState(0);
   const [, tick] = useState(0);
   useEffect(() => {
     api

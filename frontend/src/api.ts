@@ -1,4 +1,3 @@
-// Client for the Tasks API.
 
 const PREFIX = "amy.tasks.";
 
@@ -52,9 +51,8 @@ export async function takeIdentityFromUrl(): Promise<string> {
   }
 }
 
-// Who is signed in: "me" in the API means them; names equal to it read as "You"/"Me".
 let currentUser = "me";
-let owner = ""; // whose the API key is: older changes "by you" were theirs
+let owner = "";
 export const setCurrentUser = (name: string, keyOwner?: string | null) => {
   currentUser = name || "me";
   owner = keyOwner ?? "";
@@ -63,7 +61,6 @@ export const isMe = (name?: string | null) => !!name && (name === "me" || name =
 
 export class AuthError extends Error {}
 
-// This tab's id: change events it caused carry it, so it can skip reloading for its own edits.
 export const CLIENT = Math.random().toString(36).slice(2, 10);
 
 export class Api {
@@ -194,7 +191,6 @@ export class Api {
   sprintReport = (id: string) => this.request<SprintReport>(`/api/sprints/${id}/report`);
   settings = () => this.request<AppSettings>("/api/settings");
 
-  // ---- push: activity, watches, notifications, webhooks ----
   activity = (q: { project?: string; task?: string; types?: string; before?: number; limit?: number } = {}) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") p.set(k, String(v));
@@ -244,8 +240,8 @@ export type Link = {
   url: string;
   title: string;
   kind: "docs" | "sheets" | "slides" | "link";
-  live_title?: string; // its current title in Docs, Sheets or Slides (when connected)
-  missing?: boolean; // it was deleted there
+  live_title?: string;
+  missing?: boolean;
 };
 
 export type RelationKind = "blocks" | "blocked_by" | "duplicates" | "duplicated_by" | "relates";
@@ -333,17 +329,17 @@ export type Project = {
   description: string;
   statuses: Status[];
   fields: FieldDef[];
-  github?: string[]; // owner/repo or owner: where GitHub links for its tasks come from
+  github?: string[];
   archived_at: number | null;
   owner?: string | null;
   personal?: number;
-  role?: Role | null; // yours: owner, editor, viewer, or guest (you see one shared task in it)
+  role?: Role | null;
 };
 
 export type CardPart = "epic" | "fields" | "labels" | "type" | "priority" | "checklist" | "subtasks" | "points" | "due" | "assignee";
 /** How a project's board looks (AMY-117): the project's default, and each person's own. */
 export type BoardSettings = {
-  hidden: string[]; // status ids left off the board
+  hidden: string[];
   group: "none" | "epic" | "assignee" | "priority" | "type" | "label";
   sort: "rank" | "priority" | "due" | "created" | "updated" | "title";
   done_days: number;
@@ -461,8 +457,7 @@ export async function publicForm<T>(path: string, body?: unknown): Promise<T> {
 export type JiraSite = { site: string; email: string; token: string };
 export type JiraPreview = {
   source: string;
-  file?: string; // a CSV, kept for an hour
-  // key: the Jira key; suggested: the key to give it here (where it went before, if resume)
+  file?: string;
   projects: { key: string; name: string; issues?: number; statuses?: string[]; suggested: string; resume: boolean }[];
 };
 export type JiraJob = {
@@ -497,7 +492,7 @@ export type TaskDetail = Task & {
   sprint: Sprint | null;
   repeat_text: string;
   relations: { id: string; relation: string; task: Brief }[];
-  aliases?: string[]; // old keys that still find it (its Jira key)
+  aliases?: string[];
   time_entries: TimeEntry[];
   watchers?: string[];
   watching?: boolean;

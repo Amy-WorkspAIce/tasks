@@ -1,17 +1,13 @@
 import MarkdownIt from "markdown-it";
 
-// HTML in Markdown is off, so rendered notes can't carry scripts or markup of their own;
-// markdown-it also refuses javascript: and data: links.
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 
 const ATTACHMENT = /^attachment:([0-9a-f]{12})$/;
 const KEY = /\b([A-Z][A-Z0-9]{1,9}-\d+)\b/g;
 
-// Task keys in text (WEB-12) become links that open the task.
 md.core.ruler.push("task_keys", (state) => {
   for (const block of state.tokens) {
     if (block.type !== "inline" || !block.children) continue;
-    // "- [ ] item" and "- [x] item" show as boxes.
     const head = block.children[0];
     if (head?.type === "text") head.content = head.content.replace(/^\[( |x|X)\]\s/, (_m, x) => (x === " " ? "☐ " : "☑ "));
     const out = [];
@@ -49,13 +45,11 @@ md.core.ruler.push("task_keys", (state) => {
   }
 });
 
-// Links to elsewhere open in a new tab.
 const defaultOpen = md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
 md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
   const href = tokens[idx].attrGet("href") ?? "";
   const file = ATTACHMENT.exec(href);
   if (file) {
-    // [name](attachment:<id>) opens or downloads the attached file (see the Markdown component).
     tokens[idx].attrSet("href", "#");
     tokens[idx].attrSet("data-attachment-link", file[1]);
   } else if (/^https?:/i.test(href)) {
@@ -65,8 +59,6 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
   return defaultOpen(tokens, idx, options, env, self);
 };
 
-// ![caption](attachment:<id>) shows a file attached to the task. Attachments need the API key,
-// so the image is drawn without a src here and the Markdown component fills it in.
 const defaultImage = md.renderer.rules.image ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
 md.renderer.rules.image = (tokens, idx, options, env, self) => {
   const tok = tokens[idx];

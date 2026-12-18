@@ -1,5 +1,3 @@
-// Fills a fresh Tasks with enough to look at every screen (used by the phone check).
-// Usage: AMY_URL=http://127.0.0.1:8530 AMY_KEY=test-key node e2e/seed.mjs
 const url = process.env.AMY_URL ?? "http://127.0.0.1:8530";
 const key = process.env.AMY_KEY ?? "test-key";
 

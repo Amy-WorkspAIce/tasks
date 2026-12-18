@@ -52,7 +52,6 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
                 await loop
         await app.state.http.aclose()
 
-    # A restore staged by POST /api/backup/restore is swapped in before anything opens the data.
     apply_pending_restore(settings.data_dir)
     app = FastAPI(title="Tasks", version=__version__, lifespan=lifespan)
     app.state.settings = settings
@@ -108,7 +107,7 @@ async def _empty_trash_daily(app: FastAPI) -> None:
                 log.info("Emptied %d task(s) and note(s) from the trash", gone)
             app.state.tracker.attachments.sweep()
             app.state.push.prune()
-        except Exception:  # noqa: BLE001 - never stop the loop
+        except Exception:  # noqa: BLE001
             log.exception("Emptying the trash failed")
         await asyncio.sleep(86400)
 
@@ -117,7 +116,6 @@ def _pusher(app: FastAPI):
     """Notifications for the user also go to their phone through ntfy (when it's set up)."""
 
     async def push_note(n: dict) -> None:
-        # ntfy is the main user's (Settings): only their notifications go there.
         if n["watcher"] not in ("me", app.state.access.owner()):
             return
         base = (app.state.tracker.settings().get("app_url") or "").rstrip("/")

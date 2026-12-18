@@ -25,7 +25,7 @@ Data from before accounts has no owner. The first hub **admin** to sign in claim
 import re
 from dataclasses import dataclass
 
-from amy_common.identity import (  # noqa: F401 - the rest of Tasks imports these from here
+from amy_common.identity import (  # noqa: F401
     EVERYONE,
     RANK,
     ROLES,
@@ -52,7 +52,7 @@ class Visible:
     projects: set[str]
     tasks: set[str]
     notes: set[str]
-    guest_projects: set[str]  # projects they only see through a shared task
+    guest_projects: set[str]
 
 
 class Access:
@@ -63,8 +63,7 @@ class Access:
                  scopes=None):  # fmt: skip
         self.db = db
         self.id = Identity(db.connect, hub_secret, app_id, "Tasks", "tks_", "tsk_")
-        self.scopes = scopes  # app.scopes.SCOPES: what service accounts may be given
-        # Before 0.16 the owner was a Tasks setting; it now lives with the accounts.
+        self.scopes = scopes
         if self.id.owner() is None and (old := db.settings().get("owner")):
             self.id.set_meta("owner", old)
         self._scope_older_keys()
@@ -72,8 +71,6 @@ class Access:
     @property
     def secret(self) -> str | None:
         return self.id.secret
-
-    # ------------------------------------------------------------------ identity
 
     @property
     def accounts(self) -> bool:
@@ -116,8 +113,6 @@ class Access:
 
     def actor_for(self, token: str, api_key: str) -> Actor | None:
         return self.id.actor_for(token, api_key)
-
-    # ------------------------------------------------------------------ service keys
 
     def service_key(self, token: str) -> Actor | None:
         """The bot a service key acts as, or None."""
@@ -170,7 +165,7 @@ class Access:
             raise AccessError("Pick at least one project the key may use.", 400)
         if role not in ("viewer", "editor"):
             raise AccessError("The role is viewer or editor.", 400)
-        for p in projects:  # check before creating anything
+        for p in projects:
             if self.project_role(p, actor) != "owner":
                 raise AccessError(f"Only the owner of {p['key']} can give a bot access to it.")
         scopes = self._check_scopes(scopes)
@@ -204,8 +199,6 @@ class Access:
         for p in projects:
             self.share("project", p, row["name"], role, actor)
         return next(k for k in self.service_keys() if k["id"] == key_id)
-
-    # Service accounts the hub manages: same table, id "hub-<account id>", created_by "hub".
 
     def put_hub_account(self, hub_id: str, name: str, key_hash: str, grants: dict) -> list[str]:
         """Add or update a service account pushed by the hub. ``grants`` may hold
@@ -270,7 +263,7 @@ class Access:
                 conn.execute(f"UPDATE OR IGNORE {table} SET watcher = ? WHERE watcher = 'me'",  # noqa: S608
                              (username,))  # fmt: skip
         self.id.set_meta("owner", username)
-        self.db.set_setting("owner", username)  # read by versions before 0.16
+        self.db.set_setting("owner", username)
 
     def personal_key(self, username: str) -> str:
         """A free project key for someone's own list, from their name (ALEX, ALEX2...)."""
@@ -290,8 +283,6 @@ class Access:
             "ORDER BY created_at LIMIT 1",
             (username,),
         )
-
-    # ------------------------------------------------------------------ roles
 
     def _shared_role(self, item_type: str, item_id: str, username: str) -> str | None:
         return self.id.shared_role(item_type, item_id, username)
@@ -329,7 +320,7 @@ class Access:
             p = self.db.project(n["project_id"])
             via = self.project_role(p, actor) if p else None
             if via == "owner":
-                via = "editor"  # the project's owner can edit its notes, not re-share them
+                via = "editor"
             if via != "guest":
                 role = max((role, via), key=RANK.get)
         return role
@@ -420,16 +411,14 @@ class Access:
         if project_id:
             p = self.db.project(project_id)
             return bool(p and self.project_role(p, actor) not in (None, "guest"))
-        return actor.admin  # events about the app itself (pings)
+        return actor.admin
 
     def can_notify(self, watcher: str, event: dict) -> bool:
         """Whether a watcher may still be told about an event (they may have lost access)."""
         row = self.db.one("SELECT username, role FROM users WHERE username = ?", (watcher,))
         if row is None:
-            return True  # "me" before accounts, Amy, or a name that isn't an account
+            return True
         return self.can_see_event(event, Actor(row["username"], row["role"]))
-
-    # ------------------------------------------------------------------ sharing
 
     def can_share(self, item_type: str, item: dict, actor: Actor | None = None) -> bool:
         """Owners share: the project's owner for it and its tasks; a note's owner for the note."""
@@ -449,7 +438,7 @@ class Access:
         if item_type not in ITEM_TYPES:
             raise AccessError(f"You can share a {', a '.join(ITEM_TYPES)}.", 400)
         if not self.can_share(item_type, item, actor):
-            self.need(item_type, item, "viewer", actor)  # 404 if they can't even see it
+            self.need(item_type, item, "viewer", actor)
             raise AccessError(f"Only the owner can share this {item_type}.")
         owner = (
             item.get("owner")

@@ -1,7 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// The phone check (AMY-118). Needs Tasks running with the built frontend and e2e/seed.mjs run:
-// see .github/workflows/ci.yml. Locally, PW_CHANNEL=chrome uses your installed Chrome.
 export default defineConfig({
   testDir: "e2e",
   reporter: [["list"]],

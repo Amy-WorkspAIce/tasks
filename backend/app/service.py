@@ -28,7 +28,6 @@ EDITABLE = ("title", "description", "type", "status", "priority", "assignee", "l
             "estimate", "sprint_id", "parent_id", "checklist", "repeat", "remind_at", "custom",
             "links")  # fmt: skip
 FIELD_TYPES = ("text", "number", "date", "select", "checkbox")
-# Relations as seen from the task they're added to: stored as (kind, direction).
 RELATIONS = {
     "blocks": ("blocks", 1), "blocked_by": ("blocks", -1), "duplicates": ("duplicates", 1),
     "duplicated_by": ("duplicates", -1), "relates": ("relates", 1),
@@ -41,7 +40,7 @@ RELATION_NAMES = {("blocks", 1): "blocks", ("blocks", -1): "blocked by",
 class TrackerError(ValueError):
     """Something that doesn't fit; the message says how to fix it."""
 
-    attachments = None  # app.attachments.Attachments, set by main
+    attachments = None
 
 
 class Events:
@@ -55,7 +54,7 @@ class Events:
 
     def publish_to(self, channel: str, event: dict) -> None:
         for q in list(self.queues.get(channel, ())):
-            if not q.full():  # a stalled listener misses events rather than stall us
+            if not q.full():
                 q.put_nowait(event)
 
     def subscribe(self, channel: str = ALL) -> asyncio.Queue:
@@ -172,8 +171,8 @@ class Tracker:
     def __init__(self, db: Database, events: Events):
         self.db = db
         self.events = events
-        self.push = None  # app.push.Push, set by the app: the event log, webhooks, watches
-        self.access = None  # app.access.Access, set by the app: accounts and sharing
+        self.push = None
+        self.access = None
         self._note_events: dict[tuple[str, str], float] = {}
 
     def me(self) -> str:
@@ -235,7 +234,6 @@ class Tracker:
             else:
                 types = [f"{kind}.{verb or 'updated'}"]
         if kind == "note" and types == ["note.updated"]:
-            # Autosaves would flood subscribers: at most one note.updated a minute per author.
             key, now = (item.get("id", ""), by), time.time()
             if now - self._note_events.get(key, 0) < 60:
                 return None
@@ -280,8 +278,6 @@ class Tracker:
             "done": bool(t.get("done_at")), "deleted": bool(t.get("deleted_at")),
             "url": f"{base}/?task={t.get('key')}" if base and t.get("key") else None,
         }  # fmt: skip
-
-    # ---- projects ----
 
     def ensure_default(self) -> None:
         if not self.db.projects() and not self.db.projects(archived=True):
@@ -373,7 +369,6 @@ class Tracker:
         return out
 
     def update_project(self, ref: str, fields: dict, by: str = "you") -> dict:
-        # Editors change columns and fields; renaming and archiving is the owner's.
         owners = {"name", "description", "archived"} & {
             k for k, v in fields.items() if v is not None
         }
@@ -389,7 +384,7 @@ class Tracker:
             ids = {s["id"] for s in statuses}
             orphans = self.db.find_tasks(["t.project_id = ?"], [p["id"]], "t.rank", 100_000)
             for t in orphans:
-                if t["status"] not in ids:  # its status was removed: back to the first one
+                if t["status"] not in ids:
                     self.db.update_task(t["id"], {"status": statuses[0]["id"]}, by,
                                         [("status", t["status"], statuses[0]["id"])])  # fmt: skip
         if fields.get("fields") is not None:
@@ -409,8 +404,6 @@ class Tracker:
                       changes=[(k, None, None) for k in change if k != "updated_at"],
                       extra={"archived": bool(fields.get("archived"))})  # fmt: skip
         return p
-
-    # ---- board settings (app.board) ----
 
     def _board(self, settings, statuses) -> dict:
         from app.board import BoardError, clean
@@ -530,8 +523,6 @@ class Tracker:
                 v = str(v)[:500]
             out[d["id"]] = v
         return out
-
-    # ---- tasks ----
 
     def task(self, ref: str, need: str = "viewer") -> dict:
         t = self.db.task(ref)
@@ -711,7 +702,7 @@ class Tracker:
         for k, v in change.items():
             old, new = t.get(k), v
             if k == "description":
-                old, new = None, None  # just "changed the description"
+                old, new = None, None
             elif k == "sprint_id":
                 old = (self.db.sprint(old) or {}).get("name") if old else None
                 new = (self.db.sprint(new) or {}).get("name") if new else None
@@ -903,8 +894,6 @@ class Tracker:
                 str(t["custom"].get(k)).lower() == str(v).lower() for k, v in want.items())][:limit]  # fmt: skip
         return found
 
-    # ---- relations ----
-
     def relations(self, t: dict) -> list[dict]:
         out = []
         for r in self.db.relations(t["id"]):
@@ -954,8 +943,6 @@ class Tracker:
                           extra={"link": {"task": other["key"], "other": t["key"]}})  # fmt: skip
         return gone
 
-    # ---- time ----
-
     def start_timer(self, ref: str, by: str = "you") -> dict:
         t = self.task(ref, "editor")
         running = self.db.running_timer()
@@ -998,8 +985,6 @@ class Tracker:
             return self.db.time_total("t.project_id = ?", (project["id"],))
         return self.db.time_total("1", ())
 
-    # ---- reminders ----
-
     def due_reminders(self, now: dt.datetime) -> list[dict]:
         """Reminders whose time has come, marked as sent."""
         found = self.db.find_tasks(
@@ -1018,8 +1003,6 @@ class Tracker:
         else:
             at = now + dt.timedelta(minutes=int(minutes or 10))
         return self.update_task(ref, {"remind_at": at.strftime("%Y-%m-%dT%H:%M")}, by)
-
-    # ---- sprint reports ----
 
     def sprint_report(
         self, ref: str, project: dict | None = None, today: dt.date | None = None
@@ -1042,7 +1025,7 @@ class Tracker:
             if t is None or t["project_id"] != s["project_id"] or t["deleted_at"]:
                 continue
             joined, left = dt.date.fromtimestamp(t["created_at"]), None
-            for a in reversed(self.db.activity(tid)):  # oldest first
+            for a in reversed(self.db.activity(tid)):
                 if a["field"] != "sprint_id":
                     continue
                 day = dt.date.fromtimestamp(a["at"])
@@ -1051,7 +1034,7 @@ class Tracker:
                 elif a["old"] == s["name"]:
                     left = day
             if t["sprint_id"] != s["id"] and left is None:
-                continue  # never really in it (a namesake in the log)
+                continue
             done_on = dt.date.fromtimestamp(t["done_at"]) if t["done_at"] else None
             tasks.append({"task": t, "joined": joined, "left": left, "done": done_on})
         use_points = any(x["task"]["estimate"] for x in tasks)
@@ -1088,8 +1071,6 @@ class Tracker:
             "minutes": self.time_totals(sprint=s),
         }
 
-    # ---- settings ----
-
     SETTING_KEYS = (
         "ntfy_url",
         "ntfy_token",
@@ -1114,8 +1095,6 @@ class Tracker:
             self.db.set_setting(k, v if v not in ("",) else None)
         return self.settings()
 
-    # ---- sprints ----
-
     def create_sprint(self, project_ref: str, name: str = "", goal: str = "", start=None,
                       end=None, by: str = "you") -> dict:  # fmt: skip
         p = self.project(project_ref, "editor")
@@ -1137,7 +1116,7 @@ class Tracker:
                 None,
             )
         if s is not None:
-            self.project(s["project_id"], "viewer")  # "No project" if it isn't theirs
+            self.project(s["project_id"], "viewer")
         if s is None:
             raise TrackerError(f'No sprint "{ref}". Use list_sprints.')
         return s
@@ -1166,7 +1145,6 @@ class Tracker:
             if not s["end"] and "end" not in fields:
                 change["end"] = (dt.date.today() + dt.timedelta(days=14)).isoformat()
         elif state == "closed" and s["state"] != "closed":
-            # Unfinished tasks go to another sprint, or back to the backlog.
             target = fields.get("move_open_to")
             target_id = self.sprint(target)["id"] if target and target != "backlog" else None
             for t in self.db.find_tasks(
@@ -1185,8 +1163,6 @@ class Tracker:
         self._changed("sprint", "changed", s, by, extra={"sprint_type": kind},
                       changes=[(k, None, None) for k in change if k not in ("state", "closed_at")])  # fmt: skip
         return s
-
-    # ---- notes ----
 
     def note(self, ref: str) -> dict:
         ref = (ref or "").strip()

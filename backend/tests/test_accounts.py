@@ -45,10 +45,9 @@ def test_sign_in_checks_the_token(app_client, tmp_path):
     assert c.post("/api/auth/hub", json={"token": "nonsense"}).status_code == 401
     t = token("alex")
     assert c.post("/api/auth/hub", json={"token": t}).status_code == 200
-    assert c.post("/api/auth/hub", json={"token": t}).status_code == 401  # used once only
+    assert c.post("/api/auth/hub", json={"token": t}).status_code == 401
     assert c.get("/api/me", headers={"Authorization": "Bearer tks_made_up"}).status_code == 401
 
-    # Without the hub's secret there are no accounts: the key is the only way in.
     settings = Settings(data_dir=tmp_path / "other", api_key="k2", static_dir=tmp_path / "x")
     with TestClient(create_app(settings)) as plain:
         assert plain.post("/api/auth/hub", json={"token": token("alex")}).status_code == 400
@@ -56,14 +55,13 @@ def test_sign_in_checks_the_token(app_client, tmp_path):
 
 def test_first_admin_claims_the_existing_data(app_client):
     c = app_client
-    # Before accounts: the single user ("me") made a task and a note with the key.
     c.post(
         "/api/tasks", json={"project": "ME", "title": "Old task", "assignee": "me"}, headers=AUTH
     )
     c.post("/api/notes", json={"title": "Old note"}, headers=AUTH)
     c.post("/api/watches", json={"target": "ME"}, headers=AUTH)
 
-    bob = sign_in(c, "bob")  # a member first: claims nothing
+    bob = sign_in(c, "bob")
     assert c.get("/api/me", headers=AUTH).json()["owner"] is None
     assert [p["key"] for p in c.get("/api/projects", headers=bob).json()] == ["BOB"]
 
@@ -78,7 +76,6 @@ def test_first_admin_claims_the_existing_data(app_client):
     assert [n["title"] for n in c.get("/api/notes", headers=alex).json()] == ["Old note"]
     assert c.get("/api/projects/ME", headers=alex).json()["watching"] is True
 
-    # Bob sees none of it; the key (Amy) sees everything, and "me" is alex for it.
     assert c.get("/api/projects/ME", headers=bob).status_code == 404
     assert c.get(f"/api/tasks/{task['key']}", headers=bob).status_code == 404
     assert c.get("/api/tasks?project=ME", headers=bob).status_code == 404
@@ -104,7 +101,6 @@ def test_sharing_a_project(app_client):
         "AMY"
     ] == "viewer"
     assert c.get(f"/api/tasks/{t['key']}", headers=bob).json()["role"] == "viewer"
-    # A viewer reads but doesn't change.
     assert c.patch(f"/api/tasks/{t['key']}", json={"title": "x"}, headers=bob).status_code == 403
     assert (
         c.post("/api/tasks", json={"project": "AMY", "title": "x"}, headers=bob).status_code == 403
@@ -113,7 +109,6 @@ def test_sharing_a_project(app_client):
         c.post(f"/api/tasks/{t['key']}/comments", json={"body": "hi"}, headers=bob).status_code
         == 403
     )
-    # An editor changes tasks, but only the owner renames, archives or shares.
     c.put("/api/shares/project/AMY", json={"username": "bob", "role": "editor"}, headers=alex)
     assert (
         c.patch(f"/api/tasks/{t['key']}", json={"assignee": "bob"}, headers=bob).status_code == 200
@@ -129,12 +124,10 @@ def test_sharing_a_project(app_client):
     assert info["owner"] == "alex" and info["role"] == "editor" and info["can_share"] is False
     assert c.get("/api/shared", headers=bob).json()["projects"][0]["key"] == "AMY"
 
-    # Unsharing takes it away again.
     c.delete("/api/shares/project/AMY?username=bob", headers=alex)
     assert c.get("/api/projects/AMY", headers=bob).status_code == 404
     assert all(x["project_id"] != t["project_id"] for x in c.get("/api/tasks", headers=bob).json())
 
-    # Everyone signed in.
     carol = sign_in(c, "carol")
     c.put("/api/shares/project/AMY", json={"username": "everyone", "role": "viewer"}, headers=alex)
     assert c.get("/api/projects/AMY", headers=carol).status_code == 200
@@ -151,7 +144,6 @@ def test_sharing_one_task(app_client):
     )
 
     assert c.get(f"/api/tasks/{a['key']}", headers=carol).json()["role"] == "editor"
-    # She sees the project's name and columns, but only her task in it.
     assert c.get("/api/projects/WEB", headers=carol).json()["role"] == "guest"
     assert [x["title"] for x in c.get("/api/tasks?project=WEB", headers=carol).json()] == [
         "Shared one"
@@ -178,14 +170,12 @@ def test_sharing_notes(app_client):
     assert [x["title"] for x in c.get("/api/notes", headers=bob).json()] == ["Ideas"]
     assert c.get("/api/shared", headers=bob).json()["notes"][0]["title"] == "Ideas"
 
-    # Notes filed under a shared project come with it.
     c.post("/api/projects", json={"key": "AMY", "name": "Amy"}, headers=alex)
     pn = c.post("/api/notes", json={"title": "Plan", "project": "AMY"}, headers=alex).json()
     assert c.get(f"/api/notes/{pn['id']}", headers=bob).status_code == 404
     c.put("/api/shares/project/AMY", json={"username": "bob", "role": "editor"}, headers=alex)
     assert c.patch(f"/api/notes/{pn['id']}", json={"body": "more"}, headers=bob).status_code == 200
 
-    # Giving a note away: the old owner keeps editing it.
     c.post(f"/api/shares/note/{n['id']}/transfer", json={"username": "bob"}, headers=alex)
     assert c.get(f"/api/notes/{n['id']}", headers=bob).json()["role"] == "owner"
     assert c.get(f"/api/notes/{n['id']}", headers=alex).json()["role"] == "editor"
@@ -203,11 +193,9 @@ def test_events_and_admin_only_parts(app_client):
     assert "Hidden" not in titles
     assert "Hidden" in [(e.get("task") or {}).get("title")
                         for e in c.get("/api/activity", headers=alex).json()["events"]]  # fmt: skip
-    # People watch for themselves only, and only what they can see.
     assert c.post("/api/watches", json={"target": "SEC"}, headers=bob).status_code == 404
     w = c.post("/api/watches", json={"target": "BOB", "watcher": "alex"}, headers=bob).json()
     assert w["watcher"] == "bob"
-    # Webhooks and app settings are for admins.
     hook = {"url": "https://hooks.example/x"}
     assert c.post("/api/webhooks", json=hook, headers=bob).status_code == 403
     assert c.put("/api/settings", json={"watch_assigned": False}, headers=bob).status_code == 403
@@ -224,12 +212,12 @@ def test_notifications_follow_access(app_client):
     ).json()
     got = c.get("/api/notifications", headers=bob).json()
     assert got["unread"] >= 1 and "Yours" in got["notifications"][0]["title"]
-    assert c.get("/api/notifications", headers=alex).json()["unread"] == 0  # her own change
+    assert c.get("/api/notifications", headers=alex).json()["unread"] == 0
 
     c.post("/api/notifications/read", json={}, headers=bob)
     c.delete("/api/shares/project/AMY?username=bob", headers=alex)
     c.patch(f"/api/tasks/{t['key']}", json={"priority": "high"}, headers=alex)
-    assert c.get("/api/notifications", headers=bob).json()["unread"] == 0  # can't see it now
+    assert c.get("/api/notifications", headers=bob).json()["unread"] == 0
 
 
 def test_amy_shares_for_the_user(app_client):

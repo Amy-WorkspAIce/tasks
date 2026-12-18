@@ -13,7 +13,6 @@ from urllib.parse import urlsplit
 
 import httpx
 
-# kind -> (path pattern in the link, API path for the item)
 APPS = {
     "docs": (re.compile(r"^/d/([A-Za-z0-9_-]{1,64})"), "/api/documents/{id}"),
     "sheets": (re.compile(r"^/w/([A-Za-z0-9_-]{1,64})"), "/api/workbooks/{id}"),
@@ -43,7 +42,7 @@ class SuiteTitles:
                 url + path, headers={"Authorization": f"Bearer {key}"}, timeout=5
             )
         except httpx.HTTPError:
-            return {}  # app unreachable: keep the stored title, don't cache
+            return {}
         if resp.status_code == 404:
             out = {"missing": True}
         elif resp.is_success:

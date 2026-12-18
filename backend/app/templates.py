@@ -53,7 +53,6 @@ DEFAULT_KEYS = ("title", "description", "type", "priority", "labels", "assignee"
                 "parent_id", "checklist", "estimate")  # fmt: skip
 MAX_QUESTIONS = 30
 MAX_ANSWER = 10_000
-# Public forms: at most this many submissions per client per window.
 RATE = (10, 600)
 
 
@@ -68,8 +67,6 @@ class Templates:
         self._hits: dict[str, deque] = {}
         with db.connect() as conn:
             conn.executescript(SCHEMA)
-
-    # ---- reading ----
 
     def _row(self, r: dict | None) -> dict | None:
         if r is None:
@@ -90,10 +87,8 @@ class Templates:
         tpl = self._row(self.db.one("SELECT * FROM templates WHERE id = ?", (tid,)))
         if tpl is None:
             raise TrackerError("No such template.")
-        self.t.project(tpl["project_id"], role)  # checks access
+        self.t.project(tpl["project_id"], role)
         return tpl
-
-    # ---- changing (editors) ----
 
     def _clean(self, project: dict, body: dict, current_tpl: dict | None = None) -> dict:
         out: dict = {}
@@ -185,7 +180,6 @@ class Templates:
                 clean[k] = json.dumps(clean[k])
         cols = ", ".join(f"{k} = ?" for k in clean)
         with self.db.connect() as conn:
-            # Column names come from _clean (a fixed set), never from the request.
             conn.execute(f"UPDATE templates SET {cols} WHERE id = ?", (*clean.values(), tid))  # noqa: S608
         return self.get(tid)
 
@@ -193,8 +187,6 @@ class Templates:
         self.get(tid, "editor")
         with self.db.connect() as conn:
             conn.execute("DELETE FROM templates WHERE id = ?", (tid,))
-
-    # ---- making tasks ----
 
     def _fields(self, tpl: dict, answers: dict, *, strict: bool) -> dict:
         """A new task's fields: the template's defaults plus the answers."""
@@ -251,8 +243,6 @@ class Templates:
         p = self.db.project(tpl["project_id"])
         return self.t.create_task(p["key"], fields, by, client)
 
-    # ---- forms ----
-
     def by_token(self, token: str, signed_in: bool) -> dict:
         tpl = self._row(self.db.one("SELECT * FROM templates WHERE form_token = ?", (token,)))
         if tpl is None or tpl["form"] == "off" or (tpl["form"] == "members" and not signed_in):
@@ -286,7 +276,7 @@ class Templates:
             f"{fields['description']}\n\n_Submitted through the form “{tpl['name']}” by {who}._"
         ).strip()
         p = self.db.project(tpl["project_id"])
-        token_ctx = use(SERVICE)  # the form, not the submitter, needs to create it
+        token_ctx = use(SERVICE)
         try:
             task = self.t.create_task(p["key"], fields, who)
         finally:

@@ -31,7 +31,7 @@ class TasksFiles:
             raise FileError(str(exc), exc.status) from exc
 
     def _note(self, item_id: str) -> dict:
-        n = self.t.db.note(item_id)  # by id only: no title matching here
+        n = self.t.db.note(item_id)
         if n is None or (self.t.access is not None and self.t.access.note_role(n) is None):
             raise FileError("No such note.", 404)
         return n
