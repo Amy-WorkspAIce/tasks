@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS projects (
     key TEXT NOT NULL UNIQUE COLLATE NOCASE,
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
-    statuses TEXT NOT NULL,          -- JSON [{id, name, category: todo|doing|done}]
+    statuses TEXT NOT NULL,
     next_number INTEGER NOT NULL DEFAULT 1,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
@@ -29,9 +29,9 @@ CREATE TABLE IF NOT EXISTS sprints (
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     goal TEXT NOT NULL DEFAULT '',
-    start TEXT,                      -- YYYY-MM-DD
+    start TEXT,
     end TEXT,
-    state TEXT NOT NULL DEFAULT 'planned',  -- planned | active | closed
+    state TEXT NOT NULL DEFAULT 'planned',
     created_at REAL NOT NULL,
     closed_at REAL
 );
@@ -41,17 +41,17 @@ CREATE TABLE IF NOT EXISTS tasks (
     number INTEGER NOT NULL,
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
-    type TEXT NOT NULL DEFAULT 'task',      -- task | bug | story | epic
+    type TEXT NOT NULL DEFAULT 'task',
     status TEXT NOT NULL,
-    priority TEXT NOT NULL DEFAULT 'none',  -- urgent | high | medium | low | none
+    priority TEXT NOT NULL DEFAULT 'none',
     assignee TEXT NOT NULL DEFAULT '',
     labels TEXT NOT NULL DEFAULT '[]',
-    due TEXT,                               -- YYYY-MM-DD
+    due TEXT,
     estimate REAL,
     sprint_id TEXT REFERENCES sprints(id) ON DELETE SET NULL,
     parent_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
     rank REAL NOT NULL DEFAULT 0,
-    checklist TEXT NOT NULL DEFAULT '[]',   -- [{text, done}]
+    checklist TEXT NOT NULL DEFAULT '[]',
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
     created_by TEXT NOT NULL DEFAULT 'you',
@@ -105,7 +105,7 @@ CREATE INDEX IF NOT EXISTS note_revisions_by_note ON note_revisions(note_id, cre
 CREATE TABLE IF NOT EXISTS relations (
     id TEXT PRIMARY KEY,
     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL,                     -- blocks | duplicates | relates
+    kind TEXT NOT NULL,
     other_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     author TEXT NOT NULL DEFAULT 'you',
     created_at REAL NOT NULL,
@@ -115,17 +115,17 @@ CREATE INDEX IF NOT EXISTS relations_by_other ON relations(other_id);
 CREATE TABLE IF NOT EXISTS time_entries (
     id TEXT PRIMARY KEY,
     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-    start REAL,                             -- timers: when it started
-    end REAL,                               -- NULL while the timer runs
-    minutes REAL,                           -- set when stopped, or logged by hand
-    day TEXT NOT NULL,                      -- YYYY-MM-DD the time counts for
+    start REAL,
+    end REAL,
+    minutes REAL,
+    day TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '',
     author TEXT NOT NULL DEFAULT 'you',
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS time_by_task ON time_entries(task_id);
 CREATE TABLE IF NOT EXISTS task_aliases (
-    alias TEXT PRIMARY KEY COLLATE NOCASE,  -- an old key that still opens the task (PH-12 in Jira)
+    alias TEXT PRIMARY KEY COLLATE NOCASE,
     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     source TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL
@@ -135,10 +135,10 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS board_settings (  -- each person's own view of a project's board
+CREATE TABLE IF NOT EXISTS board_settings (
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     username TEXT NOT NULL COLLATE NOCASE,
-    settings TEXT NOT NULL,                  -- JSON, see app.board
+    settings TEXT NOT NULL,
     updated_at REAL NOT NULL,
     PRIMARY KEY (project_id, username)
 );

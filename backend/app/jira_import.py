@@ -26,8 +26,8 @@ from app.jira_text import adf_to_md, wiki_to_md
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jira_imports (
-    source TEXT NOT NULL,          -- the Jira site's host, or "csv"
-    jira_key TEXT NOT NULL,        -- the Jira project key
+    source TEXT NOT NULL,
+    jira_key TEXT NOT NULL,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     created_at REAL NOT NULL,
     PRIMARY KEY (source, jira_key)

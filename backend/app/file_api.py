@@ -59,6 +59,10 @@ class TasksFiles:
         n = self._run(self.t.update_note, n["id"], {"project": folder}, by=self.t.me())
         return self._item(n, self._projects())
 
+    def text(self, item_id: str) -> dict:
+        n = self._note(item_id)
+        return self._item(n, self._projects()) | {"text": n.get("body") or ""}
+
     def delete(self, item_id: str) -> None:
         n = self._note(item_id)
         self._run(self.t.delete_note, n["id"], by=self.t.me())

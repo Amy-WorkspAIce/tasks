@@ -88,7 +88,7 @@ CREATE INDEX IF NOT EXISTS event_log_by_task ON event_log(task_id, id);
 CREATE TABLE IF NOT EXISTS watches (
     id TEXT PRIMARY KEY,
     watcher TEXT NOT NULL,
-    target_type TEXT NOT NULL,  -- task | project
+    target_type TEXT NOT NULL,
     target_id TEXT NOT NULL,
     events TEXT NOT NULL DEFAULT '["*"]',
     created_at REAL NOT NULL,
@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     id TEXT PRIMARY KEY,
     webhook_id TEXT NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
     event_id INTEGER NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending',  -- pending | sending | ok | failed
+    status TEXT NOT NULL DEFAULT 'pending',
     attempts INTEGER NOT NULL DEFAULT 0,
     next_at REAL NOT NULL,
     response_status INTEGER,

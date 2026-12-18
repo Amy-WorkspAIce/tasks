@@ -35,6 +35,11 @@
       "optional": true
     }
   },
+  "provides": {
+    "tasks": {
+      "key_env": "AMY_API_KEY"
+    }
+  },
   "features": [
     {
       "id": "calendar",

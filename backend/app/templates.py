@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS templates (
     intro TEXT NOT NULL DEFAULT '',
     defaults TEXT NOT NULL DEFAULT '{}',
     questions TEXT NOT NULL DEFAULT '[]',
-    form TEXT NOT NULL DEFAULT 'off',          -- off | members | public
+    form TEXT NOT NULL DEFAULT 'off',
     form_token TEXT NOT NULL UNIQUE,
     created_by TEXT NOT NULL,
     created_at REAL NOT NULL,
