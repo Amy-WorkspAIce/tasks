@@ -3,6 +3,7 @@ import { AutomationsSettings } from "./Automations";
 import { FromTemplate, TemplatesSettings } from "./Templates";
 import { CalendarView } from "./Calendar";
 import { TimelineView } from "./Timeline";
+import { ListView } from "./ListView";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
 import { Board, BoardMenu, GROUPS, SORTS, useBoardView, type GroupBy, type SortBy } from "./Board";
@@ -14,7 +15,7 @@ import { Icon } from "../icons";
 import { NotesView } from "./NotesView";
 import { useFeature } from "../suite/theme";
 
-type Tab = "board" | "backlog" | "calendar" | "timeline" | "notes" | "settings";
+type Tab = "board" | "list" | "backlog" | "calendar" | "timeline" | "notes" | "settings";
 
 type Props = {
   api: Api;
@@ -88,6 +89,7 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
         </div>
         <nav className="tabs" aria-label="Project views">
           {tabLink("board", "board", "Board")}
+          {tabLink("list", "listBullet", "List")}
           {tabLink("backlog", "listTask", "Backlog")}
           {calendarOn && tabLink("calendar", "calendar", "Calendar")}
           {tabLink("timeline", "timeline", "Timeline")}
@@ -96,7 +98,7 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
         </nav>
       </header>
 
-      {(tab === "board" || tab === "backlog" || tab === "calendar" || tab === "timeline") && (
+      {(tab === "board" || tab === "list" || tab === "backlog" || tab === "calendar" || tab === "timeline") && (
         <div className="filter-bar">
           <label className="search">
             <Icon name="search" />
@@ -157,6 +159,9 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
           openTask={openTask}
           reload={load}
         />
+      )}
+      {tab === "list" && (
+        <ListView api={api} project={project} tasks={filtered} onError={onError} openTask={openTask} reload={load} />
       )}
       {tab === "calendar" && (
         <CalendarView api={api} project={project} tasks={filtered} sprints={project.sprints} onError={onError} openTask={openTask} reload={load} />

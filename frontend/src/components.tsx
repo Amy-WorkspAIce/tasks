@@ -128,7 +128,7 @@ export function QuickAdd({ api, project, onAdded, onError, placeholder }: {
       <Icon name="plus" />
       <input
         value={text}
-        disabled={busy}
+        readOnly={busy}
         onChange={(e) => setText(e.target.value)}
         placeholder={placeholder ?? "Add a task: Pay rent friday !high #home @me"}
         aria-label="Add a task"

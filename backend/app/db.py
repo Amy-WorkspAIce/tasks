@@ -407,6 +407,36 @@ class Database:
             return ranks[idx][1] + 1
         return (ranks[idx][1] + ranks[idx + 1][1]) / 2
 
+    def sibling_rank(
+        self,
+        project_id: str,
+        parent_id: str | None,
+        after_id: str | None,
+        moving: str,
+        last: bool = False,
+    ) -> float:
+        """A rank that puts a task right after ``after_id`` among the tasks that share its parent
+        (first if None, last if ``last``), whatever their status."""
+        with self.connect() as db:
+            ranks = [
+                (r[0], r[1])
+                for r in db.execute(
+                    "SELECT id, rank FROM tasks WHERE project_id = ? AND parent_id IS ? "
+                    "AND deleted_at IS NULL AND id != ? ORDER BY rank, created_at",
+                    (project_id, parent_id, moving),
+                )
+            ]
+        if not ranks:
+            return 0.0
+        if last:
+            return ranks[-1][1] + 1
+        if after_id is None:
+            return ranks[0][1] - 1
+        idx = next((i for i, (i_d, _) in enumerate(ranks) if i_d == after_id), len(ranks) - 1)
+        if idx == len(ranks) - 1:
+            return ranks[idx][1] + 1
+        return (ranks[idx][1] + ranks[idx + 1][1]) / 2
+
     def activity(self, tid: str) -> list[dict]:
         return self.rows(
             "SELECT author, field, old, new, at FROM activity WHERE task_id = ? ORDER BY at DESC, id DESC LIMIT 100",

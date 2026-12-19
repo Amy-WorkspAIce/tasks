@@ -788,6 +788,25 @@ class Tracker:
         self._changed("task", "changed", t, by, client, types=["task.moved"])
         return t
 
+    def reorder_task(self, ref: str, after: str | None, last: bool = False, by: str = "you",
+                     client: str | None = None) -> dict:  # fmt: skip
+        """Put a task right after another one with the same parent, in the list order (first if
+        None, last if ``last``). Its status stays; the board keeps the same order inside each
+        column."""
+        t = self.task(ref, "editor")
+        after_id = None
+        if after and not last:
+            other = self.db.task(after)
+            if not other:
+                raise TrackerError(f"There's no task {after}.")
+            if other["project_id"] != t["project_id"] or other["parent_id"] != t["parent_id"]:
+                raise TrackerError(f"{other['key']} isn't next to {t['key']} in the list.")
+            after_id = other["id"]
+        rank = self.db.sibling_rank(t["project_id"], t["parent_id"], after_id, t["id"], last)
+        t = self.db.update_task(t["id"], {"rank": rank}, by, [])
+        self._changed("task", "changed", t, by, client, types=["task.moved"])
+        return t
+
     def complete(
         self, ref: str, done: bool = True, by: str = "you", client: str | None = None
     ) -> dict:

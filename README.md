@@ -124,6 +124,11 @@ plans, updates and checks off your work. Everything Amy changes shows in the tas
   follow-up". Each rule can be switched off and has a log of what it did. Changes made by
   automations never start other automations, so rules can't loop. Owners and admins manage
   them; Amy can list and create them.
+- **List view** (v0.24, a project tab next to Board): the project as a to-do list. Tick a
+  task off, type in the box at the bottom and press Enter to add the next one, click a title to
+  rename it, and drag tasks to reorder them (hold a task first on a phone, or press Alt+↑ /
+  Alt+↓). Subtasks sit indented under their task and fold away; finished tasks fold into
+  "N done" at the bottom. The order is the board's order, so each column keeps it too.
 - **Start dates and Someday** (v0.23): a start date says when to begin. Until then the task
   sits folded under **Starts later** in My day, and it shows in Today on the day it starts.
   **Someday** parks a task without a date. Quick add understands "start monday", "starts dec 5",
@@ -245,6 +250,7 @@ only what they own or what was shared with them; the key sees everything:
 | POST | `/api/quick` | `{text, project?}`: quick add. |
 | GET/PATCH/DELETE | `/api/tasks/{key}` | Details (comments, activity, subtasks), change fields, move to trash (`?forever=true` from the trash). |
 | POST | `/api/tasks/{key}/move` | `{status, after}`: place on the board after another task (top if null). |
+| POST | `/api/tasks/{key}/reorder` | `{after, last}`: place in the list after another task with the same parent (first if null, last if `last`); the status stays. |
 | POST | `/api/tasks/{key}/complete` | Done (`?done=false` reopens). |
 | POST/DELETE | `/api/tasks/{key}/comments[/{id}]` | Comment, or remove one. |
 | GET/POST | `/api/projects/{key}/templates` | A project's templates; make one (`{name, intro, defaults, questions, form}`; editors). |

@@ -424,6 +424,11 @@ class Move(BaseModel):
     after: str | None = None
 
 
+class Reorder(BaseModel):
+    after: str | None = None
+    last: bool = False
+
+
 class Quick(BaseModel):
     text: str = Field(max_length=1000)
     project: str | None = None
@@ -521,6 +526,14 @@ async def update_task(request: Request, ref: str, body: TaskFields) -> dict:
 @router.post("/tasks/{ref}/move")
 async def move_task(request: Request, ref: str, body: Move) -> dict:
     return _run(_t(request).move_task, ref, body.status, body.after, _by(request), _client(request))
+
+
+@router.post("/tasks/{ref}/reorder")
+async def reorder_task(request: Request, ref: str, body: Reorder) -> dict:
+    """Place a task after a sibling in the list order (``after``), first, or ``last``."""
+    return _run(
+        _t(request).reorder_task, ref, body.after, body.last, _by(request), _client(request)
+    )
 
 
 @router.post("/tasks/{ref}/complete")

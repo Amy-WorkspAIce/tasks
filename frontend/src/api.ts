@@ -171,6 +171,7 @@ export class Api {
   quickAdd = (text: string, project?: string) => this.send<Task>("POST", "/api/quick", { text, project });
   updateTask = (ref: string, body: Partial<Task>) => this.send<TaskDetail>("PATCH", `/api/tasks/${ref}`, body);
   moveTask = (ref: string, status: string, after: string | null) => this.send<Task>("POST", `/api/tasks/${ref}/move`, { status, after });
+  reorderTask = (ref: string, after: string | null, last = false) => this.send<Task>("POST", `/api/tasks/${ref}/reorder`, { after, last });
   completeTask = (ref: string, done = true) => this.send<Task>("POST", `/api/tasks/${ref}/complete?done=${done}`);
   comment = (ref: string, body: string) => this.send<Comment>("POST", `/api/tasks/${ref}/comments`, { body });
   deleteComment = (ref: string, id: string) => this.send<void>("DELETE", `/api/tasks/${ref}/comments/${id}`);

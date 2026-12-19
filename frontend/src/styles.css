@@ -935,3 +935,27 @@ html.is-dragging * { scroll-snap-type: none !important; }
 @media (max-width: 700px) {
   .tl-hint { display: none; }
 }
+
+.list-view { max-width: 900px; padding: var(--space-4) var(--space-6) var(--space-8); }
+.list-items { list-style: none; margin: 0; padding: 0; }
+.list-row { position: relative; display: flex; align-items: center; gap: var(--space-2); border-bottom: 1px solid var(--line); padding-right: var(--space-2); min-height: 40px; touch-action: pan-y; }
+.list-row:hover { background: var(--night-100); }
+.list-row.dragging { opacity: 0.4; }
+.list-row[data-drop-over] { outline: none; }
+.list-row.drop-before::before, .list-row.drop-after::after { content: ""; position: absolute; left: 0; right: 0; height: 2px; background: var(--magenta); pointer-events: none; }
+.list-row.drop-before::before { top: -1px; }
+.list-row.drop-after::after { bottom: -1px; }
+.list-row.done .task-title { color: var(--ink-faint); text-decoration: line-through; }
+.list-fold { width: 20px; min-width: 20px; height: 20px; padding: 0; border: none; background: none; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-faint); }
+.list-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); background: none; border: none; padding: var(--space-2) 0; text-align: left; font-weight: 400; color: var(--ink); justify-content: flex-start; cursor: text; }
+.list-edit { flex: 1; min-width: 0; margin: 4px 0; padding: 4px var(--space-2); }
+.list-open { display: inline-flex; align-items: center; gap: 4px; background: none; border: none; padding: var(--space-1); color: var(--ink-faint); font-weight: 400; }
+.list-open:hover { color: var(--ink); }
+.list-add .quick-add { margin: var(--space-3) 0 var(--space-4); }
+.list-done { margin-top: var(--space-2); }
+.list-done > button { display: inline-flex; align-items: center; gap: 4px; }
+.list-hint { margin-top: var(--space-6); }
+@media (max-width: 640px) {
+  .list-view { padding: var(--space-3) var(--space-3) var(--space-8); }
+  .list-row .task-meta .label, .list-open .task-key { display: none; }
+}

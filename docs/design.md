@@ -103,6 +103,16 @@ it's free, open source, self-hostable and has phone apps; no account needed.
 - `links`: `{url, title, kind}`; kind (docs, sheets, slides, link) comes from the address
   (`/w/` is Sheets; ports 8500/8510/8520 or the host name tell the rest).
 
+## The list view
+
+- The list and the board share one order: `rank`. The list sorts a project's tasks by rank
+  across every status, and the board sorts each column by the same rank, so moving a task in
+  one keeps the other in step.
+- `reorder` places a task among its siblings (same project and parent), whatever their status;
+  `move` places it inside one status column. New tasks from the list's add box go last.
+- Subtasks are reordered only among themselves. Which tasks are folded is remembered per
+  browser (`amy.tasks.listFolded.<KEY>`).
+
 ## Start dates, the timeline and history (app/timeline.py)
 
 - `start` is when to begin and `due` the deadline; a start after the due date is refused.
