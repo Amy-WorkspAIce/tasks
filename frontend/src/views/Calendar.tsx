@@ -19,7 +19,8 @@ function weekStart(): number {
   return 0;
 }
 
-/** A month of tasks by due date. Drag a task to another day to reschedule it; sprints show as bands. */
+/** A month of tasks by due date, plus where they start. Drag a task to another day to
+ * reschedule it (or move its start); sprints show as bands. */
 export function CalendarView({ api, project, tasks, sprints, onError, openTask, reload }: {
   api: Api;
   project: Project;
@@ -70,15 +71,26 @@ export function CalendarView({ api, project, tasks, sprints, onError, openTask, 
     return m;
   }, [tasks, doneIds]);
 
+  const byStart = useMemo(() => {
+    const m = new Map<string, Task[]>();
+    for (const t of tasks) {
+      if (!t.start || t.start === t.due || doneIds.has(t.status)) continue;
+      m.set(t.start, [...(m.get(t.start) ?? []), t]);
+    }
+    return m;
+  }, [tasks, doneIds]);
+
   const undated = tasks.filter((t) => !t.due && !doneIds.has(t.status)).length;
   const overdue = tasks.filter((t) => t.due && t.due < today && !doneIds.has(t.status)).length;
   const sprintOn = (day: string) => sprints.find((s) => s.state !== "closed" && s.start && s.end && s.start <= day && day <= s.end);
 
-  async function move(key: string, due: string) {
+  async function move(item: string, day: string) {
+    const starts = item.startsWith("start:");
+    const key = starts ? item.slice(6) : item;
     const t = tasks.find((x) => x.key === key);
-    if (!t || t.due === due) return;
+    if (!t || (starts ? t.start : t.due) === day) return;
     try {
-      await api.updateTask(key, { due });
+      await api.updateTask(key, starts ? { start: day } : { due: day });
       await reload();
     } catch (e) {
       onError(e);
@@ -141,6 +153,18 @@ export function CalendarView({ api, project, tasks, sprints, onError, openTask, 
                 <span>{d.getDate()}</span>
                 {sprint && sprint.start === day && <span className="sprint-tag" title={sprint.goal || sprint.name}>{sprint.name}</span>}
               </div>
+              {(byStart.get(day) ?? []).map((t) => (
+                <button
+                  key={`s${t.id}`}
+                  className="calendar-task starts"
+                  {...drag.source(`start:${t.key}`, !canEdit)}
+                  onClick={() => openTask(t.key)}
+                  title={`${t.key} ${t.title} starts${t.due ? ` (due ${t.due})` : ""}`}
+                >
+                  <Icon name="play" size={10} />
+                  <span className="calendar-task-title">{t.title}</span>
+                </button>
+              ))}
               {shown.map((t) => {
                 const done = doneIds.has(t.status);
                 return (

@@ -124,6 +124,21 @@ plans, updates and checks off your work. Everything Amy changes shows in the tas
   follow-up". Each rule can be switched off and has a log of what it did. Changes made by
   automations never start other automations, so rules can't loop. Owners and admins manage
   them; Amy can list and create them.
+- **Start dates and Someday** (v0.23): a start date says when to begin. Until then the task
+  sits folded under **Starts later** in My day, and it shows in Today on the day it starts.
+  **Someday** parks a task without a date. Quick add understands "start monday", "starts dec 5",
+  "due fri", "by dec 30" and "someday". The calendar shows start days too, and you can drag them.
+  A repeating task moves its start along with its due date.
+- **Timeline** (v0.23, a project tab): tasks as bars from start to due, grouped under their
+  epics (an epic without dates spans its tasks). Under each bar a thin line shows when the task
+  was really worked on, taken from its history. Milestones (a task type) are diamonds, a line
+  marks today, and arrows show what blocks what (red when the plan has a task starting before
+  its blocker ends). Overdue bars are outlined in red and blocked ones are striped. Drag a bar
+  to move it, drag its ends to change the start or due date, or drag across an empty row to
+  schedule a task. Zoom by weeks, months or quarters; the board's filters apply.
+- **History** (v0.23, the task's History tab): when it was created, started and finished, how
+  long it waited and how long it took, how long it spent in each status, and each move. Amy's
+  get_task includes the same summary.
 - **Linked tasks**: blocks / blocked by / duplicates / relates to.
 - **Blocked column** (v0.20): a task is blocked while an unfinished task blocks it, or when
   someone writes what it's waiting on (**Mark blocked…** in the task, or drag it into Blocked).
@@ -220,7 +235,9 @@ only what they own or what was shared with them; the key sees everything:
 | GET/PUT | `/api/me/progress?days=` | Your progress stats; `{enabled}` turns them on or off. People only. |
 | GET/POST | `/api/projects/{key}/automations` | Automations; `{trigger: {on, status?, from_form?}, conditions?, actions: [{do, value}]}`. |
 | PATCH/DELETE | `/api/automations/{id}` | Change (e.g. `{enabled: false}`) or delete; `GET .../runs` is its log. |
-| GET/POST | `/api/tasks` | Find (`project, status, assignee, sprint=id\|active\|backlog, q, due=overdue\|today\|week\|none, label, priority, parent, blocked, field.<name>=value, include_done`) or create. |
+| GET/POST | `/api/tasks` | Find (`project, status, assignee, sprint=id\|active\|backlog, q, due=overdue\|today\|week\|none, label, priority, parent, blocked, available, field.<name>=value, include_done`) or create. Tasks have `start` and `someday`; `available=true` is what can be worked on now. |
+| GET | `/api/projects/{key}/timeline` | Tasks in time: `start`, `due`, `started_at` and `done_at` (from the history), milestones and `links` (what blocks what). `?include_done=false` leaves finished ones out. |
+| GET | `/api/tasks/{ref}/history` | The task's story: `created_at`, `started_at`, `done_at`, `waited`, `worked`, `in_status` (seconds per status) and `events` (created, started, moved, done, reopened, scheduled). |
 | POST | `/api/import/jira/projects` | `{site, email, token}`: the projects on a Jira Cloud site, each with the key it would get here (`suggested`; `resume` if imported before). |
 | POST | `/api/import/jira/csv` | A Jira CSV export (multipart `file`): its projects, and a `file` id to import within an hour. |
 | POST | `/api/import/jira` | `{cloud: {site, email, token} \| file, projects: [{jira, key}], attachments?, people?: {jira name: username}}`: starts an import (202). |

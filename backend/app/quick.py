@@ -6,7 +6,8 @@
 ``+KEY`` picks the project, and a date anywhere sets the due date: today, tomorrow, a weekday
 (next friday), "in 3 days", "next week", "dec 5", "5 dec" or 2026-12-05. "every monday",
 "daily", "every 2 weeks", "every month on the 1st" make it repeat (see app.recur), and
-"remind 9am" / "at 3pm" sets a reminder. What's left is the title.
+"remind 9am" / "at 3pm" sets a reminder. "start monday" (or "starts dec 5") sets the start
+date, and "someday" parks the task without a date. What's left is the title.
 """
 
 import datetime as dt
@@ -82,6 +83,28 @@ def _date(kind: int, m: re.Match, today: dt.date) -> dt.date | None:
     return None
 
 
+START = re.compile(r"\bstart(?:s|ing)?(?:\s+on)?\s+", re.I)
+DUE = re.compile(r"\b(?:due|by)(?:\s+on)?\s+", re.I)
+SOMEDAY = re.compile(r"(?<!\S)someday\b", re.I)
+
+
+def parse_start(text: str, today: dt.date, word: re.Pattern = START) -> tuple[dt.date | None, str]:
+    """("start monday" / "starts dec 5" as a date, the text without it)."""
+    for m in word.finditer(text):
+        after = text[m.end() :]
+        for i, pat in enumerate(DATE_PATTERNS):
+            d = pat.match(after)
+            if not d:
+                continue
+            try:
+                day = _date(i, d, today)
+            except ValueError:
+                continue
+            if day is not None:
+                return day, text[: m.start()] + after[d.end() :]
+    return None, text
+
+
 REMIND = re.compile(
     r"\b(?:remind(?: me)?(?: at)?\s+(?P<h1>\d{1,2})(?::(?P<m1>\d{2}))?\s*(?P<p1>am|pm)?"
     r"|at\s+(?P<h2>\d{1,2})(?::(?P<m2>\d{2})\s*(?P<p2>am|pm)?|\s*(?P<p3>am|pm)))\b",
@@ -107,7 +130,7 @@ def parse_time(text: str) -> tuple[dt.time | None, str]:
 
 
 def parse(text: str, today: dt.date | None = None, now: dt.datetime | None = None) -> dict:
-    """The parts of a quick-add line: title, priority, labels, assignee, project, due."""
+    """The parts of a quick-add line: title, priority, labels, assignee, project, start, due."""
     now = now or dt.datetime.now()
     today = today or now.date()
     out: dict = {"labels": []}
@@ -146,7 +169,13 @@ def parse(text: str, today: dt.date | None = None, now: dt.datetime | None = Non
     take(r"(?<!\S)\+([A-Za-z][A-Za-z0-9]{0,9})\b", project)
     rule, rest = recur.parse(rest)
     at, rest = parse_time(rest)
-    due, rest = parse_date(rest, today)
+    start, rest = parse_start(rest, today)
+    if SOMEDAY.search(rest):
+        out["someday"] = True
+        rest = SOMEDAY.sub("", rest)
+    due, rest = parse_start(rest, today, DUE)
+    if due is None:
+        due, rest = parse_date(rest, today)
     if rule:
         out["repeat"] = rule
         due = due or recur.first_due(rule, today)
@@ -157,5 +186,7 @@ def parse(text: str, today: dt.date | None = None, now: dt.datetime | None = Non
         out["remind_at"] = dt.datetime.combine(day, at).strftime("%Y-%m-%dT%H:%M")
     if due:
         out["due"] = due.isoformat()
+    if start:
+        out["start"] = start.isoformat()
     out["title"] = re.sub(r"\s+", " ", rest).strip(" -,") or text.strip()
     return out

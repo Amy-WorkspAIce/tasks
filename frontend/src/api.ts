@@ -114,6 +114,8 @@ export class Api {
   signOut = () => this.send<{ signed_out: boolean }>("POST", "/api/auth/sign-out");
 
   templates = (key: string) => this.request<Template[]>(`/api/projects/${key}/templates`);
+  timeline = (key: string, includeDone = true) => this.request<Timeline>(`/api/projects/${key}/timeline?include_done=${includeDone}`);
+  history = (key: string) => this.request<TaskHistory>(`/api/tasks/${encodeURIComponent(key)}/history`);
   automations = (key: string) => this.request<Automation[]>(`/api/projects/${key}/automations`);
   createAutomation = (key: string, body: AutomationInput) => this.send<Automation>("POST", `/api/projects/${key}/automations`, body);
   updateAutomation = (id: string, body: Partial<AutomationInput>) => this.send<Automation>("PATCH", `/api/automations/${id}`, body);
@@ -418,8 +420,35 @@ export type AutomationInput = {
 };
 export type Automation = AutomationInput & { id: string; name: string; enabled: boolean; runs: number; last_run_at: number | null; created_by: string };
 export type AutomationRun = { task_key: string; at: number; ok: boolean; message: string };
+export type TimelineItem = Pick<Task, "id" | "key" | "title" | "type" | "status" | "priority" | "assignee" | "parent_id" | "start" | "due" | "someday" | "blocked" | "created_at" | "done_at" | "estimate"> & {
+  category: Status["category"];
+  started_at: number | null;
+};
+export type Timeline = { project: { key: string; name: string; statuses: Status[] }; today: string; items: TimelineItem[]; links: { from: string; to: string }[] };
+export type HistoryEvent = {
+  at: number;
+  author: string;
+  field: string;
+  old: string | null;
+  new: string | null;
+  kind: "created" | "started" | "moved" | "done" | "reopened" | "scheduled" | "change";
+  old_name?: string;
+  new_name?: string;
+};
+export type TaskHistory = {
+  key: string;
+  created_at: number;
+  started_at: number | null;
+  done_at: number | null;
+  start: string | null;
+  due: string | null;
+  waited: number;
+  worked: number | null;
+  in_status: { status: string; name: string; category: Status["category"]; seconds: number }[];
+  events: HistoryEvent[];
+};
 export type Priority = "urgent" | "high" | "medium" | "low" | "none";
-export type TaskType = "task" | "bug" | "story" | "epic";
+export type TaskType = "task" | "bug" | "story" | "epic" | "milestone";
 
 export type Task = {
   id: string;
@@ -435,6 +464,8 @@ export type Task = {
   assignee: string;
   labels: string[];
   due: string | null;
+  start: string | null;
+  someday: boolean;
   estimate: number | null;
   sprint_id: string | null;
   parent_id: string | null;

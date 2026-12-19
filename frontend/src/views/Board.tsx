@@ -26,8 +26,8 @@ export const SORTS: [SortBy, string][] = [
 ];
 
 const PRIORITY_ORDER: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
-const TYPE_ORDER = ["story", "task", "bug", "epic"];
-const TYPE_NAMES: Record<string, string> = { story: "Stories", task: "Tasks", bug: "Bugs", epic: "Epics" };
+const TYPE_ORDER = ["story", "task", "bug", "milestone", "epic"];
+const TYPE_NAMES: Record<string, string> = { story: "Stories", task: "Tasks", bug: "Bugs", milestone: "Milestones", epic: "Epics" };
 const NONE = "__none";
 
 export const CARD_PARTS: [CardPart, string][] = [

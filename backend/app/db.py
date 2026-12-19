@@ -159,6 +159,8 @@ MIGRATIONS = [
     ("projects", "github", "TEXT NOT NULL DEFAULT '[]'"),
     ("projects", "board", "TEXT NOT NULL DEFAULT '{}'"),
     ("tasks", "blocked_reason", "TEXT"),
+    ("tasks", "start", "TEXT"),
+    ("tasks", "someday", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 JSON_FIELDS = ("statuses", "labels", "checklist", "repeat", "custom", "links", "fields", "github",
@@ -180,7 +182,7 @@ def _row(row: sqlite3.Row | None) -> dict | None:
             out[f] = json.loads(out[f])
     if "pinned" in out:
         out["pinned"] = bool(out["pinned"])
-    for f in ("reminded", "blocked"):
+    for f in ("reminded", "blocked", "someday"):
         if f in out:
             out[f] = bool(out[f])
     return out

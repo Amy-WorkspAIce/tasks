@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent as PasteEvent, type DragEvent } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
-import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type RelationKind, type Sprint, type Task, type TaskDetail } from "../api";
+import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type RelationKind, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
 import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark, TypeMark } from "../components";
 import { Icon } from "../icons";
 import { useFeature } from "../suite/theme";
@@ -485,6 +485,8 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
           </>
         ) : (
           <div className="activity">
+        <Journey api={api} task={task} />
+        <h3 className="label">All changes</h3>
         <ul>
           {task.activity.map((a, i) => (
             <li key={i} className="small">
@@ -556,6 +558,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
               <option value="bug">Bug</option>
               <option value="story">Story</option>
               <option value="epic">Epic</option>
+              <option value="milestone">Milestone</option>
             </select>
           </label>
           {task.type !== "epic" && (
@@ -610,10 +613,33 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
               ))}
             </select>
           </label>
+          {task.type !== "milestone" && (
+            <label className="prop">
+              <span className="prop-label">Start</span>
+              <input
+                type="date"
+                value={task.start ?? ""}
+                max={task.due ?? undefined}
+                title="When to begin: until then it stays off My day"
+                onChange={(e) => void save({ start: e.target.value || null })}
+              />
+            </label>
+          )}
           <label className="prop">
-            <span className="prop-label">Due</span>
-            <input type="date" value={task.due ?? ""} onChange={(e) => void save({ due: e.target.value || null })} />
+            <span className="prop-label">{task.type === "milestone" ? "Date" : "Due"}</span>
+            <input type="date" value={task.due ?? ""} min={task.start ?? undefined} onChange={(e) => void save({ due: e.target.value || null })} />
           </label>
+          {!task.start && !task.due && (
+            <label className="prop toggle-prop">
+              <span className="prop-label">Someday</span>
+              <input
+                type="checkbox"
+                checked={task.someday}
+                title="Park it without a date; it leaves My day until you bring it back"
+                onChange={(e) => void save({ someday: e.target.checked })}
+              />
+            </label>
+          )}
           <label className="prop">
             <span className="prop-label">Estimate</span>
             <input
@@ -670,6 +696,105 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
         </div>
       </aside>
     </Shell>
+  );
+}
+
+export function span(seconds: number): string {
+  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} min`;
+  if (seconds < 86400) return `${Math.round(seconds / 3600)} h`;
+  const days = Math.round(seconds / 86400);
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
+function when(ts: number): string {
+  return new Date(ts * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+const MOMENTS: Partial<Record<TaskHistory["events"][number]["kind"], string>> = {
+  created: "Created",
+  started: "Started",
+  done: "Done",
+  reopened: "Reopened",
+};
+
+/** The task's story from its history: created, started, each move, done, and how long it
+ * sat in each status. */
+function Journey({ api, task }: { api: Api; task: TaskDetail }) {
+  const [h, setH] = useState<TaskHistory | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.history(task.key).then((x) => live && setH(x), () => live && setH(null));
+    return () => {
+      live = false;
+    };
+  }, [api, task.key, task.updated_at]);
+  if (!h) return null;
+  const total = h.in_status.reduce((n, x) => n + x.seconds, 0) || 1;
+  const steps = h.events.filter((e) => e.kind !== "change");
+  return (
+    <div className="journey">
+      <dl className="journey-facts">
+        <div>
+          <dt>Created</dt>
+          <dd>{when(h.created_at)}</dd>
+        </div>
+        <div>
+          <dt>Started</dt>
+          <dd>{h.started_at ? when(h.started_at) : <span className="muted">Not yet</span>}</dd>
+        </div>
+        <div>
+          <dt>{h.done_at ? "Done" : "Open for"}</dt>
+          <dd>{h.done_at ? when(h.done_at) : span(Date.now() / 1000 - h.created_at)}</dd>
+        </div>
+        <div>
+          <dt>Waited</dt>
+          <dd title="From created until work started">{span(h.waited)}</dd>
+        </div>
+        {h.worked !== null && (
+          <div>
+            <dt>{h.done_at ? "Took" : "Working for"}</dt>
+            <dd title="From started until done">{span(h.worked)}</dd>
+          </div>
+        )}
+      </dl>
+      {h.in_status.length > 0 && (
+        <>
+          <div className="journey-bar" role="img" aria-label={h.in_status.map((x) => `${x.name} ${span(x.seconds)}`).join(", ")}>
+            {h.in_status.map((x) => (
+              <span key={x.status} className={`cat-${x.category}`} style={{ flexGrow: Math.max(x.seconds / total, 0.02) }} title={`${x.name}: ${span(x.seconds)}`} />
+            ))}
+          </div>
+          <ul className="journey-legend">
+            {h.in_status.map((x) => (
+              <li key={x.status}>
+                <i className={`cat-${x.category}`} /> {x.name} <span className="muted">{span(x.seconds)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <ol className="journey-steps">
+        {steps.map((e, i) => (
+          <li key={i} className={`step-${e.kind}`}>
+            <span className="dot" />
+            <span>
+              {e.kind === "moved"
+                ? `Moved from ${e.old_name} to ${e.new_name}`
+                : e.kind === "scheduled"
+                  ? `${e.field === "start" ? "Start" : "Due"} ${e.new ? `set to ${e.new}` : "cleared"}`
+                  : e.kind === "started" && e.new_name
+                    ? `Started (${e.new_name})`
+                    : e.kind === "done" && e.new_name
+                      ? `Done (${e.new_name})`
+                      : MOMENTS[e.kind]}
+            </span>
+            <span className="muted small" title={new Date(e.at * 1000).toLocaleString()}>
+              {when(e.at)} · {whoDid(e.author)}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 

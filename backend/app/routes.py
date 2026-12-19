@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFil
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import __version__, quick, stats
+from app import __version__, quick, stats, timeline
 from app.access import ITEM_TYPES, Access, AccessError, Actor
 from app.assist import AssistError
 from app.attachments import AttachmentError
@@ -401,6 +401,8 @@ class TaskFields(BaseModel):
     assignee: str | None = Field(default=None, max_length=60)
     labels: list[str] | None = None
     due: str | None = None
+    start: str | None = None
+    someday: bool | None = None
     estimate: float | None = None
     sprint_id: str | None = None
     parent_id: str | None = None
@@ -450,12 +452,14 @@ async def list_tasks(
     parent: str | None = None,
     include_done: bool = True,
     blocked: bool | None = None,
+    available: bool | None = None,
     limit: int = Query(2000, le=5000),
 ) -> list[dict]:
     custom = {k[6:]: v for k, v in request.query_params.items() if k.startswith("field.")}
     return _run(_t(request).list_tasks, project=project, status=status, assignee=assignee,
                 sprint=sprint, query=q, due=due, label=label, priority=priority, parent=parent,
-                include_done=include_done, custom=custom or None, blocked=blocked, limit=limit)  # fmt: skip
+                include_done=include_done, custom=custom or None, blocked=blocked,
+                available=available, limit=limit)  # fmt: skip
 
 
 @router.post("/tasks", status_code=201)
@@ -490,6 +494,19 @@ async def get_task(request: Request, ref: str) -> dict:
     out["shared"] = bool(_access(request).shares("task", task["id"]))
     out["links"] = await request.app.state.titles.enrich(out["links"])
     return out
+
+
+@router.get("/tasks/{ref}/history")
+async def task_history(request: Request, ref: str) -> dict:
+    """The task's story: created, started, each move, done, and time in each status."""
+    return _run(timeline.history, _t(request), ref)
+
+
+@router.get("/projects/{key}/timeline")
+async def project_timeline(request: Request, key: str, include_done: bool = True) -> dict:
+    """Tasks laid out in time: start and due dates, when work started and finished,
+    milestones and what blocks what (AMY-109)."""
+    return _run(timeline.timeline, _t(request), key, include_done)
 
 
 @router.patch("/tasks/{ref}")

@@ -45,6 +45,8 @@ const PATHS = {
   block: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM5.6 5.6l12.8 12.8",
   sparkle: "M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z",
   chart: "M4 4v16h16M8 16l4-5 3 3 5-7",
+  timeline: "M4 6h9M8 12h10M6 18h7M4 3v18",
+  diamond: "M12 3l9 9-9 9-9-9z",
   slides: "M3 4h18v12H3zM12 16v4M8 20h8",
   undo: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",
   plus: "M12 5v14M5 12h14",

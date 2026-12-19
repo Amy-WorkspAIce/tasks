@@ -14,7 +14,7 @@ from app.github import GitHubError, clean_sources
 
 ALL = "*"
 
-TYPES = ("task", "bug", "story", "epic")
+TYPES = ("task", "bug", "story", "epic", "milestone")
 PRIORITIES = ("urgent", "high", "medium", "low", "none")
 CATEGORIES = ("todo", "doing", "done")
 DEFAULT_STATUSES = [
@@ -26,7 +26,7 @@ DEFAULT_STATUSES = [
 KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
 EDITABLE = ("title", "description", "type", "status", "priority", "assignee", "labels", "due",
             "estimate", "sprint_id", "parent_id", "checklist", "repeat", "remind_at", "custom",
-            "links", "blocked_reason")  # fmt: skip
+            "links", "blocked_reason", "start", "someday")  # fmt: skip
 FIELD_TYPES = ("text", "number", "date", "select", "checkbox")
 RELATIONS = {
     "blocks": ("blocks", 1), "blocked_by": ("blocks", -1), "duplicates": ("duplicates", 1),
@@ -597,8 +597,10 @@ class Tracker:
                     v = self.me()
             elif k == "labels":
                 v = _labels(v)
-            elif k == "due":
+            elif k in ("due", "start"):
                 v = _date(v)
+            elif k == "someday":
+                v = bool(v) and str(v).lower() not in ("0", "false", "no", "off")
             elif k == "estimate":
                 if v in (None, ""):
                     v = None
@@ -650,6 +652,13 @@ class Tracker:
             elif k == "links":
                 v = _links(v)
             out[k] = v
+        start = out.get("start", (current or {}).get("start"))
+        due = out.get("due", (current or {}).get("due"))
+        if start and due and start > due and ("start" in out or "due" in out):
+            raise TrackerError(f"The start date ({start}) is after the due date ({due}).")
+        if "someday" not in fields and (out.get("start") or out.get("due")):
+            if (current or {}).get("someday"):
+                out["someday"] = False
         return out
 
     def _descends(self, t: dict, ancestor: str) -> bool:
@@ -759,6 +768,8 @@ class Tracker:
             at = dt.datetime.fromisoformat(t["remind_at"])
             shift = (next_due - due) if due else (next_due - at.date())
             fields["remind_at"] = (at + shift).strftime("%Y-%m-%dT%H:%M")
+        if t.get("start") and due:
+            fields["start"] = (dt.date.fromisoformat(t["start"]) + (next_due - due)).isoformat()
         nxt = self.create_task(p["id"], fields, by)
         series = t.get("series_id") or t["id"]
         return self.db.update_task(nxt["id"], {"series_id": series}, by, [])
@@ -821,7 +832,7 @@ class Tracker:
                    due: str | None = None, label: str | None = None, include_done: bool = True,
                    parent: str | None = None, priority: str | None = None,
                    custom: dict | None = None, blocked: bool | None = None,
-                   limit: int = 2000) -> list[dict]:  # fmt: skip
+                   available: bool | None = None, limit: int = 2000) -> list[dict]:  # fmt: skip
         where: list[str] = []
         params: list = []
         p = None
@@ -888,6 +899,10 @@ class Tracker:
             params += [f"%{w}%", f"%{w}%", w]
         if blocked is not None:
             where.append("blocked" if blocked else "NOT blocked")
+        if available is not None:
+            ready = "((t.start IS NULL OR t.start <= ?) AND t.someday = 0)"
+            where.append(ready if available else f"NOT {ready}")
+            params.append(today.isoformat())
         found = self.db.find_tasks(
             where, params, "t.rank, t.created_at", limit if not custom else 100_000
         )

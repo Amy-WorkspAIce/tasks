@@ -10,7 +10,7 @@ import time
 
 from amy_common.mcp import McpTool, ToolFailed
 
-from app import recur
+from app import recur, timeline
 from app.service import PRIORITIES, TYPES, Tracker, TrackerError
 
 INSTRUCTIONS = (
@@ -34,7 +34,11 @@ NOTE = {"type": "string", "description": "The note's title or id"}
 FIELDS = {
     "title": {"type": "string"},
     "description": {"type": "string", "description": "Markdown"},
-    "type": {"type": "string", "enum": list(TYPES)},
+    "type": {
+        "type": "string",
+        "enum": list(TYPES),
+        "description": "milestone: a single date (its due) shown as a diamond on the timeline",
+    },
     "status": {"type": "string", "description": "A status name of the project, like In progress"},
     "priority": {"type": "string", "enum": list(PRIORITIES)},
     "assignee": {
@@ -43,6 +47,12 @@ FIELDS = {
     },
     "labels": {"type": "array", "items": {"type": "string"}},
     "due": {"type": "string", "description": "YYYY-MM-DD, or '' to clear"},
+    "start": {
+        "type": "string",
+        "description": "When to begin, YYYY-MM-DD ('' clears). Until then "
+        "it stays off the user's day; the timeline draws it from start to due.",
+    },
+    "someday": {"type": "boolean", "description": "Park it without a date (true) or bring it back"},
     "estimate": {"type": "number", "description": "Story points or hours"},
     "blocked_reason": {
         "type": "string",
@@ -94,6 +104,18 @@ def _ago(ts: float | None) -> str:
     return f"{int(s // 86400)} days ago"
 
 
+def _day(ts: float) -> str:
+    return dt.datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
+
+
+def _span(seconds: float) -> str:
+    if seconds < 3600:
+        return f"{max(1, round(seconds / 60))} min"
+    if seconds < 86400:
+        return f"{round(seconds / 3600)} h"
+    return f"{round(seconds / 86400)} days"
+
+
 def _who(a: str) -> str:
     return {"me": "the user", "amy": "Amy", "you": "the user", "": "nobody"}.get(a, a)
 
@@ -120,8 +142,12 @@ def tools(tracker: Tracker) -> list[McpTool]:
         extra = []
         if t["assignee"]:
             extra.append(f"@{t['assignee']}")
+        if t.get("start") and not t.get("done_at"):
+            extra.append(f"starts {t['start']}")
         if t["due"]:
             extra.append(f"due {t['due']}")
+        if t.get("someday"):
+            extra.append("someday")
         if t["labels"]:
             extra.append(" ".join(f"#{x}" for x in t["labels"]))
         if t["checklist"]:
@@ -141,7 +167,8 @@ def tools(tracker: Tracker) -> list[McpTool]:
 
     def fields_of(args: dict) -> dict:
         out = {k: args[k] for k in ("title", "description", "type", "status", "priority",
-                                     "assignee", "labels", "due", "estimate") if k in args}  # fmt: skip
+                                     "assignee", "labels", "due", "start", "someday", "estimate")
+               if k in args}  # fmt: skip
         if "sprint" in args:
             out["sprint_id"] = args["sprint"]
         if "parent" in args:
@@ -175,18 +202,25 @@ def tools(tracker: Tracker) -> list[McpTool]:
         ]
         doing = [t for t in mine if tracker.category(db.project(t["project_id"]), t["status"]) == "doing"
                  and t not in overdue and t not in due_today]  # fmt: skip
+        starting = [t for t in mine if t.get("start") == today.isoformat() and t not in overdue
+                    and t not in due_today and t not in doing]  # fmt: skip
         out = [f"Today is {today.isoformat()} ({today.strftime('%A')}). Tasks for {_w(who)}:"]
         for title, items in (("Overdue", overdue), ("Due today", due_today),
-                             ("In progress", doing), ("Due in the next 7 days", week)):  # fmt: skip
+                             ("In progress", doing), ("Starting today", starting),
+                             ("Due in the next 7 days", week)):  # fmt: skip
             if items:
                 out.append(f"\n{title}:")
                 out += [
                     f"- {line(t)}"
                     for t in sorted(items, key=lambda t: (t["due"] or "9", t["rank"]))[:40]
                 ]
-        undated = [t for t in mine if not t["due"] and t not in doing]
+        later = [t for t in mine if t.get("someday") or (t.get("start") or "") > today.isoformat()]
+        undated = [t for t in mine if not t["due"] and t not in doing and t not in starting
+                   and t not in later]  # fmt: skip
         if undated:
             out.append(f"\nOpen without a date: {len(undated)} (list_tasks shows them).")
+        if later:
+            out.append(f"Not started yet or someday: {len(later)} (list_tasks available=false).")
         return "\n".join(out) if len(out) > 1 else out[0] + " nothing open."
 
     async def list_projects(args: dict) -> str:
@@ -249,16 +283,50 @@ def tools(tracker: Tracker) -> list[McpTool]:
                     query=str(args.get("query") or ""), due=args.get("due"), label=args.get("label"),
                     priority=args.get("priority"), parent=args.get("parent"),
                     include_done=bool(args.get("include_done")), blocked=args.get("blocked"),
-                    custom=args.get("custom_fields"), limit=200)  # fmt: skip
+                    available=args.get("available"), custom=args.get("custom_fields"),
+                    limit=200)  # fmt: skip
         if not found:
             return "No tasks match."
         more = " (first 200; narrow the filters to see the rest)" if len(found) == 200 else ""
         return f"{len(found)} task(s){more}:\n" + "\n".join(f"- {line(t)}" for t in found)
 
+    async def list_timeline(args: dict) -> str:
+        data = run(timeline.timeline, tracker, str(args.get("project") or ""),
+                   bool(args.get("include_done")))  # fmt: skip
+        dated = [i for i in data["items"] if i["start"] or i["due"]]
+        if not dated:
+            return f"Nothing in {data['project']['key']} has a start or due date yet."
+        dated.sort(key=lambda i: (i["start"] or i["due"], i["due"] or ""))
+        keys = {i["id"]: i["key"] for i in data["items"]}
+        out = [f"{data['project']['key']} timeline ({len(dated)} dated of {len(data['items'])}):"]
+        for i in dated:
+            when = (f"{i['due']}" if i["type"] == "milestone" or not i["start"]
+                    else f"{i['start']} → {i['due'] or '?'}")  # fmt: skip
+            bits = [f"- {when} {i['key']} ({i['type']}) {i['title']} [{i['category']}]"]
+            if i["started_at"]:
+                bits.append(f"started {_day(i['started_at'])}")
+            if i["done_at"]:
+                bits.append(f"done {_day(i['done_at'])}")
+            out.append(" · ".join(bits))
+        if data["links"]:
+            out.append("Blocks: " + "; ".join(f"{keys[x['from']]} → {keys[x['to']]}"
+                                              for x in data["links"]))  # fmt: skip
+        return "\n".join(out)
+
     async def get_task(args: dict) -> str:
         t = tracker.detail(run(tracker.task, str(args.get("task") or "")))
         out = [line(t), f"Project {t['project_key']} · created {_ago(t['created_at'])} by "
                f"{_w(t['created_by'])} · updated {_ago(t['updated_at'])} by {_w(t['updated_by'])}"]  # fmt: skip
+        h = timeline.history(tracker, t["id"])
+        story = [f"created {_day(h['created_at'])}"]
+        if h["started_at"]:
+            story.append(f"started {_day(h['started_at'])}")
+        if h["done_at"]:
+            story.append(f"done {_day(h['done_at'])}")
+        if h["in_status"]:
+            story.append("time in " + ", ".join(f"{x['name']} {_span(x['seconds'])}"
+                                                for x in h["in_status"]))  # fmt: skip
+        out.append("History: " + "; ".join(story))
         if t["sprint"]:
             out.append(f"Sprint: {t['sprint']['name']} ({t['sprint']['state']})")
         if t["estimate"] is not None:
@@ -720,6 +788,8 @@ def tools(tracker: Tracker) -> list[McpTool]:
         "parent": {"type": "string", "description": "Only subtasks of this task or epic"},
         "include_done": {"type": "boolean", "description": "Include finished tasks (default false)"},
         "blocked": {"type": "boolean", "description": "Only blocked (true) or unblocked (false) tasks"},
+        "available": {"type": "boolean", "description": "true: only tasks that can be worked on now "
+                      "(started, not someday); false: only ones starting later or parked someday"},
         "custom_fields": {"type": "object", "description": "Custom field values to match (needs project)"},
     }  # fmt: skip
     return [
@@ -765,6 +835,10 @@ def tools(tracker: Tracker) -> list[McpTool]:
         McpTool("list_tasks", "Find tasks", "Find tasks by project, status, assignee, sprint, due date, "
                 "label, priority or words. Open tasks only unless include_done.", list_tasks,
                 task_filters, read_only=True),
+        McpTool("list_timeline", "Project timeline", "A project's dated tasks in order: start → due, "
+                "milestones, when work really started and finished, and what blocks what.",
+                list_timeline, {"project": PROJECT, "include_done": {"type": "boolean"}}, ["project"],
+                read_only=True),
         McpTool("get_task", "Read a task", "A task with its description, checklist, subtasks and "
                 "comments.", get_task, {"task": TASK}, ["task"], read_only=True),
         McpTool("create_tasks", "Create tasks", "Create one or more tasks (each may name its project; "

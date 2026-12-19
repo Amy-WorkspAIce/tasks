@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { dueLabel, person, type Api, type Priority, type Project, type Task } from "./api";
+import { dueLabel, localToday, person, type Api, type Priority, type Project, type Task } from "./api";
 import { Icon } from "./icons";
 import { render } from "./markdown";
 
@@ -23,7 +23,7 @@ export function PriorityMark({ p }: { p: Priority }) {
 
 export function TypeMark({ t }: { t: Task["type"] }) {
   if (t === "task") return null;
-  return <span className={`type type-${t}`}>{t === "bug" ? "Bug" : t === "story" ? "Story" : "Epic"}</span>;
+  return <span className={`type type-${t}`}>{t === "bug" ? "Bug" : t === "story" ? "Story" : t === "milestone" ? "Milestone" : "Epic"}</span>;
 }
 
 export function Due({ due, done }: { due: string | null; done?: boolean }) {
@@ -225,6 +225,10 @@ export function Markdown({
 }
 
 /** Small signs on a task: blocked, repeating, a reminder set, time logged. */
+export function shortDate(iso: string): string {
+  return new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
 export function Marks({ task, done }: { task: Task; done: boolean }) {
   return (
     <>
@@ -233,6 +237,12 @@ export function Marks({ task, done }: { task: Task; done: boolean }) {
           <Icon name="block" size={12} /> Blocked
         </span>
       )}
+      {task.start && !done && task.start > localToday() && (
+        <span className="muted small start-mark" title={`Starts ${task.start}`}>
+          <Icon name="play" size={12} /> {shortDate(task.start)}
+        </span>
+      )}
+      {task.someday && !done && <span className="muted small">Someday</span>}
       {task.repeat && (
         <span className="muted small" title="Repeats">
           <Icon name="repeat" size={12} />

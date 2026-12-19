@@ -20,6 +20,7 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
   const [doneNow, setDoneNow] = useState<Set<string>>(new Set());
   const [plan, setPlan] = useState("");
   const [planning, setPlanning] = useState(false);
+  const [openLater, setOpenLater] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -55,17 +56,22 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
 
   const today = localToday();
   const week = new Date(Date.parse(today) + 7 * 86400000).toISOString().slice(0, 10);
+  const doing = (t: Task) => statusOf(projects, t)?.category === "doing";
+  const waiting = (t: Task) => !doing(t) && (!t.due || t.due > today) && (t.someday || (!!t.start && t.start > today));
+  const ready = (tasks ?? []).filter((t) => !waiting(t));
   const groups: [string, Task[]][] = tasks
     ? [
-        ["Overdue", tasks.filter((t) => t.due && t.due < today)],
-        ["Today", tasks.filter((t) => t.due === today)],
-        ["In progress", tasks.filter((t) => (!t.due || t.due > today) && statusOf(projects, t)?.category === "doing")],
-        ["Next 7 days", tasks.filter((t) => t.due && t.due > today && t.due <= week && statusOf(projects, t)?.category !== "doing")],
-        ["Later", tasks.filter((t) => t.due && t.due > week && statusOf(projects, t)?.category !== "doing")],
-        ["No date", tasks.filter((t) => !t.due && statusOf(projects, t)?.category !== "doing")],
+        ["Overdue", ready.filter((t) => t.due && t.due < today)],
+        ["Today", ready.filter((t) => t.due === today || (t.start === today && !doing(t) && (!t.due || t.due > today)))],
+        ["In progress", ready.filter((t) => (!t.due || t.due > today) && doing(t))],
+        ["Next 7 days", ready.filter((t) => t.due && t.due > today && t.due <= week && !doing(t) && t.start !== today)],
+        ["Later", ready.filter((t) => t.due && t.due > week && !doing(t) && t.start !== today)],
+        ["No date", ready.filter((t) => !t.due && !doing(t) && t.start !== today)],
+        ["Starts later", tasks.filter((t) => waiting(t) && !t.someday).sort((x, y) => (x.start ?? "").localeCompare(y.start ?? ""))],
+        ["Someday", tasks.filter((t) => waiting(t) && t.someday)],
       ]
     : [];
-  const count = (tasks ?? []).filter((t) => !doneNow.has(t.id) && t.due && t.due <= today).length;
+  const count = ready.filter((t) => !doneNow.has(t.id) && t.due && t.due <= today).length;
   const dateText = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 
   return (
@@ -140,11 +146,21 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
       ) : (
         groups
           .filter(([, items]) => items.length)
-          .map(([title, items]) => (
+          .map(([title, items]) => {
+            const parked = title === "Starts later" || title === "Someday";
+            return (
             <section key={title} className="task-group">
               <h2 className={`label ${title === "Overdue" ? "late" : ""}`}>
-                {title} <span className="muted">{items.length}</span>
+                {parked ? (
+                  <button className="link group-toggle" aria-expanded={openLater} onClick={() => setOpenLater((v) => !v)}>
+                    <Icon name={openLater ? "chevronDown" : "chevronRight"} size={12} /> {title}
+                  </button>
+                ) : (
+                  title
+                )}{" "}
+                <span className="muted">{items.length}</span>
               </h2>
+              {(!parked || openLater) && (
               <ul className="task-list">
                 {items.map((t) => (
                   <TaskRow
@@ -158,8 +174,10 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
                   />
                 ))}
               </ul>
+              )}
             </section>
-          ))
+            );
+          })
       )}
     </div>
   );

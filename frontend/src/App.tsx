@@ -13,7 +13,7 @@ import { ProgressView } from "./views/ProgressView";
 import { ActivityView, NotificationBell } from "./views/PushViews";
 import { SharedView } from "./views/ShareViews";
 
-type Tab = "board" | "backlog" | "calendar" | "notes" | "settings";
+type Tab = "board" | "backlog" | "calendar" | "timeline" | "notes" | "settings";
 export type Route =
   | { view: "today" }
   | { view: "project"; key: string; tab: Tab; note?: string }
@@ -27,7 +27,7 @@ export type Route =
 
 /** Routes are real paths (/p/WEB/backlog, /notes/<id>); an open task is ?task=WEB-12. */
 function parse(path: string, search: string): Route {
-  const p = /^\/p\/([A-Za-z0-9]+)(?:\/(board|backlog|calendar|notes|settings))?(?:\/([\w-]+))?/.exec(path);
+  const p = /^\/p\/([A-Za-z0-9]+)(?:\/(board|backlog|calendar|timeline|notes|settings))?(?:\/([\w-]+))?/.exec(path);
   if (p) return { view: "project", key: p[1].toUpperCase(), tab: (p[2] as Tab) ?? "board", note: p[3] };
   const n = /^\/notes(?:\/([\w-]+))?/.exec(path);
   if (n) return { view: "notes", id: n[1] };

@@ -56,7 +56,8 @@ their column.
 ## Quick add (app/quick.py)
 
 Tokens are taken out of the line in order: `!priority`, `#labels`, `@assignee`, `+PROJECT`,
-then the first date phrase; what's left is the title. "Today" is the server's date, so set `TZ`
+then "start <date>" (start date), "someday", "due/by <date>" or else the first date phrase
+(due date); what's left is the title. "Today" is the server's date, so set `TZ`
 on the container.
 
 ## Amy (app/tools.py)
@@ -101,6 +102,16 @@ it's free, open source, self-hostable and has phone apps; no account needed.
   id). Values are checked by type; tools accept field names. Filtering is `field.<name>=value`.
 - `links`: `{url, title, kind}`; kind (docs, sheets, slides, link) comes from the address
   (`/w/` is Sheets; ports 8500/8510/8520 or the host name tell the rest).
+
+## Start dates, the timeline and history (app/timeline.py)
+
+- `start` is when to begin and `due` the deadline; a start after the due date is refused.
+  `someday` parks a task without a date and is cleared when it gets one. My day keeps tasks
+  starting later and someday ones out of its groups (`available` in `list_tasks`).
+- Milestones are a task type: one date (`due`), drawn as a diamond.
+- Nothing extra is stored for history: `started_at` is the first move into an in-progress
+  status (or creation, if it was made in progress), and time in each status comes from the
+  status changes in the activity log, so older tasks get a timeline too.
 
 ## Sprint reports
 

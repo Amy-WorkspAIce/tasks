@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AutomationsSettings } from "./Automations";
 import { FromTemplate, TemplatesSettings } from "./Templates";
 import { CalendarView } from "./Calendar";
+import { TimelineView } from "./Timeline";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
 import { Board, BoardMenu, GROUPS, SORTS, useBoardView, type GroupBy, type SortBy } from "./Board";
@@ -13,7 +14,7 @@ import { Icon } from "../icons";
 import { NotesView } from "./NotesView";
 import { useFeature } from "../suite/theme";
 
-type Tab = "board" | "backlog" | "calendar" | "notes" | "settings";
+type Tab = "board" | "backlog" | "calendar" | "timeline" | "notes" | "settings";
 
 type Props = {
   api: Api;
@@ -89,12 +90,13 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
           {tabLink("board", "board", "Board")}
           {tabLink("backlog", "listTask", "Backlog")}
           {calendarOn && tabLink("calendar", "calendar", "Calendar")}
+          {tabLink("timeline", "timeline", "Timeline")}
           {notesOn && tabLink("notes", "note", "Notes")}
           {(project.role === "owner" || project.role === "editor" || !project.role) && tabLink("settings", "settings", "Settings")}
         </nav>
       </header>
 
-      {(tab === "board" || tab === "backlog" || tab === "calendar") && (
+      {(tab === "board" || tab === "backlog" || tab === "calendar" || tab === "timeline") && (
         <div className="filter-bar">
           <label className="search">
             <Icon name="search" />
@@ -158,6 +160,9 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
       )}
       {tab === "calendar" && (
         <CalendarView api={api} project={project} tasks={filtered} sprints={project.sprints} onError={onError} openTask={openTask} reload={load} />
+      )}
+      {tab === "timeline" && (
+        <TimelineView api={api} project={project} tasks={filtered} onError={onError} openTask={openTask} version={version} />
       )}
       {tab === "backlog" && <Backlog api={api} project={project} tasks={filtered} onError={onError} openTask={openTask} reload={load} />}
       {tab === "notes" && (

@@ -199,7 +199,7 @@ function TemplateEditor({ api, project, template, onError, onClose, onSaved, onD
         <label className="field">
           <span className="field-label">Type</span>
           <select value={d.type ?? "task"} onChange={(e) => setD({ type: e.target.value as never })}>
-            {["task", "bug", "story", "epic"].map((x) => (
+            {["task", "bug", "story", "epic", "milestone"].map((x) => (
               <option key={x}>{x}</option>
             ))}
           </select>
