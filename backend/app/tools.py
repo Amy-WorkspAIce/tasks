@@ -218,6 +218,20 @@ def tools(tracker: Tracker) -> list[McpTool]:
             s["name"] for s in p["statuses"]
         )
 
+    async def list_automations(args: dict) -> str:
+        rules = run(tracker.automations.for_project, str(args.get("project") or ""))
+        if not rules:
+            return "No automations in this project."
+        return "\n".join(
+            f"- {r['name']} ({'on' if r['enabled'] else 'off'}, ran {r['runs']} times) id {r['id']}"
+            for r in rules
+        )
+
+    async def create_automation(args: dict) -> str:
+        body = {k: args[k] for k in ("name", "trigger", "conditions", "actions") if k in args}
+        r = run(tracker.automations.create, str(args.get("project") or ""), body, "amy")
+        return f'Created automation "{r["name"]}" (id {r["id"]}).'
+
     async def update_project(args: dict) -> str:
         fields = {k: args[k] for k in ("name", "description", "statuses", "board") if k in args}
         p = run(tracker.update_project, str(args.get("project") or ""), fields, by="amy")
@@ -732,6 +746,22 @@ def tools(tracker: Tracker) -> list[McpTool]:
                            "0-365; compact: true/false; card_hide: parts of cards to hide; "
                            "blocked_column: true/false, a Blocked column for blocked tasks"}},
                 ["project"]),
+        McpTool("list_automations", "List automations", "A project's automations: when this "
+                "happens to a task, do that.", list_automations, {"project": PROJECT}, ["project"],
+                read_only=True),
+        McpTool("create_automation", "Create an automation", "Add a rule to a project (owners "
+                "and admins). Automations never trigger each other.", create_automation,
+                {"project": PROJECT, "name": {"type": "string", "description": "Optional"},
+                 "trigger": {"type": "object", "description": "{on: status|created|completed|"
+                             "overdue, status: <name> (for status), from_form: true (only "
+                             "tasks from a form)}"},
+                 "conditions": {"type": "object", "description": "Optional: {label, type, "
+                                "priority, title_has}"},
+                 "actions": {"type": "array", "items": {"type": "object"}, "description":
+                             "1-5 of {do: assign|label|move|priority|comment|follow_up, value}; "
+                             "assign 'me' means whoever made the rule, follow_up value is the "
+                             "new task's title"}},
+                ["project", "trigger", "actions"]),
         McpTool("list_tasks", "Find tasks", "Find tasks by project, status, assignee, sprint, due date, "
                 "label, priority or words. Open tasks only unless include_done.", list_tasks,
                 task_filters, read_only=True),

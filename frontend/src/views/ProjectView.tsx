@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AutomationsSettings } from "./Automations";
 import { FromTemplate, TemplatesSettings } from "./Templates";
 import { CalendarView } from "./Calendar";
 import { WatchButton } from "./PushViews";
@@ -509,6 +510,7 @@ function ProjectSettings({ api, project, onError, onSaved, go }: {
         </button>
       </section>
       <TemplatesSettings api={api} project={project} onError={onError} />
+      <AutomationsSettings api={api} project={project} onError={onError} />
       <div className="head-actions">
         <button className="primary" onClick={() => void save()}>
           {saved ? "Saved" : "Save"}

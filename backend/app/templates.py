@@ -278,7 +278,7 @@ class Templates:
         p = self.db.project(tpl["project_id"])
         token_ctx = use(SERVICE)
         try:
-            task = self.t.create_task(p["key"], fields, who)
+            task = self.t.create_task(p["key"], fields, who, "form")
         finally:
             _actor.reset(token_ctx)
         secret = secrets.token_urlsafe(16)

@@ -838,3 +838,13 @@ html.is-dragging * { scroll-snap-type: none !important; }
 .ranked-bar { height: 8px; }
 .ranked-bar span { display: block; height: 100%; min-width: 2px; background: var(--magenta); border-radius: 0 4px 4px 0; }
 .ranked-value { text-align: right; font-variant-numeric: tabular-nums; }
+.automation-list { list-style: none; margin: var(--space-2) 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.automation-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--line); }
+.automation-list > li.off .automation-name { color: var(--ink-muted); }
+.automation-name { flex: 1; min-width: 200px; }
+.automation-log { flex-basis: 100%; list-style: none; margin: 0; padding: var(--space-2) 0 0; border-top: 1px dashed var(--line); display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow-y: auto; }
+.automation-log li.failed { color: var(--danger); }
+.automation-form { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--line-strong); margin-top: var(--space-2); }
+.automation-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.automation-row > strong { width: 56px; }
+.automation-row input { flex: 1; min-width: 160px; }

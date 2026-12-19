@@ -114,6 +114,11 @@ export class Api {
   signOut = () => this.send<{ signed_out: boolean }>("POST", "/api/auth/sign-out");
 
   templates = (key: string) => this.request<Template[]>(`/api/projects/${key}/templates`);
+  automations = (key: string) => this.request<Automation[]>(`/api/projects/${key}/automations`);
+  createAutomation = (key: string, body: AutomationInput) => this.send<Automation>("POST", `/api/projects/${key}/automations`, body);
+  updateAutomation = (id: string, body: Partial<AutomationInput>) => this.send<Automation>("PATCH", `/api/automations/${id}`, body);
+  deleteAutomation = (id: string) => this.send<void>("DELETE", `/api/automations/${id}`);
+  automationRuns = (id: string) => this.request<AutomationRun[]>(`/api/automations/${id}/runs`);
   createTemplate = (key: string, body: Partial<Template>) => this.send<Template>("POST", `/api/projects/${key}/templates`, body);
   updateTemplate = (id: string, body: Partial<Template> & { new_link?: boolean }) => this.send<Template>("PATCH", `/api/templates/${id}`, body);
   deleteTemplate = (id: string) => this.send<void>("DELETE", `/api/templates/${id}`);
@@ -401,6 +406,18 @@ export type Sprint = {
   state: "planned" | "active" | "closed";
 };
 
+/** A project's "when this, then that" rule (AMY-111). */
+export type AutomationTrigger = { on: "status" | "created" | "completed" | "overdue"; status?: string; from_form?: boolean };
+export type AutomationAction = { do: "assign" | "label" | "move" | "priority" | "comment" | "follow_up"; value: string };
+export type AutomationInput = {
+  name?: string;
+  enabled?: boolean;
+  trigger: AutomationTrigger;
+  conditions?: { label?: string; type?: TaskType; priority?: Priority; title_has?: string };
+  actions: AutomationAction[];
+};
+export type Automation = AutomationInput & { id: string; name: string; enabled: boolean; runs: number; last_run_at: number | null; created_by: string };
+export type AutomationRun = { task_key: string; at: number; ok: boolean; message: string };
 export type Priority = "urgent" | "high" | "medium" | "low" | "none";
 export type TaskType = "task" | "bug" | "story" | "epic";
 

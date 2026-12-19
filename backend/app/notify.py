@@ -63,6 +63,9 @@ class Notifier:
         """Send what's due. Returns what was sent (for tests and logs)."""
         now = now or dt.datetime.now()
         sent: dict = {"reminders": [], "digest": None}
+        rules = getattr(self.tracker, "automations", None)
+        if rules is not None:
+            sent["automations"] = rules.check_overdue(now.date())
         for t in self.tracker.due_reminders(now):
             self.tracker.events.publish({
                 "kind": "reminder", "type": "due", "id": t["id"], "key": t["key"],

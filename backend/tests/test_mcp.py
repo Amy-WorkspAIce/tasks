@@ -9,7 +9,7 @@ def test_protocol(client, mcp):
     init = mcp.rpc("initialize", {"protocolVersion": "2025-06-18"}).json()
     assert init["result"]["serverInfo"]["name"] == "Tasks"
     tools = {t["name"]: t for t in mcp.rpc("tools/list").json()["result"]["tools"]}
-    assert set(tools) == {"my_day", "list_projects", "create_project", "update_project", "list_tasks", "get_task",
+    assert set(tools) == {"my_day", "list_projects", "create_project", "update_project", "list_automations", "create_automation", "list_tasks", "get_task",
                           "create_tasks", "update_task", "complete_task", "add_comment", "attach_file", "list_attachments", "delete_task",
                           "list_sprints", "create_sprint", "update_sprint", "list_notes", "read_note",
                           "create_note", "edit_note", "delete_note", "link_tasks", "unlink_tasks",

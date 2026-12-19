@@ -1455,3 +1455,44 @@ async def my_progress(request: Request, days: int = 30) -> dict:
 async def switch_progress(request: Request, body: ProgressSwitch) -> dict:
     stats.set_enabled(_t(request), body.enabled)
     return stats.progress(_t(request))
+
+
+class AutomationIn(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    enabled: bool | None = None
+    trigger: dict | None = None
+    conditions: dict | None = None
+    actions: list[dict] | None = Field(default=None, max_length=5)
+
+
+def _rules(request: Request):
+    return _t(request).automations
+
+
+@router.get("/projects/{key}/automations")
+async def list_automations(request: Request, key: str) -> list[dict]:
+    """The project's automations (AMY-111)."""
+    return _run(_rules(request).for_project, key)
+
+
+@router.post("/projects/{key}/automations", status_code=201)
+async def create_automation(request: Request, key: str, body: AutomationIn) -> dict:
+    """Owners and admins: {trigger: {on, status?, from_form?}, conditions?, actions: [{do, value}]}."""
+    return _run(_rules(request).create, key, body.model_dump(exclude_none=True), _by(request))
+
+
+@router.patch("/automations/{aid}")
+async def update_automation(request: Request, aid: str, body: AutomationIn) -> dict:
+    return _run(_rules(request).update, aid, body.model_dump(exclude_none=True))
+
+
+@router.delete("/automations/{aid}", status_code=204)
+async def delete_automation(request: Request, aid: str) -> Response:
+    _run(_rules(request).delete, aid)
+    return Response(status_code=204)
+
+
+@router.get("/automations/{aid}/runs")
+async def automation_runs(request: Request, aid: str, limit: int = 50) -> list[dict]:
+    """What the automation did, newest first."""
+    return _run(_rules(request).runs, aid, limit)

@@ -19,6 +19,7 @@ from app import __version__, export, routes, tools
 from app.access import Access
 from app.assist import Assistant
 from app.attachments import Attachments
+from app.automations import Automations
 from app.config import Settings, get_settings
 from app.db import Database
 from app.file_api import TasksFiles
@@ -64,6 +65,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
         app.state.http,
     )  # fmt: skip
     app.state.templates = Templates(app.state.tracker.db, app.state.tracker)
+    app.state.tracker.automations = Automations(app.state.tracker.db, app.state.tracker)
     app.state.github = GitHub(settings.data_dir, app.state.http, settings.github_token)
     app.state.tracker.attachments = Attachments(
         app.state.tracker.db, settings.data_dir / "attachments", settings.max_upload_mb << 20

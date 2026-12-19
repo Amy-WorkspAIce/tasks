@@ -118,6 +118,12 @@ plans, updates and checks off your work. Everything Amy changes shows in the tas
 - **Progress** (v0.21, private, off until you turn it on): tasks you finished per day and per
   week, by project and label, today / this week vs last week / per day, and your streak. It
   counts tasks you finished and tasks assigned to you when they were done. Only you see it.
+- **Automations** (v0.22, project Settings): "when a task moves to a status / is created
+  (optionally only from a form) / is completed / passes its due date, and it has this label or
+  title, then assign it, add a label, move it, set its priority, comment, or create a linked
+  follow-up". Each rule can be switched off and has a log of what it did. Changes made by
+  automations never start other automations, so rules can't loop. Owners and admins manage
+  them; Amy can list and create them.
 - **Linked tasks**: blocks / blocked by / duplicates / relates to.
 - **Blocked column** (v0.20): a task is blocked while an unfinished task blocks it, or when
   someone writes what it's waiting on (**Mark blocked…** in the task, or drag it into Blocked).
@@ -212,6 +218,8 @@ only what they own or what was shared with them; the key sees everything:
 | GET/POST | `/api/projects/{key}/sprints` | Sprints (`?closed=true` includes finished ones); plan one. |
 | PATCH | `/api/sprints/{id}` | Rename, re-date, `state: active` (start) or `closed` (complete, `move_open_to`). |
 | GET/PUT | `/api/me/progress?days=` | Your progress stats; `{enabled}` turns them on or off. People only. |
+| GET/POST | `/api/projects/{key}/automations` | Automations; `{trigger: {on, status?, from_form?}, conditions?, actions: [{do, value}]}`. |
+| PATCH/DELETE | `/api/automations/{id}` | Change (e.g. `{enabled: false}`) or delete; `GET .../runs` is its log. |
 | GET/POST | `/api/tasks` | Find (`project, status, assignee, sprint=id\|active\|backlog, q, due=overdue\|today\|week\|none, label, priority, parent, blocked, field.<name>=value, include_done`) or create. |
 | POST | `/api/import/jira/projects` | `{site, email, token}`: the projects on a Jira Cloud site, each with the key it would get here (`suggested`; `resume` if imported before). |
 | POST | `/api/import/jira/csv` | A Jira CSV export (multipart `file`): its projects, and a `file` id to import within an hour. |

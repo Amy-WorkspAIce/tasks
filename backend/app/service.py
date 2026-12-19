@@ -205,6 +205,9 @@ class Tracker:
             event = self._event(kind, action, item, by, changes or [], types, extra or {})
             if event is not None:
                 event = self.push.record(event)
+        rules = getattr(self, "automations", None)
+        if rules is not None and kind == "task" and action in ("created", "changed"):
+            rules.on_change(action, item, changes or [], extra or {}, by, client)
         self.events.publish({
             "kind": kind, "type": action, "id": item.get("id"),
             "project": item.get("project_id") or (item.get("id") if kind == "project" else None),
@@ -689,7 +692,7 @@ class Tracker:
             clean["done_at"] = time.time()
         t = self.db.insert_task(p["id"], clean, by)
         self._changed("task", "created", t, by, client)
-        return t
+        return self.db.task(t["id"]) or t
 
     def update_task(
         self, ref: str, fields: dict, by: str = "you", client: str | None = None
@@ -736,7 +739,7 @@ class Tracker:
             )
         self._changed("task", "changed", t, by, client, changes=log,
                       extra={"task.completed": finished, "task.reopened": reopened})  # fmt: skip
-        return t
+        return self.db.task(t["id"]) or t
 
     def _next_occurrence(self, p: dict, t: dict, by: str) -> dict:
         """Finishing a repeating task schedules the next one: same details, a fresh
