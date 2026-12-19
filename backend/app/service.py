@@ -26,7 +26,7 @@ DEFAULT_STATUSES = [
 KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
 EDITABLE = ("title", "description", "type", "status", "priority", "assignee", "labels", "due",
             "estimate", "sprint_id", "parent_id", "checklist", "repeat", "remind_at", "custom",
-            "links")  # fmt: skip
+            "links", "blocked_reason")  # fmt: skip
 FIELD_TYPES = ("text", "number", "date", "select", "checkbox")
 RELATIONS = {
     "blocks": ("blocks", 1), "blocked_by": ("blocks", -1), "duplicates": ("duplicates", 1),
@@ -575,6 +575,8 @@ class Tracker:
                     raise TrackerError("A task needs a title.")
             elif k == "description":
                 v = str(v or "")[:50_000]
+            elif k == "blocked_reason":
+                v = re.sub(r"\s+", " ", str(v or "")).strip()[:300] or None
             elif k == "type":
                 v = str(v or "task").lower()
                 if v not in TYPES:

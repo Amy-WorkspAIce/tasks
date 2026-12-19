@@ -44,6 +44,11 @@ FIELDS = {
     "labels": {"type": "array", "items": {"type": "string"}},
     "due": {"type": "string", "description": "YYYY-MM-DD, or '' to clear"},
     "estimate": {"type": "number", "description": "Story points or hours"},
+    "blocked_reason": {
+        "type": "string",
+        "description": "What it's waiting on, when that isn't another task (e.g. 'Waiting on the "
+        "vendor'); '' unblocks it. For another task, use link_tasks with blocked_by instead.",
+    },
     "sprint": {"type": "string", "description": "Sprint name or id, or 'backlog'"},
     "parent": {
         "type": "string",
@@ -130,7 +135,8 @@ def tools(tracker: Tracker) -> list[McpTool]:
         if t.get("remind_at") and not t.get("reminded"):
             extra.append(f"reminder {t['remind_at'].replace('T', ' ')}")
         if t.get("blocked") and not t.get("done_at"):
-            extra.append("BLOCKED")
+            reason = t.get("blocked_reason")
+            extra.append(f"BLOCKED ({reason})" if reason else "BLOCKED")
         return " ".join(bits) + (f" — {', '.join(extra)}" if extra else "")
 
     def fields_of(args: dict) -> dict:
@@ -140,7 +146,7 @@ def tools(tracker: Tracker) -> list[McpTool]:
             out["sprint_id"] = args["sprint"]
         if "parent" in args:
             out["parent_id"] = args["parent"]
-        for k in ("repeat", "remind_at", "links"):
+        for k in ("repeat", "remind_at", "links", "blocked_reason"):
             if k in args:
                 out[k] = args[k]
         if "custom_fields" in args:
@@ -715,7 +721,7 @@ def tools(tracker: Tracker) -> list[McpTool]:
                  "statuses": {"type": "array", "items": {"type": "string"}}}, ["key", "name"]),
         McpTool("update_project", "Change a project", "Rename a project, change its statuses, or "
                 "set its board's default view (board: {hidden: [column names], group, sort, "
-                "done_days, compact, card_hide}). Each person can still keep their own view.",
+                "done_days, compact, card_hide, blocked_column}). Each person can still keep their own view.",
                 update_project,
                 {"project": {"type": "string", "description": "Project key"},
                  "name": {"type": "string"}, "description": {"type": "string"},
@@ -723,7 +729,8 @@ def tools(tracker: Tracker) -> list[McpTool]:
                  "board": {"type": "object", "description": "hidden: column names to leave off "
                            "the board (e.g. [\"Done\"]); group: none/epic/assignee/priority/type/"
                            "label; sort: rank/priority/due/created/updated/title; done_days: "
-                           "0-365; compact: true/false; card_hide: parts of cards to hide"}},
+                           "0-365; compact: true/false; card_hide: parts of cards to hide; "
+                           "blocked_column: true/false, a Blocked column for blocked tasks"}},
                 ["project"]),
         McpTool("list_tasks", "Find tasks", "Find tasks by project, status, assignee, sprint, due date, "
                 "label, priority or words. Open tasks only unless include_done.", list_tasks,

@@ -812,9 +812,41 @@ const RELATION_OPTIONS: [RelationKind, string][] = [
 function Relations({ api, task, openTask, onError, reload }: { api: Api; task: TaskDetail; openTask: (k: string) => void; onError: (e: unknown) => void; reload: () => Promise<void> }) {
   const [kind, setKind] = useState<RelationKind>("blocked_by");
   const [other, setOther] = useState("");
+  const [reason, setReason] = useState<string | null>(null);
+  const setBlocked = async (value: string) => {
+    try {
+      await api.updateTask(task.key, { blocked_reason: value });
+      setReason(null);
+      void reload();
+    } catch (e) {
+      onError(e);
+    }
+  };
   return (
     <section className="drawer-section">
       <h3 className="label">Linked tasks {task.blocked && <span className="blocked-mark">Blocked</span>}</h3>
+      {task.blocked_reason ? (
+        <p className="blocked-reason">
+          <Icon name="block" size={12} /> Blocked: {task.blocked_reason}{" "}
+          <button className="link small" onClick={() => void setBlocked("")}>
+            Unblock
+          </button>
+        </p>
+      ) : reason === null ? (
+        <button className="link small" onClick={() => setReason("")}>
+          Mark blocked…
+        </button>
+      ) : (
+        <form
+          className="inline-add"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (reason.trim()) void setBlocked(reason.trim());
+          }}
+        >
+          <input autoFocus maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setReason(null)} placeholder="What is it waiting on?" aria-label="What is it waiting on?" />
+        </form>
+      )}
       {task.relations.length > 0 && (
         <ul className="subtasks">
           {task.relations.map((r) => (

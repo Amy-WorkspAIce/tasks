@@ -321,6 +321,8 @@ export type Delivery = {
 };
 
 export type Status = { id: string; name: string; category: "todo" | "doing" | "done" };
+/** The board's Blocked column: tasks waiting on another task or on something written in blocked_reason. */
+export type Column = { id: string; name: string; category: Status["category"] | "blocked" };
 
 export type Project = {
   id: string;
@@ -345,6 +347,7 @@ export type BoardSettings = {
   done_days: number;
   compact: boolean;
   card_hide: CardPart[];
+  blocked_column: boolean;
 };
 export type BoardView = {
   project: string;
@@ -421,6 +424,7 @@ export type Task = {
   custom: Record<string, string | number | boolean>;
   links: Link[];
   blocked: boolean;
+  blocked_reason: string | null;
   minutes: number;
 };
 

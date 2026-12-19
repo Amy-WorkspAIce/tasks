@@ -409,6 +409,7 @@ class TaskFields(BaseModel):
     remind_at: str | None = None
     custom: dict | None = None
     links: list[dict | str] | None = None
+    blocked_reason: str | None = Field(default=None, max_length=300)
 
 
 class NewTask(TaskFields):

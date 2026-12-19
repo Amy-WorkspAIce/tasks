@@ -18,6 +18,7 @@ DEFAULTS = {
     "done_days": 14,
     "compact": False,
     "card_hide": [],
+    "blocked_column": True,
 }
 
 
@@ -67,6 +68,8 @@ def clean(settings: dict, statuses: list[dict]) -> dict:
         out["done_days"] = days
     if "compact" in settings:
         out["compact"] = bool(settings["compact"])
+    if "blocked_column" in settings:
+        out["blocked_column"] = bool(settings["blocked_column"])
     if "card_hide" in settings:
         parts = list(dict.fromkeys(settings["card_hide"] or []))
         bad = [p for p in parts if p not in CARD_PARTS]

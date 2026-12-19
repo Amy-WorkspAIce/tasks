@@ -95,7 +95,8 @@ it's free, open source, self-hostable and has phone apps; no account needed.
   both (running timers count up to now).
 - `relations (task_id, kind, other_id)` with kinds blocks, duplicates, relates; "blocked by"
   and "duplicated by" are the same rows read from the other end. A task is `blocked` while a
-  task that blocks it is open (computed in the task query).
+  task that blocks it is open, or while its `blocked_reason` is set (computed in the task
+  query). The board's Blocked column is a view of `blocked`, not a status.
 - Custom fields: definitions on the project (`fields`), values on the task (`custom`, by field
   id). Values are checked by type; tools accept field names. Filtering is `field.<name>=value`.
 - `links`: `{url, title, kind}`; kind (docs, sheets, slides, link) comes from the address

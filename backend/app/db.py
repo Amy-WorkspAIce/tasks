@@ -158,6 +158,7 @@ MIGRATIONS = [
     ("notes", "owner", "TEXT"),
     ("projects", "github", "TEXT NOT NULL DEFAULT '[]'"),
     ("projects", "board", "TEXT NOT NULL DEFAULT '{}'"),
+    ("tasks", "blocked_reason", "TEXT"),
 ]
 
 JSON_FIELDS = ("statuses", "labels", "checklist", "repeat", "custom", "links", "fields", "github",
@@ -298,7 +299,8 @@ class Database:
         "(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.deleted_at IS NULL) AS subtasks, "
         "(SELECT count(*) FROM comments m WHERE m.task_id = t.id) AS comment_count, "
         "EXISTS (SELECT 1 FROM relations r JOIN tasks b ON b.id = r.task_id WHERE r.other_id = t.id "
-        "AND r.kind = 'blocks' AND b.done_at IS NULL AND b.deleted_at IS NULL) AS blocked, "
+        "AND r.kind = 'blocks' AND b.done_at IS NULL AND b.deleted_at IS NULL) "
+        "OR coalesce(t.blocked_reason, '') != '' AS blocked, "
         "(SELECT coalesce(sum(coalesce(e.minutes, (strftime('%s','now') - e.start) / 60.0)), 0) "
         "FROM time_entries e WHERE e.task_id = t.id) AS minutes "
         "FROM tasks t JOIN projects p ON p.id = t.project_id"

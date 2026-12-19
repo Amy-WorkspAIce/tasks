@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getPref, isMe, person, setPref, type Api, type BoardSettings, type BoardView, type CardPart, type FieldDef, type Project, type Sprint, type Status, type Task } from "../api";
+import { getPref, isMe, person, setPref, type Api, type BoardSettings, type BoardView, type CardPart, type Column, type FieldDef, type Project, type Sprint, type Task } from "../api";
 import { Assignee, Due, Marks, PRIORITIES, PriorityMark, TypeMark } from "../components";
 import { useDrag } from "../drag";
 import { Icon } from "../icons";
@@ -43,7 +43,8 @@ export const CARD_PARTS: [CardPart, string][] = [
   ["assignee", "Assignee"],
 ];
 
-const FALLBACK: BoardSettings = { hidden: [], group: "none", sort: "rank", done_days: 14, compact: false, card_hide: [] };
+const FALLBACK: BoardSettings = { hidden: [], group: "none", sort: "rank", done_days: 14, compact: false, card_hide: [], blocked_column: true };
+const BLOCKED: Column = { id: "__blocked", name: "Blocked", category: "blocked" };
 
 /** The board's settings for you, saved on the server (so every device shows the same board):
  * the project's default, with your own changes on top. */
@@ -133,6 +134,9 @@ export function BoardMenu({ project, view, save }: { project: Project; view: Boa
               </label>
             );
           })}
+          <label className="toggle small" title="Tasks waiting on another task, or on something you wrote down, gather here until they're unblocked">
+            <input type="checkbox" checked={s.blocked_column} onChange={(e) => void save({ blocked_column: e.target.checked })} /> Blocked
+          </label>
           <p className="muted small">Hidden columns only leave the board: their tasks still show in lists, search and Today.</p>
           <label className="small board-days">
             Show finished tasks for
@@ -303,7 +307,15 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
   const [adding, setAdding] = useState<{ lane: string; status: string } | null>(null);
   const { group, sort, hidden, compact } = settings;
   const off = new Set(settings.card_hide);
-  const statuses = project.statuses.filter((s) => !hidden.includes(s.id));
+  const blockedCol = settings.blocked_column !== false;
+  const statuses: Column[] = useMemo(() => {
+    const shownCols: Column[] = project.statuses.filter((s) => !hidden.includes(s.id));
+    if (!blockedCol) return shownCols;
+    const at = shownCols.findIndex((s) => s.category === "done");
+    return at < 0 ? [...shownCols, BLOCKED] : [...shownCols.slice(0, at), BLOCKED, ...shownCols.slice(at)];
+  }, [project.statuses, hidden, blockedCol]);
+  const [blocking, setBlocking] = useState<{ key: string; reason: string } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [moved, setMoved] = useState<{ key: string; title: string; from: string; to: string } | null>(null);
   const before = useRef(new Map<string, string>());
   useEffect(() => {
@@ -341,7 +353,9 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
   }
 
   const cellKey = (lane: string, status: string) => `${lane}|${status}`;
-  const inCell = (lane: Lane, s: Status) => lane.tasks.filter((t) => t.status === s.id).sort(cmp);
+  const isBlocked = (t: Task) => blockedCol && t.blocked && !doneIds.has(t.status);
+  const inCell = (lane: Lane, s: Column) =>
+    (s.id === BLOCKED.id ? lane.tasks.filter(isBlocked) : lane.tasks.filter((t) => t.status === s.id && !isBlocked(t))).sort(cmp);
 
   function indexAt(lane: string, status: string, y: number): number {
     const cards = [...(cells.current[cellKey(lane, status)]?.querySelectorAll<HTMLElement>(".card-task:not(.dragging)") ?? [])];
@@ -377,11 +391,44 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
     },
   });
 
-  async function drop(lane: Lane, status: Status, from: { key: string; lane: string }, at: number) {
+  function say(text: string) {
+    setNote(text);
+    setTimeout(() => setNote((n) => (n === text ? null : n)), 8000);
+  }
+
+  async function block(key: string, reason: string) {
+    setBlocking(null);
+    if (!reason.trim()) return;
+    setLocal((ts) => ts.map((t) => (t.key === key ? { ...t, blocked: true, blocked_reason: reason.trim() } : t)));
+    try {
+      await api.updateTask(key, { blocked_reason: reason.trim() });
+    } catch (e) {
+      onError(e);
+    }
+    void reload();
+  }
+
+  async function drop(lane: Lane, status: Column, from: { key: string; lane: string }, at: number) {
     setDragging(null);
     setOver(null);
     const moving = local.find((t) => t.key === from.key);
     if (!moving) return;
+    if (status.id === BLOCKED.id) {
+      if (!isBlocked(moving)) setBlocking({ key: moving.key, reason: "" });
+      return;
+    }
+    if (isBlocked(moving)) {
+      setLocal((ts) => ts.map((t) => (t.key === from.key ? { ...t, blocked: false, blocked_reason: null, status: status.id } : t)));
+      try {
+        let after = moving.blocked_reason ? await api.updateTask(from.key, { blocked_reason: "" }) : moving;
+        if (moving.status !== status.id) after = await api.updateTask(from.key, { status: status.id });
+        if (after.blocked) say(`${from.key} is still blocked by an unfinished task. Finish it, or remove the link in ${from.key}'s Linked tasks.`);
+      } catch (e) {
+        onError(e);
+      }
+      void reload();
+      return;
+    }
     const col = inCell(lane, status).filter((t) => t.key !== from.key);
     const after = manual ? (at > 0 ? col[at - 1] : null) : col.length ? [...col].sort((a, b) => a.rank - b.rank).at(-1)! : null;
     const change = from.lane !== lane.id ? laneFields(group, lane.id) : null;
@@ -398,7 +445,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
     void reload();
   }
 
-  async function add(lane: Lane, status: Status, title: string) {
+  async function add(lane: Lane, status: Column, title: string) {
     try {
       await api.createTask({ project: project.key, title, status: status.id, sprint_id: sprint?.id ?? null, ...(laneFields(group, lane.id) ?? {}) });
       void reload();
@@ -407,7 +454,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
     }
   }
 
-  function card(t: Task, lane: Lane, done: boolean) {
+  function card(t: Task, lane: Lane, done: boolean, inBlocked = false) {
     const epic = group !== "epic" ? epicOf(t, byId) : undefined;
     return (
       <button
@@ -422,15 +469,20 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
             <span className="task-key">{t.key}</span>
           </span>
         ) : (
-          cardBody(t, done)
+          cardBody(t, done, inBlocked)
         )}
       </button>
     );
   }
 
-  function cardBody(t: Task, done: boolean) {
+  function cardBody(t: Task, done: boolean, inBlocked: boolean) {
     return (
       <>
+        {inBlocked && (
+          <span className="card-blocked">
+            <Icon name="block" size={12} /> {t.blocked_reason || "Waiting on another task"}
+          </span>
+        )}
         {!off.has("fields") && <CardFields fields={project.fields ?? []} task={t} />}
         {t.labels.length > 0 && !off.has("labels") && (
           <span className="card-labels">
@@ -451,7 +503,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
             </span>
           )}
           {t.subtasks > 0 && !off.has("subtasks") && <span className="muted small">{t.subtasks} sub</span>}
-          <Marks task={t} done={done} />
+          <Marks task={inBlocked ? { ...t, blocked: false } : t} done={done} />
           {t.estimate !== null && !off.has("points") && <span className="points">{t.estimate}</span>}
           <span className="spacer" />
           {!off.has("due") && <Due due={t.due} done={done} />}
@@ -461,7 +513,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
     );
   }
 
-  function cell(lane: Lane, s: Status) {
+  function cell(lane: Lane, s: Column) {
     const items = inCell(lane, s);
     const k = cellKey(lane.id, s.id);
     const here = over?.lane === lane.id && over.status === s.id;
@@ -478,7 +530,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
         {items.map((t, i) => (
           <div key={t.id}>
             {here && manual && over.index === i && dragging?.key !== t.key && <div className="drop-line" />}
-            {card(t, lane, s.category === "done")}
+            {card(t, lane, s.category === "done", s.id === BLOCKED.id)}
           </div>
         ))}
         {here && manual && over.index >= items.filter((t) => t.key !== dragging?.key).length && <div className="drop-line" />}
@@ -490,7 +542,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
   const heads = (
     <div className="board-heads" style={cols}>
       {statuses.map((s) => {
-        const items = lanes.flatMap((l) => l.tasks).filter((t, i, all) => t.status === s.id && all.indexOf(t) === i);
+        const items = lanes.flatMap((l) => inCell(l, s)).filter((t, i, all) => all.indexOf(t) === i);
         const points = items.reduce((n, t) => n + (t.estimate ?? 0), 0);
         return (
           <div key={s.id} className={`column-head cat-${s.category}`}>
@@ -500,7 +552,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
               {points ? ` · ${points} pts` : ""}
             </span>
             {s.category === "done" && !sprint && <span className="muted small" title={`Done in the last ${settings.done_days} days`}>· recent</span>}
-            {!grouped && (
+            {!grouped && s.id !== BLOCKED.id && (
               <button className="link small add-card" title={`Add to ${s.name}`} aria-label={`Add a task to ${s.name}`} onClick={() => setAdding({ lane: NONE, status: s.id })}>
                 <Icon name="plus" size={14} />
               </button>
@@ -513,6 +565,30 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
 
   return (
     <div className={`board ${grouped ? "grouped" : ""} ${compact ? "compact" : ""}`} role="list">
+      {note && (
+        <div className="toast" role="status">
+          {note}
+        </div>
+      )}
+      {blocking && (
+        <form
+          className="toast block-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void block(blocking.key, blocking.reason);
+          }}
+        >
+          <label htmlFor="block-reason">What is {blocking.key} waiting on?</label>
+          <input id="block-reason" autoFocus maxLength={300} value={blocking.reason} placeholder="e.g. Waiting on the vendor" onChange={(e) => setBlocking({ ...blocking, reason: e.target.value })} onKeyDown={(e) => e.key === "Escape" && setBlocking(null)} />
+          <button type="submit" disabled={!blocking.reason.trim()}>
+            Mark blocked
+          </button>
+          <button type="button" className="link" onClick={() => setBlocking(null)}>
+            Cancel
+          </button>
+          <span className="muted small">If it's waiting on another task, link them instead (Linked tasks → is blocked by).</span>
+        </form>
+      )}
       {moved && (
         <div className="toast" role="status">
           {moved.key} moved to {project.statuses.find((s) => s.id === moved.to)?.name ?? moved.to} (hidden).{" "}

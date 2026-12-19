@@ -65,3 +65,33 @@ def test_amy_sets_the_default(mcp, client):
     assert not err and "hides Done" in text
     view = client.get("/api/projects/AMY/board-settings", headers=AUTH).json()
     assert view["default"] == {"hidden": ["done"]}
+
+
+def test_blocked_by_a_reason_or_a_task(client):
+    c = client
+    c.post("/api/projects", json={"key": "BLK", "name": "Blocked"}, headers=AUTH)
+    a = c.post("/api/tasks", json={"project": "BLK", "title": "Waits"}, headers=AUTH).json()
+    b = c.post("/api/tasks", json={"project": "BLK", "title": "First"}, headers=AUTH).json()
+    assert a["blocked"] is False
+
+    r = c.patch(f"/api/tasks/{a['key']}", json={"blocked_reason": "  Waiting on   the vendor "},
+                headers=AUTH)  # fmt: skip
+    assert r.json()["blocked"] is True and r.json()["blocked_reason"] == "Waiting on the vendor"
+    assert r.json()["status"] == "todo"
+    blocked = c.get("/api/tasks?project=BLK&blocked=true", headers=AUTH).json()
+    assert [x["key"] for x in blocked] == [a["key"]]
+
+    r = c.patch(f"/api/tasks/{a['key']}", json={"blocked_reason": ""}, headers=AUTH)
+    assert r.json()["blocked"] is False and r.json()["blocked_reason"] is None
+
+    c.post(f"/api/tasks/{a['key']}/relations", json={"relation": "blocked_by", "other": b["key"]},
+           headers=AUTH)  # fmt: skip
+    assert c.get(f"/api/tasks/{a['key']}", headers=AUTH).json()["blocked"] is True
+    c.post(f"/api/tasks/{b['key']}/complete", headers=AUTH)
+    assert c.get(f"/api/tasks/{a['key']}", headers=AUTH).json()["blocked"] is False
+
+    r = c.put("/api/projects/BLK/board-settings", json={"settings": {"blocked_column": False}},
+              headers=AUTH)  # fmt: skip
+    assert r.json()["effective"]["blocked_column"] is False
+    r = c.put("/api/projects/BLK/board-settings", json={"settings": None}, headers=AUTH)
+    assert r.json()["effective"]["blocked_column"] is True

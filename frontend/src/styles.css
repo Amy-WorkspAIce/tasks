@@ -316,6 +316,12 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .column-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--night-100); border: 1px solid var(--line); border-top: 2px solid var(--line-strong); }
 .column-head.cat-doing { border-top-color: var(--cyan); }
 .column-head.cat-done { border-top-color: var(--success); }
+.column-head.cat-blocked { border-top-color: var(--danger); }
+.card-blocked { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--danger); }
+.block-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); max-width: min(640px, calc(100vw - 2 * var(--space-4))); }
+.block-form input { flex: 1; min-width: 180px; }
+.block-form .muted { flex-basis: 100%; }
+.blocked-reason { display: flex; align-items: center; gap: 4px; color: var(--danger); margin: 0 0 var(--space-2); }
 .add-card { margin-left: auto; }
 .board-cell { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); min-height: 64px; min-width: 0; background: var(--night-100); border: 1px solid var(--line); border-top: none; }
 .board-cell.drop { border-color: var(--cyan); }

@@ -115,8 +115,12 @@ plans, updates and checks off your work. Everything Amy changes shows in the tas
   today.
 - **Time tracking**: a timer per task (one at a time, shown in the sidebar) and time logged by
   hand; totals per task, sprint and project.
-- **Linked tasks**: blocks / blocked by / duplicates / relates to. Blocked tasks are marked
-  until the blocker is done.
+- **Linked tasks**: blocks / blocked by / duplicates / relates to.
+- **Blocked column** (v0.20): a task is blocked while an unfinished task blocks it, or when
+  someone writes what it's waiting on (**Mark blocked…** in the task, or drag it into Blocked).
+  Blocked tasks gather in a **Blocked** column before Done and keep their status, so they go
+  back to their column once unblocked. Dragging one out clears what it was waiting on (a task
+  blocker stays until that task is done or unlinked). The column can be turned off in the gear.
 - **Custom fields** per project (text, number, date, choice, yes/no), shown on the board if
   you like and filterable.
 - **Documents and links** on tasks; links to Docs, Sheets and Slides get their icon.
