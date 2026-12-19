@@ -9,6 +9,7 @@ import { ProjectView } from "./views/ProjectView";
 import { SettingsView } from "./views/SettingsView";
 import { TaskDrawer } from "./views/TaskDrawer";
 import { TodayView } from "./views/TodayView";
+import { ProgressView } from "./views/ProgressView";
 import { ActivityView, NotificationBell } from "./views/PushViews";
 import { SharedView } from "./views/ShareViews";
 
@@ -20,6 +21,7 @@ export type Route =
   | { view: "search"; q: string }
   | { view: "trash" }
   | { view: "activity" }
+  | { view: "progress" }
   | { view: "shared" }
   | { view: "settings" };
 
@@ -32,6 +34,7 @@ function parse(path: string, search: string): Route {
   if (path.startsWith("/search")) return { view: "search", q: new URLSearchParams(search).get("q") ?? "" };
   if (path.startsWith("/trash")) return { view: "trash" };
   if (path.startsWith("/activity")) return { view: "activity" };
+  if (path.startsWith("/progress")) return { view: "progress" };
   if (path.startsWith("/shared")) return { view: "shared" };
   if (path.startsWith("/settings")) return { view: "settings" };
   return { view: "today" };
@@ -228,6 +231,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
           {navButton({ view: "today" }, "sun", "My day", route.view === "today")}
           {notesOn && navButton({ view: "notes" }, "note", "Notes", route.view === "notes")}
           {activityOn && navButton({ view: "activity" }, "pulse", "Activity", route.view === "activity")}
+          {navButton({ view: "progress" }, "chart", "Progress", route.view === "progress")}
           {me?.accounts && !me.service && navButton({ view: "shared" }, "users", "Shared with me", route.view === "shared")}
         </nav>
         <div className="side-head">
@@ -308,6 +312,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
             version={version}
           />
         )}
+        {route.view === "progress" && <ProgressView api={api} onError={onError} openProject={(k) => go({ view: "project", key: k, tab: "board" })} />}
         {route.view === "activity" && <ActivityView api={api} projects={projects} openTask={openTask} onError={onError} version={version} />}
         {route.view === "settings" && <SettingsView api={api} onSignOut={logout} />}
       </div>

@@ -100,6 +100,8 @@ export class Api {
 
   system = () => this.request<SystemInfo>("/api/system");
   me = () => this.request<Me>("/api/me");
+  progress = (days = 30) => this.request<Progress>(`/api/me/progress?days=${days}`);
+  setProgress = (enabled: boolean) => this.send<Progress>("PUT", "/api/me/progress", { enabled });
   users = () => this.request<{ username: string; role: string; last_seen: number }[]>("/api/users");
   shared = () => this.request<SharedWithMe>("/api/shared");
   shares = (type: ShareType, ref: string) => this.request<ShareInfo>(`/api/shares/${type}/${encodeURIComponent(ref)}`);
@@ -320,6 +322,18 @@ export type Delivery = {
   created_at: number;
 };
 
+/** Your progress stats (AMY-112); only the switch when they're off. */
+export type Progress =
+  | { enabled: false }
+  | {
+      enabled: true;
+      days: { date: string; count: number }[];
+      weeks: { start: string; count: number }[];
+      by_project: { key: string; name: string; count: number }[];
+      by_label: { label: string; count: number }[];
+      streak: { current: number; best: number; since: string };
+      totals: { today: number; this_week: number; last_week: number; period: number; per_day: number };
+    };
 export type Status = { id: string; name: string; category: "todo" | "doing" | "done" };
 /** The board's Blocked column: tasks waiting on another task or on something written in blocked_reason. */
 export type Column = { id: string; name: string; category: Status["category"] | "blocked" };

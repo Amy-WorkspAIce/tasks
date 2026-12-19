@@ -28,6 +28,7 @@ SCOPES = ScopeMap(
         ("* /api/export*", NEVER),
         ("* /api/github", NEVER),
         ("* /api/settings*", NEVER),
+        ("* /api/me/progress", NEVER),
         ("* /api/auth/sign-out", NEVER),
         ("GET /api/service-accounts/me", ANY),
         ("GET /api/scopes", ANY),

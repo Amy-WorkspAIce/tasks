@@ -809,3 +809,32 @@ html, body, #root { height: 100dvh; }
   .calendar-note { flex-basis: 100%; }
 }
 html.is-dragging * { scroll-snap-type: none !important; }
+
+.progress-page .stat-tile, .progress-page .card { min-width: 0; }
+.progress-page .card { margin-bottom: var(--space-4); }
+.progress-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
+.progress-head h1 { margin: 0; }
+.progress-off { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); max-width: 520px; }
+.progress-off h2, .progress-off p { margin: 0; }
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
+.stat-tile { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3); background: var(--night-100); border: 1px solid var(--line); }
+.stat-tile strong { font-size: 28px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.bars { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 160px auto; column-gap: var(--space-2); margin: var(--space-3) 0 var(--space-2); }
+.bars-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: right; font-variant-numeric: tabular-nums; }
+.bars-plot { position: relative; border-bottom: 1px solid var(--line-strong); }
+.bars-grid { position: absolute; inset: 0; border-top: 1px dashed var(--line); pointer-events: none; }
+.bar-slot { position: absolute; top: 0; bottom: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px; outline: none; cursor: default; }
+.bar-slot.on, .bar-slot:focus-visible { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.bar { display: block; width: min(100%, 18px); min-height: 2px; background: var(--magenta); border-radius: 4px 4px 0 0; }
+.bars-tip { position: absolute; top: -6px; transform: translate(-50%, -100%); background: var(--night-200); border: 1px solid var(--line-strong); padding: 2px var(--space-2); font-size: 12px; white-space: nowrap; pointer-events: none; box-shadow: var(--shadow-pop); z-index: 3; }
+.bars-labels { grid-column: 2; position: relative; height: 18px; }
+.bars-labels span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; }
+.data-table table { margin-top: var(--space-2); border-collapse: collapse; font-size: 13px; }
+.data-table td, .data-table th { padding: 2px var(--space-3) 2px 0; text-align: left; font-variant-numeric: tabular-nums; }
+.progress-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-4); }
+.ranked { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.ranked li { display: grid; grid-template-columns: minmax(80px, 140px) 1fr 32px; align-items: center; gap: var(--space-2); }
+.ranked-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.ranked-bar { height: 8px; }
+.ranked-bar span { display: block; height: 100%; min-width: 2px; background: var(--magenta); border-radius: 0 4px 4px 0; }
+.ranked-value { text-align: right; font-variant-numeric: tabular-nums; }

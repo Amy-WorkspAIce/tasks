@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFil
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import __version__, quick
+from app import __version__, quick, stats
 from app.access import ITEM_TYPES, Access, AccessError, Actor
 from app.assist import AssistError
 from app.attachments import AttachmentError
@@ -1439,3 +1439,19 @@ async def mcp_post(request: Request) -> Response:
 @public.get("/mcp")
 async def mcp_get() -> Response:
     return Response(status_code=405, headers={"Allow": "POST"})
+
+
+class ProgressSwitch(BaseModel):
+    enabled: bool
+
+
+@router.get("/me/progress")
+async def my_progress(request: Request, days: int = 30) -> dict:
+    """Your progress stats (AMY-112): only ever yours, and only once you've turned them on."""
+    return stats.progress(_t(request), days)
+
+
+@router.put("/me/progress")
+async def switch_progress(request: Request, body: ProgressSwitch) -> dict:
+    stats.set_enabled(_t(request), body.enabled)
+    return stats.progress(_t(request))
