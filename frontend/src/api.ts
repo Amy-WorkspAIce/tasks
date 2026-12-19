@@ -172,8 +172,9 @@ export class Api {
   updateTask = (ref: string, body: Partial<Task>) => this.send<TaskDetail>("PATCH", `/api/tasks/${ref}`, body);
   moveTask = (ref: string, status: string, after: string | null) => this.send<Task>("POST", `/api/tasks/${ref}/move`, { status, after });
   view = (name: SmartView["view"], who: "me" | "amy" = "me", days = 28) => this.request<SmartView>(`/api/views/${name}?who=${who}&days=${days}`);
-  planTask = (ref: string, day: string | null, evening = false) => this.send<Task>("PUT", `/api/tasks/${ref}/plan`, { day, evening });
-  find = (q: string) => this.request<FindResult>(`/api/find?q=${encodeURIComponent(q)}`);
+  planTask = (ref: string, day: string | null, evening = false, after?: string) => this.send<Task>("PUT", `/api/tasks/${ref}/plan`, { day, evening, after });
+  find = (q: string, sort = "", group = "") =>
+    this.request<FindResult>(`/api/find?q=${encodeURIComponent(q)}&sort=${encodeURIComponent(sort)}&group=${encodeURIComponent(group)}`);
   filters = () => this.request<SavedFilter[]>("/api/filters");
   saveFilter = (body: Partial<SavedFilter>) => this.send<SavedFilter>("POST", "/api/filters", body);
   updateFilter = (id: string, body: Partial<SavedFilter>) => this.send<SavedFilter>("PATCH", `/api/filters/${id}`, body);
@@ -299,7 +300,7 @@ export type PushEvent = {
   kind: string;
   by: string;
   at: string;
-  task?: { id: string; key: string; title: string; status_name: string; assignee: string; done: boolean };
+  task?: { id: string; key: string; title: string; status_name: string; assignee: string; done: boolean; project_name?: string; project_kind?: ProjectKind };
   project?: { id: string; key: string; name: string };
   sprint?: { id: string; name: string };
   note?: { id: string; title: string };
@@ -365,9 +366,32 @@ export type SmartView =
   | { view: "today"; today: string; groups: TodayGroup[] }
   | { view: "upcoming"; today: string; days: { date: string; items: UpcomingItem[] }[] }
   | { view: "anytime" | "someday" | "logbook"; today: string; tasks: Task[] };
-export type FindResult = { query: string; description: string; count: number; tasks: Task[] };
+export const FILTER_SORTS = { "": "List order", due: "Due date", priority: "Priority", created: "Newest", updated: "Last changed", title: "Title" } as const;
+export const FILTER_GROUPS = { "": "No groups", list: "List or project", due: "Due day", assignee: "Assignee", priority: "Priority" } as const;
+export type FilterSort = keyof typeof FILTER_SORTS;
+export type FilterGroup = keyof typeof FILTER_GROUPS;
+export type FindResult = {
+  query: string;
+  description: string;
+  count: number;
+  tasks: Task[];
+  sort: FilterSort;
+  group: FilterGroup;
+  groups: { id: string; name: string; ids: string[] }[];
+};
 export const FILTER_COLORS = ["magenta", "cyan", "violet", "amber", "green", "red"] as const;
-export type SavedFilter = { id: string; name: string; query: string; color: string; pinned: boolean; count?: number; description?: string; error?: string };
+export type SavedFilter = {
+  id: string;
+  name: string;
+  query: string;
+  color: string;
+  pinned: boolean;
+  sort: FilterSort;
+  group: FilterGroup;
+  count?: number;
+  description?: string;
+  error?: string;
+};
 export type ListItem = { title: string; labels: string[]; checklist?: string[]; children: ListItem[] };
 export type ListTemplate = { id: string; name: string; description: string; items: ListItem[]; built_in: boolean };
 export type Project = {
@@ -482,6 +506,7 @@ export type Task = {
   project_id: string;
   project_key: string;
   project_kind?: ProjectKind;
+  project_name?: string;
   plan?: TaskPlan;
   number: number;
   title: string;

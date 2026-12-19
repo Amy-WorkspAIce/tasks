@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { type Api, type Project, type Task, type TodayGroup } from "../api";
 import { Markdown, QuickAdd, statusOf, TaskRow } from "../components";
+import { useDrag, type DropTarget } from "../drag";
 import { Icon } from "../icons";
 import { useFeature } from "../suite/theme";
 
@@ -12,7 +13,10 @@ type Props = {
   version: number;
 };
 
-/** Today (AMY-94): overdue, today and this evening, across every list and project. */
+type Spot = { group: "today" | "evening"; key: string | null; after: boolean };
+
+/** Today (AMY-94): overdue, today and this evening, across every list and project. Drag tasks
+ * (or Alt+Up/Down) to put Today and This evening in your own order (AMY-176). */
 export function TodayView({ api, projects, onError, openTask, version }: Props) {
   const aiOn = useFeature("ai");
   const [who, setWho] = useState<"me" | "amy">("me");
@@ -59,9 +63,69 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
     void load();
   }
 
+  async function place(t: Task, group: "today" | "evening", after: Task | null) {
+    setGroups((gs) => {
+      if (!gs) return gs;
+      const rest = gs.map((g) => ({ ...g, tasks: g.tasks.filter((x) => x.id !== t.id) }));
+      return rest.map((g) => {
+        if (g.id !== group) return g;
+        const i = after ? g.tasks.findIndex((x) => x.id === after.id) + 1 : 0;
+        return { ...g, tasks: [...g.tasks.slice(0, i), t, ...g.tasks.slice(i)] };
+      });
+    });
+    try {
+      await api.planTask(t.key, "today", group === "evening", after?.key ?? "");
+    } catch (e) {
+      onError(e);
+    }
+    void load();
+  }
+
+  const movable = (id: string): id is "today" | "evening" => who === "me" && (id === "today" || id === "evening");
+  const groupOf = (key: string) => groups?.find((g) => g.tasks.some((t) => t.key === key));
+
+  function shift(t: Task, by: -1 | 1) {
+    const g = groupOf(t.key);
+    if (!g || !movable(g.id)) return;
+    const i = g.tasks.findIndex((x) => x.id === t.id);
+    const j = i + by;
+    if (j < 0 || j >= g.tasks.length) return;
+    void place(t, g.id, by < 0 ? (g.tasks[j - 1] ?? null) : g.tasks[j]);
+  }
+
+  const [over, setOver] = useState<Spot | null>(null);
+  function spot(key: string, target: DropTarget | null): Spot | null {
+    if (!target) return null;
+    if (target.id.startsWith("group:")) {
+      const id = target.id.slice(6);
+      return movable(id) ? { group: id, key: null, after: false } : null;
+    }
+    const g = groupOf(target.id);
+    if (!g || !movable(g.id) || target.id === key) return null;
+    const r = target.el.getBoundingClientRect();
+    return { group: g.id, key: target.id, after: target.y > r.top + r.height / 2 };
+  }
+  const drag = useDrag<string>({
+    onMove: (key, target) => {
+      const s = spot(key, target);
+      setOver((o) => (o?.key === s?.key && o?.after === s?.after && o?.group === s?.group ? o : s));
+    },
+    onDrop: (key, target) => {
+      setOver(null);
+      const s = spot(key, target);
+      const t = groups?.flatMap((g) => g.tasks).find((x) => x.key === key);
+      const g = s && groups?.find((x) => x.id === s.group);
+      if (!s || !t || !g) return;
+      const rest = g.tasks.filter((x) => x.id !== t.id);
+      const i = s.key ? rest.findIndex((x) => x.key === s.key) : -1;
+      void place(t, s.group, s.key && i >= 0 ? (s.after ? rest[i] : (rest[i - 1] ?? null)) : null);
+    },
+    onCancel: () => setOver(null),
+  });
+
   const tasks = groups?.flatMap((g) => g.tasks) ?? null;
   const count = (groups ?? []).filter((g) => g.id !== "evening").reduce((n, g) => n + g.tasks.filter((t) => !doneNow.has(t.id)).length, 0);
-  const where = (t: Task) => projects.find((p) => p.id === t.project_id)?.name;
+  const where = (t: Task) => t.project_name ?? projects.find((p) => p.id === t.project_id)?.name;
   const dateText = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 
   return (
@@ -135,17 +199,37 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
         </div>
       ) : (
         (groups ?? [])
-          .filter((g) => g.tasks.length)
+          .filter((g) => g.tasks.length || (drag.dragging && movable(g.id)))
           .map((g) => (
             <section key={g.id} className="task-group">
-              <h2 className={`label ${g.id === "overdue" ? "late" : ""}`}>
+              <h2 className={`label ${g.id === "overdue" ? "late" : ""}`} data-drop={movable(g.id) ? `group:${g.id}` : undefined}>
                 {g.id === "evening" && <Icon name="moon" size={12} />} {g.name} <span className="muted">{g.tasks.length}</span>
               </h2>
+              {!g.tasks.length && (
+                <p className="drop-here muted small" data-drop={`group:${g.id}`}>
+                  Drop here
+                </p>
+              )}
               <ul className="task-list">
                 {g.tasks.map((t) => (
                   <TaskRow
                     key={t.id}
                     task={t}
+                    className={`${drag.dragging === t.key ? "dragging" : ""} ${over?.key === t.key ? (over.after ? "drop-after" : "drop-before") : ""}`}
+                    rowProps={
+                      movable(g.id) && !doneNow.has(t.id)
+                        ? {
+                            ...drag.source(t.key),
+                            "data-drop": t.key,
+                            title: "Drag to reorder (or Alt+Up/Down)",
+                            onKeyDown: (e) => {
+                              if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+                              e.preventDefault();
+                              shift(t, e.key === "ArrowUp" ? -1 : 1);
+                            },
+                          }
+                        : undefined
+                    }
                     done={doneNow.has(t.id)}
                     onToggle={() => void toggle(t)}
                     onOpen={() => openTask(t.key)}

@@ -121,8 +121,8 @@ export function SearchView({ api, q, projects, onError, openTask, go, version }:
                   }
                 }}
                 onOpen={() => openTask(t.key)}
-                showProject
-                statusName={statusOf(projects, t)?.name}
+                statusName={t.project_kind === "list" ? undefined : statusOf(projects, t)?.name}
+                where={t.project_kind === "list" ? t.project_name : undefined}
               />
             ))}
           </ul>

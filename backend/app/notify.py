@@ -8,12 +8,14 @@ Times are the container's local time, so set TZ.
 """
 
 import asyncio
+import base64
 import datetime as dt
 import logging
 from collections.abc import Callable
 
 import httpx
 
+from app.push import task_label
 from app.service import Tracker
 
 log = logging.getLogger(__name__)
@@ -21,6 +23,14 @@ log = logging.getLogger(__name__)
 
 class NotifyError(Exception):
     pass
+
+
+def header_text(text: str) -> str:
+    """Headers are ASCII: anything else (Café, "Milk · Groceries") goes RFC 2047-encoded,
+    which ntfy decodes."""
+    if text.isascii():
+        return text
+    return "=?UTF-8?B?" + base64.b64encode(text.encode()).decode() + "?="
 
 
 class Notifier:
@@ -36,7 +46,7 @@ class Notifier:
         if not url:
             return False
         headers = {
-            "Title": title.encode("utf-8").decode("latin-1", "replace"),
+            "Title": header_text(title),
             "Priority": priority,
         }
         if tags:
@@ -81,7 +91,7 @@ class Notifier:
                 continue
             due = f" (due {t['due']})" if t["due"] else ""
             try:
-                await self.push(f"{t['key']}: {t['title']}", f"Reminder{due}", tags="bell",
+                await self.push(task_label(t), f"Reminder{due}", tags="bell",
                                 click=self._link(t["key"]), priority="high")  # fmt: skip
             except NotifyError as exc:
                 log.warning("Reminder push failed: %s", exc)
@@ -126,10 +136,10 @@ class Notifier:
         lines = []
         if late:
             lines.append(f"Overdue ({len(late)}):")
-            lines += [f"• {t['key']} {t['title']} (due {t['due']})" for t in late[:15]]
+            lines += [f"• {task_label(t, ' ')} (due {t['due']})" for t in late[:15]]
         if now:
             lines.append(f"Due today ({len(now)}):")
-            lines += [f"• {t['key']} {t['title']}" for t in now[:15]]
+            lines += [f"• {task_label(t, ' ')}" for t in now[:15]]
         return "\n".join(lines)
 
     async def run(self) -> None:

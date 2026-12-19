@@ -27,7 +27,7 @@ import json
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app import recur
 from app.db import Database, new_id
@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS task_plans (
     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     day TEXT NOT NULL,
     evening INTEGER NOT NULL DEFAULT 0,
+    ord REAL,
+    only_order INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (username, task_id)
 );
 CREATE TABLE IF NOT EXISTS filters (
@@ -49,6 +51,8 @@ CREATE TABLE IF NOT EXISTS filters (
     query TEXT NOT NULL,
     color TEXT NOT NULL DEFAULT '',
     pinned INTEGER NOT NULL DEFAULT 1,
+    sort TEXT NOT NULL DEFAULT '',
+    grp TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS filters_by_owner ON filters(owner);
@@ -62,6 +66,16 @@ CREATE TABLE IF NOT EXISTS list_templates (
 );
 """
 
+NEW_COLUMNS = [
+    ("task_plans", "ord", "REAL"),
+    ("task_plans", "only_order", "INTEGER NOT NULL DEFAULT 0"),
+    ("filters", "sort", "TEXT NOT NULL DEFAULT ''"),
+    ("filters", "grp", "TEXT NOT NULL DEFAULT ''"),
+]
+SORTS = {"due": "due date", "priority": "priority", "created": "newest first",
+         "updated": "last changed", "title": "title"}  # fmt: skip
+GROUPS = {"list": "list or project", "due": "due day", "assignee": "assignee",
+          "priority": "priority"}  # fmt: skip
 VIEWS = ("today", "upcoming", "anytime", "someday", "logbook")
 COLORS = ("", "magenta", "cyan", "violet", "amber", "green", "red")
 PRIORITY_CODES = {"p1": "urgent", "p2": "high", "p3": "medium", "p4": "low"}
@@ -115,6 +129,7 @@ class Ctx:
     me: str
     projects: dict
     plans: dict
+    order: dict = field(default_factory=dict)
 
 
 Pred = Callable[[dict, Ctx], bool]
@@ -297,9 +312,72 @@ def _all(parts: list[tuple[Pred, str, bool]], neg: bool) -> tuple[Pred, str, boo
     return both, f"not ({text})" if neg else text, any(d for _, _, d in parts)
 
 
+OPTION = re.compile(r"(?<![^\s&|])(sort|group):\s*([\w-]*)", re.I)
+
+
+def options(query: str) -> tuple[str, str, str]:
+    """``sort:due`` and ``group:list`` taken out of a filter: (the rest, sort, group)."""
+    found = {"sort": "", "group": ""}
+
+    def take(m: re.Match) -> str:
+        key, val = m.group(1).lower(), m.group(2).lower()
+        table = SORTS if key == "sort" else GROUPS
+        if val not in table and val != "none":
+            raise QueryError(f"{key}:{val} isn't known. Try {key}: {', '.join(table)} or none.")
+        found[key] = "" if val == "none" else val
+        return "\0"
+
+    rest = OPTION.sub(take, query or "")
+    rest = re.sub(r"\s*[&|]\s*\0|\0\s*[&|]\s*", " ", rest).replace("\0", " ").strip()
+    return rest, found["sort"], found["group"]
+
+
+def arrange(tasks: list[dict], sort: str) -> list[dict]:
+    """Filter results in an order: list order (no sort), due date, priority, newest, last
+    changed or title."""
+    if sort == "due":
+        return sorted(tasks, key=lambda t: (not t.get("due"), t.get("due") or ""))
+    if sort == "priority":
+        rank = {p: i for i, p in enumerate(PRIORITIES)}
+        return sorted(tasks, key=lambda t: rank.get(t.get("priority") or "none", len(rank)))
+    if sort in ("created", "updated"):
+        return sorted(tasks, key=lambda t: -(t.get(f"{sort}_at") or 0))
+    if sort == "title":
+        return sorted(tasks, key=lambda t: (t.get("title") or "").lower())
+    return tasks
+
+
+def group_by(tasks: list[dict], group: str) -> list[dict]:
+    """Filter results in groups: ``[{id, name, ids}]`` (empty when not grouped)."""
+    if not group:
+        return []
+    out: dict[str, dict] = {}
+    for t in tasks:
+        if group == "list":
+            gid, name = t["project_id"], t.get("project_name") or t.get("project_key") or ""
+        elif group == "due":
+            gid = t.get("due") or ""
+            name = gid or "No due date"
+        elif group == "assignee":
+            gid = (t.get("assignee") or "").lower()
+            name = t.get("assignee") or "Nobody"
+        else:
+            gid = t.get("priority") or "none"
+            name = "No priority" if gid == "none" else gid.title()
+        out.setdefault(gid, {"id": gid, "name": name, "ids": []})["ids"].append(t["id"])
+    groups = list(out.values())
+    if group == "due":
+        groups.sort(key=lambda g: (not g["id"], g["id"]))
+    elif group == "assignee":
+        groups.sort(key=lambda g: (not g["id"], g["id"]))
+    elif group == "priority":
+        groups.sort(key=lambda g: PRIORITIES.index(g["id"]) if g["id"] in PRIORITIES else 99)
+    return groups
+
+
 def parse(query: str, today: dt.date) -> tuple[Pred, str]:
     """A filter from its text: (test, a plain description). Raises QueryError."""
-    q = (query or "").strip()
+    q = options(query)[0]
     if not q:
         return (lambda t, c: not _done(t)), "all open tasks"
     if len(q) > 500:
@@ -328,19 +406,25 @@ class Smart:
         self.t = tracker
         with db.connect() as conn:
             conn.executescript(SCHEMA)
+            for table, column, definition in NEW_COLUMNS:
+                have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+                if column not in have:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
     def _today(self) -> dt.date:
         return dt.date.today()
 
     def _ctx(self) -> Ctx:
         me = self.t.me()
-        plans = {
-            r["task_id"]: {"day": r["day"], "evening": bool(r["evening"])}
-            for r in self.db.rows(
-                "SELECT task_id, day, evening FROM task_plans WHERE username = ?", (me,)
-            )  # fmt: skip
-        }
-        return Ctx(self._today(), me, {p["id"]: p for p in self.t.projects()}, plans)
+        rows = self.db.rows(
+            "SELECT task_id, day, evening, ord, only_order FROM task_plans WHERE username = ?",
+            (me,),
+        )
+        plans = {r["task_id"]: {"day": r["day"], "evening": bool(r["evening"])}
+                 for r in rows if not r["only_order"]}  # fmt: skip
+        order = {r["task_id"]: r["ord"] for r in rows if r["ord"] is not None}
+        projects = {p["id"]: p for p in self.t.projects()}
+        return Ctx(self._today(), me, projects, plans, order)
 
     def _pool(self, ctx: Ctx, done: bool | None = False) -> list[dict]:
         ts = self.t.list_tasks(include_done=done is not False, limit=20_000)
@@ -400,6 +484,9 @@ class Smart:
             ):
                 now.append(t)
         overdue.sort(key=lambda t: t["due"])
+        mine = ctx.order
+        for part in (now, evening):
+            part.sort(key=lambda t: (mine.get(t["id"]) is None, mine.get(t["id"]) or 0))
         return [
             {"id": "overdue", "name": "Overdue", "tasks": overdue},
             {"id": "today", "name": "Today", "tasks": now},
@@ -429,11 +516,15 @@ class Smart:
                         out[d.isoformat()].append({"task": t, "kind": "repeat"})
         return [{"date": d, "items": items} for d, items in out.items()]
 
-    def plan(self, ref: str, day: str | None, evening: bool = False) -> dict:
+    def plan(self, ref: str, day: str | None, evening: bool = False,
+             after: str | None = None) -> dict:  # fmt: skip
         """Put a task in *your* Today (``day`` "today", "tomorrow" or a date), its evening part,
-        or take it out (``day`` None). Nobody else's view changes."""
+        or take it out (``day`` None). Nobody else's view changes. With ``after`` (a task key,
+        or "" for the top) it goes to that place in your Today or This evening."""
         t = self.t.task(ref)
         me = self.t.me()
+        if after is not None:
+            return self._place(t, me, bool(evening), after)
         with self.db.connect() as conn:
             conn.execute("DELETE FROM task_plans WHERE username = ? AND task_id = ?", (me, t["id"]))
             if day:
@@ -447,15 +538,68 @@ class Smart:
         t["plan"] = {"day": d.isoformat(), "evening": bool(evening)} if day else None
         return t
 
-    def find(self, query: str) -> dict:
-        """Tasks matching a filter, with what the filter was understood to mean."""
+    def _place(self, t: dict, me: str, evening: bool, after: str) -> dict:
+        """Your own order in Today or This evening: ``t`` goes after ``after`` (or first). The
+        other tasks there keep their places; ones that were only there because they're due
+        or started get an order without being planned."""
+        ctx = self._ctx()
+        today = ctx.today.isoformat()
+        pool = [x for x in self._pool(ctx) if self._yours(x, ctx, "me")]
+        groups = {g["id"]: g for g in self._today_groups(pool, ctx)}
+        part = groups["evening" if evening else "today"]
+        if not evening and any(x["id"] == t["id"] for x in groups["overdue"]["tasks"]):
+            raise TrackerError(f"{t['key']} is overdue: change its due date to move it into Today.")
+        order = [x["id"] for x in part["tasks"] if x["id"] != t["id"]]
+        if after:
+            a = self.t.task(after)
+            if a["id"] not in order:
+                raise TrackerError(f"{a['key']} isn't in {part['name']}.")
+            order.insert(order.index(a["id"]) + 1, t["id"])
+        else:
+            order.insert(0, t["id"])
+        with self.db.connect() as conn:
+            conn.execute("DELETE FROM task_plans WHERE username = ? AND only_order = 1 "
+                         "AND day < ?", (me, today))  # fmt: skip
+            for i, tid in enumerate(order):
+                if tid == t["id"]:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO task_plans (username, task_id, day, evening, ord, "
+                        "only_order) VALUES (?, ?, ?, ?, ?, 0)",
+                        (me, tid, today, int(evening), i),
+                    )
+                    continue
+                cur = conn.execute("UPDATE task_plans SET ord = ? WHERE username = ? "
+                                   "AND task_id = ?", (i, me, tid))  # fmt: skip
+                if cur.rowcount == 0:
+                    conn.execute(
+                        "INSERT INTO task_plans (username, task_id, day, evening, ord, only_order) "
+                        "VALUES (?, ?, ?, 0, ?, 1)",
+                        (me, tid, today, i),
+                    )
+        t["plan"] = {"day": today, "evening": evening}
+        return t
+
+    def find(self, query: str, sort: str | None = None, group: str | None = None) -> dict:
+        """Tasks matching a filter, with what the filter was understood to mean. ``sort`` and
+        ``group`` (or ``sort:``/``group:`` in the query, which win) order and group them."""
         ctx = self._ctx()
         try:
             test, text = parse(query, ctx.today)
+            _, q_sort, q_group = options(query)
         except QueryError as exc:
             raise TrackerError(str(exc)) from None
-        tasks = [t for t in self._pool(ctx, None) if test(t, ctx)]
-        return {"query": query, "description": text, "count": len(tasks), "tasks": tasks[:1000]}
+        sort, group = q_sort or (sort or ""), q_group or (group or "")
+        if sort not in SORTS and sort:
+            raise TrackerError(f"sort is one of {', '.join(SORTS)}.")
+        if group not in GROUPS and group:
+            raise TrackerError(f"group is one of {', '.join(GROUPS)}.")
+        tasks = arrange([t for t in self._pool(ctx, None) if test(t, ctx)], sort)[:1000]
+        if sort:
+            text += f" · sorted by {SORTS[sort]}"
+        if group:
+            text += f" · grouped by {GROUPS[group]}"
+        return {"query": query, "description": text, "count": len(tasks), "tasks": tasks,
+                "sort": sort, "group": group, "groups": group_by(tasks, group)}  # fmt: skip
 
     def filters(self, counts: bool = True) -> list[dict]:
         rows = self.db.rows("SELECT * FROM filters WHERE owner = ? ORDER BY created_at",
@@ -464,7 +608,8 @@ class Smart:
         ctx = self._ctx() if counts and rows else None
         pool = self._pool(ctx, None) if ctx else []
         for r in rows:
-            f = {**r, "pinned": bool(r["pinned"])}
+            f = {**r, "pinned": bool(r["pinned"]), "group": r["grp"]}
+            f.pop("grp", None)
             if ctx:
                 try:
                     test, f["description"] = parse(r["query"], ctx.today)
@@ -498,6 +643,14 @@ class Smart:
             out["color"] = body["color"]
         if "pinned" in body:
             out["pinned"] = int(bool(body["pinned"]))
+        if "sort" in body:
+            if body["sort"] not in SORTS and body["sort"]:
+                raise TrackerError(f"sort is one of {', '.join(SORTS)} (or empty for list order).")
+            out["sort"] = body["sort"] or ""
+        if "group" in body:
+            if body["group"] not in GROUPS and body["group"]:
+                raise TrackerError(f"group is one of {', '.join(GROUPS)} (or empty for none).")
+            out["grp"] = body["group"] or ""
         return out
 
     def save_filter(self, body: dict) -> dict:
@@ -505,10 +658,10 @@ class Smart:
         fid = new_id()
         with self.db.connect() as conn:
             conn.execute(
-                "INSERT INTO filters (id, owner, name, query, color, pinned, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO filters (id, owner, name, query, color, pinned, sort, grp, "
+                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (fid, self.t.me(), f["name"], f["query"], f.get("color", ""), f.get("pinned", 1),
-                 time.time()),
+                 f.get("sort", ""), f.get("grp", ""), time.time()),
             )  # fmt: skip
         return next(x for x in self.filters() if x["id"] == fid)
 

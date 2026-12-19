@@ -275,6 +275,7 @@ class Tracker:
         base = (self.settings().get("app_url") or "").rstrip("/")
         return {
             "id": t.get("id"), "key": t.get("key"), "title": t.get("title"),
+            "project_name": (p or {}).get("name"), "project_kind": (p or {}).get("kind"),
             "status": t.get("status"), "status_name": status["name"] if status else t.get("status"),
             "status_category": status["category"] if status else None,
             "type": t.get("type"), "priority": t.get("priority"), "assignee": t.get("assignee"),

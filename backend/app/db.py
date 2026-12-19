@@ -316,7 +316,7 @@ class Database:
         return self.sprint(sid)
 
     TASK_SELECT = (
-        "SELECT t.*, p.key AS project_key, p.kind AS project_kind, "
+        "SELECT t.*, p.key AS project_key, p.kind AS project_kind, p.name AS project_name, "
         "p.key || '-' || t.number AS key, "
         "(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.deleted_at IS NULL) AS subtasks, "
         "(SELECT count(*) FROM comments m WHERE m.task_id = t.id) AS comment_count, "

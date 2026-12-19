@@ -177,16 +177,19 @@ def _who(by: str) -> str:
     )
 
 
+def task_label(task: dict, sep: str = ": ") -> str:
+    """A task as notifications name it: "WEB-12: Fix login", or for a list (whose tasks show no
+    key) "Milk · Groceries"."""
+    if task.get("project_kind") == "list" and task.get("project_name"):
+        return f"{task.get('title', '')} · {task['project_name']}"
+    return f"{task.get('key', '')}{sep}{task.get('title', '')}"
+
+
 def describe(event: dict) -> tuple[str, str]:
     """(title, message) for a notification about an event."""
     who = _who(event.get("by", ""))
     task = event.get("task") or {}
-    key = task.get("key", "")
-    title = (
-        f"{key}: {task.get('title', '')}"
-        if task
-        else (event.get("project") or {}).get("name", "Tasks")
-    )
+    title = task_label(task) if task else (event.get("project") or {}).get("name", "Tasks")
     types = event.get("types") or [event.get("type")]
     changes = {c["field"]: c for c in event.get("changes", [])}
     if "task.created" in types:

@@ -30,6 +30,8 @@ INSTRUCTIONS = (
 
 TASK = {"type": "string", "description": "The task's key, like WEB-12"}
 PROJECT = {"type": "string", "description": "Project key, like WEB"}
+SORT = {"type": "string", "enum": ["", "due", "priority", "created", "updated", "title"]}
+GROUP = {"type": "string", "enum": ["", "list", "due", "assignee", "priority"]}
 NOTE = {"type": "string", "description": "The note's title or id"}
 FIELDS = {
     "title": {"type": "string"},
@@ -140,6 +142,8 @@ def tools(tracker: Tracker) -> list[McpTool]:
             bits.append(f"({t['type']})")
         bits.append(t["title"])
         extra = []
+        if t.get("project_kind") == "list" and t.get("project_name"):
+            extra.append(f"in {t['project_name']}")
         if t["assignee"]:
             extra.append(f"@{t['assignee']}")
         if t.get("start") and not t.get("done_at"):
@@ -327,19 +331,29 @@ def tools(tracker: Tracker) -> list[McpTool]:
         return items(v["tasks"]) if v["tasks"] else f"Nothing in {name}."
 
     async def find_tasks(args: dict) -> str:
-        r = run(smart.find, str(args.get("query") or ""))
+        r = run(smart.find, str(args.get("query") or ""), str(args.get("sort") or ""),
+                str(args.get("group") or ""))  # fmt: skip
         head = f"Filter: {r['description']}."
-        return head + (" " + items(r["tasks"]) if r["tasks"] else " No tasks match.")
+        if not r["tasks"]:
+            return head + " No tasks match."
+        if r["groups"]:
+            by_id = {t["id"]: t for t in r["tasks"]}
+            parts = [f"{g['name']}:\n" + "\n".join(f"- {line(by_id[i])}" for i in g["ids"][:50])
+                     for g in r["groups"]]  # fmt: skip
+            return f"{head} {r['count']} task(s):\n" + "\n".join(parts)
+        return head + " " + items(r["tasks"])
 
     async def save_filter(args: dict) -> str:
-        body = {k: args[k] for k in ("name", "query", "color", "pinned") if k in args}
+        keys = ("name", "query", "color", "pinned", "sort", "group")
+        body = {k: args[k] for k in keys if k in args}
         f = run(smart.save_filter, body)
         return f'Saved the filter "{f["name"]}" ({f["description"]}): {f["count"]} task(s) now.'
 
     async def plan_task(args: dict) -> str:
         day = args.get("day")
+        after = args.get("after")
         t = run(smart.plan, str(args.get("task") or ""), str(day) if day else None,
-                bool(args.get("evening")))  # fmt: skip
+                bool(args.get("evening")), None if after is None else str(after))  # fmt: skip
         if not t["plan"]:
             return f"Took {t['key']} out of your plan."
         part = "this evening" if t["plan"]["evening"] else t["plan"]["day"]
@@ -895,19 +909,23 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 "due < next week, start >= today, overdue, no date, #home, assigned:me (or @me), "
                 "p1-p4 or priority:high, list:groceries (name or key), type:bug, status:\"in "
                 "review\", someday, blocked, repeating, done (finished ones; open only "
-                "otherwise), done > last week, and plain words for the title.", find_tasks,
-                {"query": {"type": "string"}}, ["query"], read_only=True),
+                "otherwise), done > last week, and plain words for the title. sort (due, "
+                "priority, created, updated, title) and group (list, due, assignee, priority) "
+                "order and group the results; sort:due or group:list in the query work too.",
+                find_tasks, {"query": {"type": "string"}, "sort": SORT, "group": GROUP},
+                ["query"], read_only=True),
         McpTool("save_filter", "Save a filter", "Save a filter (same language as find_tasks) "
                 "with a name; pinned ones show in the sidebar with a count.", save_filter,
                 {"name": {"type": "string"}, "query": {"type": "string"},
                  "color": {"type": "string", "enum": ["magenta", "cyan", "violet", "amber",
                                                       "green", "red"]},
-                 "pinned": {"type": "boolean"}}, ["name", "query"]),
+                 "pinned": {"type": "boolean"}, "sort": SORT, "group": GROUP}, ["name", "query"]),
         McpTool("plan_task", "Plan a task for a day", "Put a task in the user's own Today "
                 "(day today, tomorrow or a date), in This evening (evening true), or out of "
-                "their plan (no day). Only their view changes.", plan_task,
-                {"task": TASK, "day": {"type": "string"}, "evening": {"type": "boolean"}},
-                ["task"]),
+                "their plan (no day). after (a task key, or \"\" for the top) puts it at that "
+                "place in their own order of Today or This evening. Only their view changes.",
+                plan_task, {"task": TASK, "day": {"type": "string"}, "evening": {"type": "boolean"},
+                            "after": {"type": "string"}}, ["task"]),
         McpTool("uncheck_list", "Uncheck a whole list", "Reopen every finished task in a list "
                 "to use it again (groceries, packing).", uncheck_list, {"project": PROJECT},
                 ["project"]),

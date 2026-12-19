@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ago, isMe, whoDid, type Api, type AppNotification, type Delivery, type Project, type PushEvent, type Webhook } from "../api";
 import { Icon } from "../icons";
 
-/** One line describing an event: "Amy moved WEB-3 to In review". */
+/** One line describing an event: "Amy moved WEB-3 to In review", or for a list "Sam finished "Milk" in Groceries". */
 export function describe(e: PushEvent): string {
   const who = whoDid(e.by);
-  const key = e.task?.key ?? "";
+  const key = e.task?.project_kind === "list" && e.task.project_name ? `"${e.task.title}" in ${e.task.project_name}` : (e.task?.key ?? "");
   const change = (f: string) => e.changes.find((c) => c.field === f);
   const t = new Set(e.types);
   if (t.has("task.created")) return `${who} created ${key}`;
@@ -104,7 +104,7 @@ export function ActivityView({ api, projects, openTask, onError, version }: {
                     ) : (
                       describe(e)
                     )}
-                    {e.task && <span className="muted small"> · {e.task.title}</span>}
+                    {e.task && e.task.project_kind !== "list" && <span className="muted small"> · {e.task.title}</span>}
                     {e.comment && <span className="feed-quote small">{e.comment.body.slice(0, 200)}</span>}
                   </span>
                   <span className="chip small">{e.type}</span>

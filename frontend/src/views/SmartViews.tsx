@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FILTER_COLORS, localToday, type Api, type FindResult, type Project, type SavedFilter, type SmartView, type Task, type UpcomingItem } from "../api";
+import { FILTER_COLORS, FILTER_GROUPS, FILTER_SORTS, localToday, type Api, type FilterGroup, type FilterSort, type FindResult, type Project, type SavedFilter, type SmartView, type Task, type UpcomingItem } from "../api";
 import { statusOf, TaskRow } from "../components";
 import { useDrag } from "../drag";
 import { Icon } from "../icons";
@@ -33,7 +33,7 @@ function dayTitle(iso: string, today: string): string {
 function useRows(api: Api, projects: Project[], onError: (e: unknown) => void, reload: () => void) {
   const [doneNow, setDoneNow] = useState<Map<string, boolean>>(new Map());
   const isDone = (t: Task) => doneNow.get(t.id) ?? !!t.done_at;
-  const where = (t: Task) => projects.find((p) => p.id === t.project_id)?.name;
+  const where = (t: Task) => t.project_name ?? projects.find((p) => p.id === t.project_id)?.name;
   async function toggle(t: Task) {
     const done = !isDone(t);
     setDoneNow((m) => new Map(m).set(t.id, done));
@@ -222,6 +222,8 @@ export function FilterView({ api, projects, onError, openTask, version, filterId
   const [name, setName] = useState("");
   const [color, setColor] = useState<string>("magenta");
   const [pinned, setPinned] = useState(true);
+  const [sort, setSort] = useState<FilterSort>("");
+  const [group, setGroup] = useState<FilterGroup>("");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -240,6 +242,8 @@ export function FilterView({ api, projects, onError, openTask, version, filterId
           setName(f.name);
           setColor(f.color || "magenta");
           setPinned(f.pinned);
+          setSort(f.sort ?? "");
+          setGroup(f.group ?? "");
         }
       })
       .catch(onError);
@@ -247,29 +251,48 @@ export function FilterView({ api, projects, onError, openTask, version, filterId
 
   const run = useCallback(() => {
     api
-      .find(query)
+      .find(query, sort, group)
       .then((r) => {
         setResult(r);
         setError("");
       })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
-  }, [api, query]);
+  }, [api, query, sort, group]);
   useEffect(() => {
     const t = setTimeout(run, 250);
     return () => clearTimeout(t);
   }, [run, version]);
 
   const rows = useRows(api, projects, onError, run);
+  const byId = useMemo(() => new Map((result?.tasks ?? []).map((t) => [t.id, t])), [result]);
+  const row = (t: Task) => (
+    <TaskRow
+      key={t.id}
+      task={t}
+      done={rows.isDone(t)}
+      onToggle={() => void rows.toggle(t)}
+      onOpen={() => openTask(t.key)}
+      statusName={rows.status(t)}
+      where={result?.group === "list" ? undefined : rows.where(t)}
+    />
+  );
   const changed = useMemo(
-    () => !saved || saved.query !== query || saved.name !== name || (saved.color || "magenta") !== color || saved.pinned !== pinned,
-    [saved, query, name, color, pinned],
+    () =>
+      !saved ||
+      saved.query !== query ||
+      saved.name !== name ||
+      (saved.color || "magenta") !== color ||
+      saved.pinned !== pinned ||
+      (saved.sort ?? "") !== sort ||
+      (saved.group ?? "") !== group,
+    [saved, query, name, color, pinned, sort, group],
   );
 
   async function save() {
     try {
       const f = saved
-        ? await api.updateFilter(saved.id, { name: name.trim(), query, color, pinned })
-        : await api.saveFilter({ name: name.trim(), query, color, pinned });
+        ? await api.updateFilter(saved.id, { name: name.trim(), query, color, pinned, sort, group })
+        : await api.saveFilter({ name: name.trim(), query, color, pinned, sort, group });
       setSaved(f);
       setSaving(false);
       onSaved(f);
@@ -299,6 +322,28 @@ export function FilterView({ api, projects, onError, openTask, version, filterId
           spellCheck={false}
         />
       </label>
+      <div className="filter-order small">
+        <label>
+          Sort
+          <select value={sort} onChange={(e) => setSort(e.target.value as FilterSort)}>
+            {Object.entries(FILTER_SORTS).map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Group
+          <select value={group} onChange={(e) => setGroup(e.target.value as FilterGroup)}>
+            {Object.entries(FILTER_GROUPS).map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <p className={`small filter-meaning ${error ? "danger" : "muted"}`} role="status">
         {error || (result ? `${result.description} · ${result.count} task${result.count === 1 ? "" : "s"}` : "…")}
       </p>
@@ -314,6 +359,9 @@ export function FilterView({ api, projects, onError, openTask, version, filterId
           </li>
           <li>
             <code>someday</code>, <code>blocked</code>, <code>repeating</code>, plain words for the title
+          </li>
+          <li>
+            <code>sort:due</code> (or priority, created, updated, title) and <code>group:list</code> (or due, assignee, priority) work like the menus above.
           </li>
           <li>
             Join with <code>&amp;</code> (and) or <code>|</code> (or); put <code>-</code> or <code>not</code> in front to leave things out. Finished tasks only show if you
@@ -382,13 +430,20 @@ export function FilterView({ api, projects, onError, openTask, version, filterId
           )}
         </div>
       )}
-      {result && !error && (
-        <ul className="task-list">
-          {result.tasks.map((t) => (
-            <TaskRow key={t.id} task={t} done={rows.isDone(t)} onToggle={() => void rows.toggle(t)} onOpen={() => openTask(t.key)} statusName={rows.status(t)} where={rows.where(t)} />
-          ))}
-        </ul>
-      )}
+      {result &&
+        !error &&
+        (result.groups.length ? (
+          result.groups.map((g) => (
+            <section key={g.id} className="task-group">
+              <h2 className="label">
+                {result.group === "due" && g.id ? dayTitle(g.id, localToday()) : g.name} <span className="muted">{g.ids.length}</span>
+              </h2>
+              <ul className="task-list">{g.ids.map((id) => byId.get(id)).map((t) => t && row(t))}</ul>
+            </section>
+          ))
+        ) : (
+          <ul className="task-list">{result.tasks.map(row)}</ul>
+        ))}
       {result && !error && result.count === 0 && <p className="muted">No tasks match.</p>}
     </div>
   );

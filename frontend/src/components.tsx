@@ -54,19 +54,22 @@ export function TaskRow({
   statusName,
   extra,
   where,
+  className = "",
+  rowProps,
 }: {
   task: Task;
   extra?: React.ReactNode;
   where?: string;
+  className?: string;
+  rowProps?: React.HTMLAttributes<HTMLLIElement> & Record<`data-${string}`, string | undefined>;
   done: boolean;
   onToggle: () => void;
   onOpen: () => void;
-  showProject?: boolean;
   statusName?: string;
 }) {
   const checks = task.checklist.length;
   return (
-    <li className={`task-row ${done ? "done" : ""}`}>
+    <li className={`task-row ${done ? "done" : ""} ${className}`} {...rowProps}>
       <button className={`check ${done ? "on" : ""}`} aria-label={done ? `Reopen ${task.key}` : `Complete ${task.key}`} onClick={onToggle}>
         {done && <Icon name="check" size={12} />}
       </button>

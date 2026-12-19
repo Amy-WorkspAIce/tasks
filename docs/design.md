@@ -110,6 +110,17 @@ it's free, open source, self-hostable and has phone apps; no account needed.
 - Today and This evening are per person (`task_plans`: username, task, day, evening), so
   planning a shared task changes nothing for anyone else. A plan from an earlier day stays in
   Today until the task is done or taken out.
+- Your own order in Today and This evening is `task_plans.ord`. Dragging a task plans it for
+  today at that place and numbers the rest of that part again; tasks that were only there
+  because they're due or started get an order-only row (`only_order = 1`) that sorts them
+  without counting as a plan, so it never pulls a task into Today. Old order-only rows are
+  cleared the next time you reorder. Overdue tasks keep their due-date order.
+- Filters can be sorted and grouped (`filters.sort`, `filters.grp`, or `sort:`/`group:` in
+  the query, which win). Sorting and grouping never change which tasks match, so counts stay
+  the same. Groups come back as ids so each task is sent once.
+- Task rows carry `project_name`, and notifications name list tasks by title and list
+  ("Milk · Groceries") since they have no key. Phone push titles that aren't plain ASCII are
+  sent RFC 2047-encoded, which ntfy decodes.
 - Upcoming adds the next occurrences of repeating tasks (from `recur.step`) without storing
   them; only the real next one can be dragged.
 - The filter language is parsed in Python (`parse`) and run over the tasks the person can

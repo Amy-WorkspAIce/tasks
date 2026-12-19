@@ -215,13 +215,13 @@ def test_amy_manages_webhooks_and_reads_activity(app_client, receiver):
     assert receiver.wait(1)[0]["task"]["key"] == "ME-1"
 
     text, _ = mcp.call("recent_activity", limit=10)
-    assert "[task.completed] ME-1: Buy milk: Amy finished it" in text
+    assert "[task.completed] Buy milk · Inbox: Amy finished it" in text
     last = int(text.split("after=")[1].split(" ")[0].rstrip(")"))
     text, _ = mcp.call("recent_activity", after=last)
     assert "Nothing happened since then" in text
     mcp.call("complete_task", task="ME-2")
     text, _ = mcp.call("recent_activity", after=last)
-    assert "ME-2" in text and "ME-1" not in text
+    assert "Pay rent" in text and "Buy milk" not in text
 
     text, err = mcp.call("delete_webhook", webhook="Phone")
     assert not err

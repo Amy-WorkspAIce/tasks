@@ -15,6 +15,14 @@ from app.config import Settings
 from app.main import create_app
 from tests.conftest import AUTH, Mcp
 
+
+def decode_header(value: str) -> str:
+    from email.header import decode_header as parts
+
+    return "".join(b.decode(cs or "ascii") if isinstance(b, bytes) else b
+                   for b, cs in parts(value))  # fmt: skip
+
+
 D = dt.date
 
 
@@ -194,7 +202,10 @@ def test_reminders_and_ntfy(wired):
     at = dt.datetime.fromisoformat(remind)
     assert asyncio.run(notifier.tick(at))["reminders"] == ["ME-1"]
     push = c.sent[-1]
-    assert push.url.host == "ntfy.example" and push.headers["title"] == "ME-1: Call the bank"
+    assert (
+        push.url.host == "ntfy.example"
+        and decode_header(push.headers["title"]) == "Call the bank · Inbox"
+    )
     assert push.headers["click"] == "http://nas:8530/?task=ME-1"
     tomorrow = post(c, "/api/tasks/ME-1/snooze", {"until": "tomorrow"}).json()
     assert tomorrow["remind_at"].endswith("T09:00") and not tomorrow["reminded"]

@@ -149,3 +149,119 @@ def test_reusable_lists(client, mcp):
     assert not err and "Unchecked 0" in text
     text, err = mcp.call("list_list_templates")
     assert not err and "builtin-moving" in text
+
+
+def test_list_names_on_rows_and_in_notifications(client):
+    from app.push import describe
+
+    c = client
+    c.post("/api/projects", json={"name": "Groceries", "kind": "list"}, headers=AUTH)
+    c.post("/api/projects", json={"key": "WEB", "name": "Website"}, headers=AUTH)
+    milk = add(c, project="GROC", title="Milk")
+    fix = add(c, project="WEB", title="Fix login")
+    assert milk["project_name"] == "Groceries" and milk["project_kind"] == "list"
+    found = c.get("/api/search", params={"q": "milk"}, headers=AUTH).json()["tasks"]
+    assert found[0]["project_name"] == "Groceries"
+    view = c.get("/api/find", params={"q": "fix"}, headers=AUTH).json()["tasks"]
+    assert view[0]["project_name"] == "Website"
+
+    c.post(f"/api/tasks/{milk['key']}/complete", headers=AUTH)
+    c.post(f"/api/tasks/{fix['key']}/complete", headers=AUTH)
+    events = c.get("/api/activity", params={"types": "task.completed"}, headers=AUTH).json()
+    names = [describe(e)[0] for e in events["events"]]
+    assert "Milk · Groceries" in names and f"{fix['key']}: Fix login" in names
+
+
+def test_your_own_order_in_today(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings
+    from app.main import create_app
+    from tests.test_accounts import SECRET, sign_in
+
+    settings = Settings(data_dir=tmp_path, api_key="test-key", hub_secret=SECRET,
+                        static_dir=tmp_path / "no-static")  # fmt: skip
+    with TestClient(create_app(settings)) as c:
+        alex, bob = sign_in(c, "alex", "admin"), sign_in(c, "bob")
+        party = c.post("/api/projects", json={"name": "Party", "kind": "list"}, headers=alex)
+        key = party.json()["key"]
+        c.put(f"/api/shares/project/{key}", json={"username": "bob", "role": "editor"},
+              headers=alex)  # fmt: skip
+        a, b, d = (add_as(c, alex, project=key, title=x, due=day(0)) for x in "ABC")
+        cake = add_as(c, alex, project=key, title="Cake")
+
+        def today(who):
+            groups = c.get("/api/views/today", headers=who).json()["groups"]
+            return {g["id"]: [t["title"] for t in g["tasks"]] for g in groups}
+
+        base = today(alex)["today"]
+        assert base == today(bob)["today"] and sorted(base) == ["A", "B", "C"]
+        theirs = [x for x in base if x != "A"]
+        theirs.insert(theirs.index("B") + 1, "A")
+        ours = ["A"] + [x for x in base if x != "A"]
+        put = c.put(f"/api/tasks/{a['key']}/plan", json={"day": "today", "after": ""},
+                    headers=alex)  # fmt: skip
+        assert put.status_code == 200 and put.json()["plan"]["day"] == day(0)
+        c.put(f"/api/tasks/{a['key']}/plan", json={"day": "today", "after": b["key"]},
+              headers=bob)  # fmt: skip
+        assert today(alex)["today"] == ours
+        assert today(bob)["today"] == theirs and ours != theirs
+
+        c.put(f"/api/tasks/{cake['key']}/plan", json={"day": "today", "after": d["key"]},
+              headers=alex)  # fmt: skip
+        ours.insert(ours.index("C") + 1, "Cake")
+        assert today(alex)["today"] == ours
+        assert "Cake" not in today(bob)["today"]
+        rows = c.get("/api/views/today", headers=alex).json()["groups"][1]["tasks"]
+        assert {t["title"]: t["plan"] for t in rows}["B"] is None
+
+        c.put(f"/api/tasks/{a['key']}/plan", json={"day": "today", "evening": True, "after": ""},
+              headers=alex)  # fmt: skip
+        assert today(alex)["evening"] == ["A"]
+        assert today(alex)["today"] == [x for x in ours if x != "A"]
+        bad = c.put(f"/api/tasks/{b['key']}/plan", json={"day": "today", "after": "NOPE-9"},
+                    headers=alex)  # fmt: skip
+        assert bad.status_code in (400, 404)
+
+
+def add_as(c, who, **body):
+    r = c.post("/api/tasks", json=body, headers=who)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_sorting_and_grouping_filters(client, mcp):
+    c = client
+    c.post("/api/projects", json={"name": "Home", "kind": "list"}, headers=AUTH)
+    c.post("/api/projects", json={"key": "WEB", "name": "Website"}, headers=AUTH)
+    add(c, project="HOME", title="Rent", due=day(2), priority="low")
+    add(c, project="HOME", title="Bins", due=day(1))
+    add(c, project="WEB", title="Login", priority="urgent")
+
+    f = c.get("/api/find", params={"q": "", "sort": "due"}, headers=AUTH).json()
+    assert [t["title"] for t in f["tasks"] if t["title"] in ("Rent", "Bins", "Login")] == [
+        "Bins", "Rent", "Login"]  # fmt: skip
+    f = c.get("/api/find", params={"q": "sort:priority & group:list"}, headers=AUTH).json()
+    assert f["sort"] == "priority" and f["group"] == "list" and "sorted by priority" in f[
+        "description"]  # fmt: skip
+    names = {g["name"] for g in f["groups"]}
+    assert {"Home", "Website"} <= names
+    assert c.get("/api/find", params={"q": "sort:colour"}, headers=AUTH).status_code == 400
+    assert c.get("/api/find", params={"q": "a", "group": "x"}, headers=AUTH).status_code == 400
+
+    saved = c.post("/api/filters", json={"name": "Home", "query": "list:home", "sort": "title",
+                                         "group": "due"}, headers=AUTH).json()  # fmt: skip
+    assert saved["sort"] == "title" and saved["group"] == "due" and saved["count"] == 2
+    plain = c.post("/api/filters", json={"name": "Home 2", "query": "list:home"},
+                   headers=AUTH).json()  # fmt: skip
+    assert plain["count"] == saved["count"] and plain["sort"] == ""
+    ch = c.patch(f"/api/filters/{saved['id']}", json={"group": ""}, headers=AUTH).json()
+    assert ch["group"] == "" and ch["sort"] == "title"
+    assert (
+        c.patch(f"/api/filters/{saved['id']}", json={"sort": "x"}, headers=AUTH).status_code == 400
+    )
+
+    text, err = mcp.call("find_tasks", query="list:home", sort="title")
+    assert not err and text.index("Bins") < text.index("Rent")
+    text, err = mcp.call("find_tasks", query="list:home", sort="due", group="priority")
+    assert not err and "Low:" in text and "No priority:" in text

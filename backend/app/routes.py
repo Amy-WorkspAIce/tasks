@@ -548,6 +548,7 @@ async def reorder_task(request: Request, ref: str, body: Reorder) -> dict:
 class Plan(BaseModel):
     day: str | None = None
     evening: bool = False
+    after: str | None = Field(default=None, max_length=40)
 
 
 class FilterIn(BaseModel):
@@ -555,6 +556,8 @@ class FilterIn(BaseModel):
     query: str | None = Field(default=None, max_length=500)
     color: str | None = None
     pinned: bool | None = None
+    sort: str | None = Field(default=None, max_length=20)
+    group: str | None = Field(default=None, max_length=20)
 
 
 class ListTemplateIn(BaseModel):
@@ -564,8 +567,9 @@ class ListTemplateIn(BaseModel):
 
 @router.put("/tasks/{ref}/plan")
 async def plan_task(request: Request, ref: str, body: Plan) -> dict:
-    """Your own plan for a task: in Today (``day``), in This evening, or neither (null)."""
-    return _run(_t(request).smart.plan, ref, body.day, body.evening)
+    """Your own plan for a task: in Today (``day``), in This evening, or neither (null).
+    ``after`` (a task key, "" for the top) puts it at that place in your own order."""
+    return _run(_t(request).smart.plan, ref, body.day, body.evening, body.after)
 
 
 @router.get("/views/{name}")
@@ -575,9 +579,11 @@ async def smart_view(request: Request, name: str, who: str = "me", days: int = 2
 
 
 @router.get("/find")
-async def find(request: Request, q: str = "") -> dict:
-    """Tasks matching a filter (``due < next week & #home``), and how it was understood."""
-    return _run(_t(request).smart.find, q)
+async def find(request: Request, q: str = "", sort: str = "", group: str = "") -> dict:
+    """Tasks matching a filter (``due < next week & #home``), and how it was understood,
+    sorted (``sort``: due, priority, created, updated, title) and grouped (``group``: list,
+    due, assignee, priority)."""
+    return _run(_t(request).smart.find, q, sort, group)
 
 
 @router.get("/filters")
