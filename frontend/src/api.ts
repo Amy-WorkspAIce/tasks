@@ -150,7 +150,7 @@ export class Api {
 
   projects = (archived = false) => this.request<Project[]>(`/api/projects${archived ? "?archived=true" : ""}`);
   project = (key: string) => this.request<Project & { sprints: Sprint[]; watching?: boolean; shared?: boolean }>(`/api/projects/${key}`);
-  createProject = (body: { key: string; name: string; description?: string; kind?: ProjectKind }) => this.send<Project>("POST", "/api/projects", body);
+  createProject = (body: { key: string; name: string; description?: string; kind?: ProjectKind; template?: string }) => this.send<Project>("POST", "/api/projects", body);
   updateProject = (key: string, body: Partial<{ name: string; description: string; statuses: Status[]; fields: FieldDef[]; github: string[]; archived: boolean; kind: ProjectKind }>) =>
     this.send<Project>("PATCH", `/api/projects/${key}`, body);
   boardSettings = (key: string) => this.request<BoardView>(`/api/projects/${key}/board-settings`);
@@ -171,6 +171,17 @@ export class Api {
   quickAdd = (text: string, project?: string) => this.send<Task>("POST", "/api/quick", { text, project });
   updateTask = (ref: string, body: Partial<Task>) => this.send<TaskDetail>("PATCH", `/api/tasks/${ref}`, body);
   moveTask = (ref: string, status: string, after: string | null) => this.send<Task>("POST", `/api/tasks/${ref}/move`, { status, after });
+  view = (name: SmartView["view"], who: "me" | "amy" = "me", days = 28) => this.request<SmartView>(`/api/views/${name}?who=${who}&days=${days}`);
+  planTask = (ref: string, day: string | null, evening = false) => this.send<Task>("PUT", `/api/tasks/${ref}/plan`, { day, evening });
+  find = (q: string) => this.request<FindResult>(`/api/find?q=${encodeURIComponent(q)}`);
+  filters = () => this.request<SavedFilter[]>("/api/filters");
+  saveFilter = (body: Partial<SavedFilter>) => this.send<SavedFilter>("POST", "/api/filters", body);
+  updateFilter = (id: string, body: Partial<SavedFilter>) => this.send<SavedFilter>("PATCH", `/api/filters/${id}`, body);
+  deleteFilter = (id: string) => this.request<void>(`/api/filters/${id}`, { method: "DELETE" });
+  uncheckAll = (key: string) => this.send<{ project: string; reopened: number }>("POST", `/api/projects/${key}/uncheck`);
+  saveListTemplate = (key: string, name: string) => this.send<ListTemplate>("POST", `/api/projects/${key}/list-template`, { name });
+  listTemplates = () => this.request<ListTemplate[]>("/api/list-templates");
+  deleteListTemplate = (id: string) => this.request<void>(`/api/list-templates/${id}`, { method: "DELETE" });
   reorderTask = (ref: string, after: string | null, last = false) => this.send<Task>("POST", `/api/tasks/${ref}/reorder`, { after, last });
   completeTask = (ref: string, done = true) => this.send<Task>("POST", `/api/tasks/${ref}/complete?done=${done}`);
   comment = (ref: string, body: string) => this.send<Comment>("POST", `/api/tasks/${ref}/comments`, { body });
@@ -347,6 +358,18 @@ export type Status = { id: string; name: string; category: "todo" | "doing" | "d
 export type Column = { id: string; name: string; category: Status["category"] | "blocked" };
 
 export type ProjectKind = "list" | "project";
+export type TaskPlan = { day: string; evening: boolean } | null;
+export type TodayGroup = { id: "overdue" | "today" | "evening"; name: string; tasks: Task[] };
+export type UpcomingItem = { task: Task; kind: "due" | "start" | "repeat" };
+export type SmartView =
+  | { view: "today"; today: string; groups: TodayGroup[] }
+  | { view: "upcoming"; today: string; days: { date: string; items: UpcomingItem[] }[] }
+  | { view: "anytime" | "someday" | "logbook"; today: string; tasks: Task[] };
+export type FindResult = { query: string; description: string; count: number; tasks: Task[] };
+export const FILTER_COLORS = ["magenta", "cyan", "violet", "amber", "green", "red"] as const;
+export type SavedFilter = { id: string; name: string; query: string; color: string; pinned: boolean; count?: number; description?: string; error?: string };
+export type ListItem = { title: string; labels: string[]; checklist?: string[]; children: ListItem[] };
+export type ListTemplate = { id: string; name: string; description: string; items: ListItem[]; built_in: boolean };
 export type Project = {
   id: string;
   key: string;
@@ -459,6 +482,7 @@ export type Task = {
   project_id: string;
   project_key: string;
   project_kind?: ProjectKind;
+  plan?: TaskPlan;
   number: number;
   title: string;
   description: string;

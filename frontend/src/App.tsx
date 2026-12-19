@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Api, AuthError, CLIENT, getApiKey, hm, isMe, person, setApiKey, setCurrentUser, type Me, type Project, type RunningTimer } from "./api";
+import { Api, AuthError, CLIENT, getApiKey, hm, isMe, person, setApiKey, setCurrentUser, type Me, type Project, type ListTemplate, type RunningTimer, type SavedFilter } from "./api";
 import { useFeature, useSuiteTheme } from "./suite/theme";
 import { follow } from "./events";
 import { Icon } from "./icons";
@@ -9,6 +9,7 @@ import { ProjectView } from "./views/ProjectView";
 import { SettingsView } from "./views/SettingsView";
 import { TaskDrawer } from "./views/TaskDrawer";
 import { TodayView } from "./views/TodayView";
+import { FilterView, SmartListView } from "./views/SmartViews";
 import { ProgressView } from "./views/ProgressView";
 import { ActivityView, NotificationBell } from "./views/PushViews";
 import { SharedView } from "./views/ShareViews";
@@ -16,6 +17,8 @@ import { SharedView } from "./views/ShareViews";
 type Tab = "board" | "list" | "backlog" | "calendar" | "timeline" | "notes" | "settings";
 export type Route =
   | { view: "today" }
+  | { view: "upcoming" | "anytime" | "someday" | "logbook" }
+  | { view: "filter"; id?: string; q?: string }
   | { view: "project"; key: string; tab?: Tab; note?: string }
   | { view: "notes"; id?: string }
   | { view: "search"; q: string }
@@ -32,6 +35,9 @@ function parse(path: string, search: string): Route {
   const n = /^\/notes(?:\/([\w-]+))?/.exec(path);
   if (n) return { view: "notes", id: n[1] };
   if (path.startsWith("/search")) return { view: "search", q: new URLSearchParams(search).get("q") ?? "" };
+  for (const v of ["upcoming", "anytime", "someday", "logbook"] as const) if (path === `/${v}`) return { view: v };
+  const f = /^\/filters(?:\/([\w-]+))?/.exec(path);
+  if (f) return { view: "filter", id: f[1], q: new URLSearchParams(search).get("q") ?? undefined };
   if (path.startsWith("/trash")) return { view: "trash" };
   if (path.startsWith("/activity")) return { view: "activity" };
   if (path.startsWith("/progress")) return { view: "progress" };
@@ -50,6 +56,8 @@ function pathOf(r: Route): string {
       return `/search?q=${encodeURIComponent(r.q)}`;
     case "today":
       return "/";
+    case "filter":
+      return r.id ? `/filters/${r.id}` : `/filters${r.q ? `?q=${encodeURIComponent(r.q)}` : ""}`;
     default:
       return `/${r.view}`;
   }
@@ -74,6 +82,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
+  const [filters, setFilters] = useState<SavedFilter[]>([]);
   const [reminders, setReminders] = useState<{ key: string; title: string; due?: string | null }[]>([]);
 
   useEffect(() => {
@@ -110,6 +119,10 @@ export function App({ signInError = "" }: { signInError?: string }) {
     if (key) api.projects().then(setProjects).catch(onError);
   }, [api, key, onError]);
   useEffect(loadProjects, [loadProjects]);
+  const loadFilters = useCallback(() => {
+    if (key) api.filters().then(setFilters).catch(onError);
+  }, [api, key, onError]);
+  useEffect(loadFilters, [loadFilters, version]);
 
   useEffect(() => {
     if (!key) return;
@@ -228,11 +241,36 @@ export function App({ signInError = "" }: { signInError?: string }) {
         </form>
         <SidebarTimer api={api} version={version} openTask={(k) => openTask(k)} onError={onError} />
         <nav>
-          {navButton({ view: "today" }, "sun", "My day", route.view === "today")}
+          {navButton({ view: "today" }, "sun", "Today", route.view === "today")}
+          {navButton({ view: "upcoming" }, "calendar", "Upcoming", route.view === "upcoming")}
+          {navButton({ view: "anytime" }, "listTask", "Anytime", route.view === "anytime")}
+          {navButton({ view: "someday" }, "orbit", "Someday", route.view === "someday")}
+          {navButton({ view: "logbook" }, "book", "Logbook", route.view === "logbook")}
           {notesOn && navButton({ view: "notes" }, "note", "Notes", route.view === "notes")}
           {activityOn && navButton({ view: "activity" }, "pulse", "Activity", route.view === "activity")}
           {navButton({ view: "progress" }, "chart", "Progress", route.view === "progress")}
           {me?.accounts && !me.service && navButton({ view: "shared" }, "users", "Shared with me", route.view === "shared")}
+        </nav>
+        <div className="side-head">
+          <span className="label">Filters</span>
+          <button className="link small" aria-label="New filter" title="New filter" onClick={() => go({ view: "filter" })}>
+            <Icon name="plus" size={14} />
+          </button>
+        </div>
+        <nav className="filter-nav">
+          {filters
+            .filter((f) => f.pinned)
+            .map((f) => (
+              <button key={f.id} className={route.view === "filter" && route.id === f.id ? "active" : ""} onClick={() => go({ view: "filter", id: f.id })} title={f.error ?? f.description}>
+                <span className={`dot dot-${f.color || "magenta"}`} /> <span className="filter-name">{f.name}</span>
+                <span className="muted small count">{f.error ? "!" : f.count}</span>
+              </button>
+            ))}
+          {!filters.some((f) => f.pinned) && (
+            <button className={route.view === "filter" && !route.id ? "active" : ""} onClick={() => go({ view: "filter" })}>
+              <Icon name="filter" /> Find with a filter
+            </button>
+          )}
         </nav>
         <div className="side-head">
           <span className="label">Lists and projects</span>
@@ -292,6 +330,29 @@ export function App({ signInError = "" }: { signInError?: string }) {
           </p>
         )}
         {route.view === "today" && <TodayView api={api} projects={projects} onError={onError} openTask={openTask} version={version} />}
+        {(route.view === "upcoming" || route.view === "anytime" || route.view === "someday" || route.view === "logbook") && (
+          <SmartListView name={route.view} api={api} projects={projects} onError={onError} openTask={openTask} version={version} />
+        )}
+        {route.view === "filter" && (
+          <FilterView
+            key={route.id ?? "new"}
+            filterId={route.id}
+            initial={route.q}
+            api={api}
+            projects={projects}
+            onError={onError}
+            openTask={openTask}
+            version={version}
+            onSaved={(f) => {
+              loadFilters();
+              if (route.id !== f.id) go({ view: "filter", id: f.id });
+            }}
+            onDeleted={() => {
+              loadFilters();
+              go({ view: "filter" });
+            }}
+          />
+        )}
         {route.view === "project" && (
           <ProjectView
             key={route.key}
@@ -430,6 +491,12 @@ function SidebarTimer({ api, version, openTask, onError }: { api: Api; version: 
 
 function NewProject({ api, onClose, onCreated, onError }: { api: Api; onClose: () => void; onCreated: (p: Project) => void; onError: (e: unknown) => void }) {
   const [kind, setKind] = useState<"list" | "project">("list");
+  const [templates, setTemplates] = useState<ListTemplate[]>([]);
+  const [template, setTemplate] = useState("");
+  useEffect(() => {
+    api.listTemplates().then(setTemplates).catch(() => setTemplates([]));
+  }, [api]);
+  const chosen = templates.find((t) => t.id === template);
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
   const [touched, setTouched] = useState(false);
@@ -449,7 +516,7 @@ function NewProject({ api, onClose, onCreated, onError }: { api: Api; onClose: (
         onSubmit={async (e) => {
           e.preventDefault();
           try {
-            onCreated(await api.createProject({ key: kind === "list" && !touched ? "" : k, name: name.trim(), kind }));
+            onCreated(await api.createProject({ key: kind === "list" && !touched ? "" : k, name: name.trim(), kind, template: kind === "list" && template ? template : undefined }));
           } catch (err) {
             onError(err);
           }
@@ -473,6 +540,43 @@ function NewProject({ api, onClose, onCreated, onError }: { api: Api; onClose: (
           <span className="field-label">Name</span>
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === "list" ? "Groceries" : "Website relaunch"} />
         </label>
+        {kind === "list" && templates.length > 0 && (
+          <label className="field">
+            <span className="field-label">Start from</span>
+            <select
+              value={template}
+              onChange={(e) => {
+                setTemplate(e.target.value);
+                const t = templates.find((x) => x.id === e.target.value);
+                if (t && !name.trim()) setName(t.name);
+              }}
+            >
+              <option value="">An empty list</option>
+              {templates.some((t) => !t.built_in) && (
+                <optgroup label="Your templates">
+                  {templates.filter((t) => !t.built_in).map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="Examples">
+                {templates.filter((t) => t.built_in).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+            {chosen && (
+              <span className="muted small">
+                {chosen.description || `${chosen.items.length} items`} ({chosen.items.map((i) => i.title).slice(0, 4).join(", ")}
+                {chosen.items.length > 4 ? "…" : ""})
+              </span>
+            )}
+          </label>
+        )}
         {kind === "project" && (
         <label className="field">
           <span className="field-label">Key</span>

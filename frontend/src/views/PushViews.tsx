@@ -203,10 +203,11 @@ export function NotificationBell({ api, openTask, version }: { api: Api; openTas
 }
 
 /** Watch / Watching toggle for a task (WEB-12) or a whole project (WEB). */
-export function WatchButton({ api, target, watching, onChange, onError }: {
+export function WatchButton({ api, target, watching, onChange, onError, additions }: {
   api: Api;
   target: string;
   watching: boolean;
+  additions?: boolean;
   onChange?: (w: boolean) => void;
   onError: (e: unknown) => void;
 }) {
@@ -216,11 +217,19 @@ export function WatchButton({ api, target, watching, onChange, onError }: {
     <button
       className={`secondary watch ${on ? "active" : ""}`}
       aria-pressed={on}
-      title={on ? "You're notified when someone else changes this. Click to stop." : "Get notified when someone else changes this"}
+      title={
+        additions
+          ? on
+            ? "You're notified when someone else adds to this list. Click to stop."
+            : "Get notified when someone else adds to this list"
+          : on
+            ? "You're notified when someone else changes this. Click to stop."
+            : "Get notified when someone else changes this"
+      }
       onClick={async () => {
         try {
           if (on) await api.unwatch(target);
-          else await api.watch(target);
+          else await api.watch(target, additions ? ["task.created"] : undefined);
           setOn(!on);
           onChange?.(!on);
         } catch (e) {
@@ -228,7 +237,7 @@ export function WatchButton({ api, target, watching, onChange, onError }: {
         }
       }}
     >
-      <Icon name="eye" size={14} /> {on ? "Watching" : "Watch"}
+      <Icon name={additions ? "bell" : "eye"} size={14} /> {additions ? (on ? "Notifying" : "Notify me") : on ? "Watching" : "Watch"}
     </button>
   );
 }

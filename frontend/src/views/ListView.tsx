@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Api, Project, Task } from "../api";
+import { isMe, person, type Api, type Project, type Task } from "../api";
 import { Assignee, Due, Marks, PriorityMark, QuickAdd, TypeMark } from "../components";
 import { useDrag, type DropTarget } from "../drag";
 import { Icon } from "../icons";
@@ -32,6 +32,11 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
   const [editing, setEditing] = useState<string | null>(null);
   const [over, setOver] = useState<Over | null>(null);
   const addBox = useRef<HTMLDivElement>(null);
+  const [unchecking, setUnchecking] = useState(false);
+  const [naming, setNaming] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const isList = project.kind === "list";
+  const byOther = (who: string | undefined | null) => !!who && who !== "you" && !isMe(who);
   useEffect(() => setLocal(tasks), [tasks]);
 
   const doneIds = useMemo(() => new Set(project.statuses.filter((s) => s.category === "done").map((s) => s.id)), [project.statuses]);
@@ -201,6 +206,12 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
           <span className="task-meta">
             {status && status.category === "doing" && !finished && <span className="chip">{status.name}</span>}
             <Marks task={t} done={finished} />
+            {isList && !finished && byOther(t.created_by) && <span className="muted small by">added by {person(t.created_by)}</span>}
+            {isList && finished && byOther(t.updated_by) && (
+              <span className="muted small by">
+                <Icon name="check" size={11} /> {person(t.updated_by)}
+              </span>
+            )}
             {t.labels.map((l) => (
               <span key={l} className="label">
                 #{l}
@@ -224,8 +235,78 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
     );
   }
 
+  async function uncheck() {
+    setUnchecking(false);
+    try {
+      const r = await api.uncheckAll(project.key);
+      setNote(`Unchecked ${r.reopened} task${r.reopened === 1 ? "" : "s"}.`);
+    } catch (e) {
+      onError(e);
+    }
+    await reload();
+  }
+
+  async function saveTemplate() {
+    const name = (naming ?? "").trim();
+    setNaming(null);
+    try {
+      const t = await api.saveListTemplate(project.key, name || project.name);
+      setNote(`Saved "${t.name}" as a template. Pick it when you make a new list.`);
+    } catch (e) {
+      onError(e);
+    }
+  }
+
+  const doneCount = local.filter(isDone).length;
   return (
     <div className="list-view">
+      {isList && (local.length > 0 || note) && (
+        <div className="list-tools">
+          {doneCount > 0 &&
+            (unchecking ? (
+              <>
+                <button className="secondary small" onClick={() => void uncheck()}>
+                  Uncheck {doneCount} done
+                </button>
+                <button className="link small" onClick={() => setUnchecking(false)}>
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button className="link small" title="Reopen everything to use the list again" onClick={() => setUnchecking(true)}>
+                <Icon name="restart" size={14} /> Uncheck all
+              </button>
+            ))}
+          {naming === null ? (
+            local.length > 0 && (
+              <button className="link small" title="Keep this list to start new ones from it" onClick={() => setNaming(project.name)}>
+                <Icon name="doc" size={14} /> Save as template
+              </button>
+            )
+          ) : (
+            <form
+              className="inline-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveTemplate();
+              }}
+            >
+              <input value={naming} onChange={(e) => setNaming(e.target.value)} aria-label="Template name" autoFocus maxLength={120} />
+              <button className="secondary small" type="submit">
+                Save template
+              </button>
+              <button className="link small" type="button" onClick={() => setNaming(null)}>
+                Cancel
+              </button>
+            </form>
+          )}
+          {note && (
+            <span className="muted small" role="status">
+              {note}
+            </span>
+          )}
+        </div>
+      )}
       {open.length === 0 && done.length === 0 && <p className="muted">Nothing here yet. Add the first task below.</p>}
       {open.length === 0 && done.length > 0 && <p className="muted">All done.</p>}
       <ul className="list-items">{open.map((t, i) => row(t, 0, i === open.length - 1))}</ul>

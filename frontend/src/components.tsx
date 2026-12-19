@@ -52,8 +52,12 @@ export function TaskRow({
   onToggle,
   onOpen,
   statusName,
+  extra,
+  where,
 }: {
   task: Task;
+  extra?: React.ReactNode;
+  where?: string;
   done: boolean;
   onToggle: () => void;
   onOpen: () => void;
@@ -91,8 +95,10 @@ export function TaskRow({
           )}
           <Due due={task.due} done={done} />
           <Assignee a={task.assignee} />
+          {where && <span className="where small">{where}</span>}
         </span>
       </button>
+      {extra}
     </li>
   );
 }

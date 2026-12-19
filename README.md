@@ -100,8 +100,24 @@ plans, updates and checks off your work. Everything Amy changes shows in the tas
   - **Stream** (`/api/stream`): live server-sent events for programs, filtered by project, task
     or event type, that pick up where they left off after a disconnect.
 
-- **My day**: what's overdue, due today, in progress and coming up, for you or for Amy. Check
-  things off in place.
+- **Smart views** (v0.26), across every list and project you can see (every task in your
+  lists, plus project tasks assigned to you):
+  - **Today** (was My day): overdue, due or starting today, in progress, and what you added to
+    Today; the moon button moves a task to **This evening**. For you or for Amy.
+  - **Upcoming**: an agenda by day for the coming weeks, with the next times repeating tasks
+    come round. Drag a task to another day to move it.
+  - **Anytime**: everything open you can start now, by list and project; the sun button adds a
+    task to your Today. **Someday**: parked tasks. **Logbook**: what you finished, by day.
+  - Adding a task to *your* Today or evening is yours alone: it changes nothing for others.
+- **Saved filters** (v0.26): type a filter like `due < next week & #home`, `@me p1`,
+  `list:groceries | no date` or `done > last week` and see the matching tasks as you type, with
+  what it was understood to mean. Save it with a name and color; pinned ones sit in the sidebar
+  with a count. Amy can find tasks with a filter and save filters.
+- **Reusable lists** (v0.26): **Uncheck all** reopens a list to use it again (groceries,
+  packing). **Save as template** keeps a list (with subtasks, labels and checklists) to start
+  new lists from; a few examples come built in (weekly groceries, packing for a trip, morning
+  routine, moving house). In a shared list you see who added or ticked off each task, and
+  **Notify me** tells you when someone adds to it.
 - **Quick add**: one line becomes a task. `Pay rent friday !high #home @me +HOME` sets the due
   date, priority, label, assignee and project. Dates: today, tomorrow, a weekday, "in 3 days",
   "next week", "dec 5", "5 dec", 2026-12-05. `every monday`, `weekdays`, `every 2 weeks`,
@@ -256,6 +272,14 @@ only what they own or what was shared with them; the key sees everything:
 | POST | `/api/quick` | `{text, project?}`: quick add. |
 | GET/PATCH/DELETE | `/api/tasks/{key}` | Details (comments, activity, subtasks), change fields, move to trash (`?forever=true` from the trash). |
 | POST | `/api/tasks/{key}/move` | `{status, after}`: place on the board after another task (top if null). |
+| GET | `/api/views/{name}` | `today`, `upcoming` (`?days=28`), `anytime`, `someday` or `logbook`, across every list and project; `?who=amy` for Amy's. |
+| PUT | `/api/tasks/{key}/plan` | `{day, evening}`: put a task in your own Today (`day`: today, tomorrow or a date), its evening part, or out (`day: null`). |
+| GET | `/api/find?q=` | Tasks matching a filter, with `description` (what it was understood to mean) and `count`. |
+| GET/POST | `/api/filters` | Your saved filters (with counts) / save one `{name, query, color?, pinned?}`. |
+| PATCH/DELETE | `/api/filters/{id}` | Change or delete a saved filter. |
+| POST | `/api/projects/{key}/uncheck` | Reopen every finished task in a list. |
+| POST | `/api/projects/{key}/list-template` | `{name}`: save a list as a list template. |
+| GET | `/api/list-templates` | Built-in and your saved list templates; `POST /api/projects` takes `template` to start a list from one. `DELETE /api/list-templates/{id}` removes yours. |
 | POST | `/api/tasks/{key}/reorder` | `{after, last}`: place in the list after another task with the same parent (first if null, last if `last`); the status stays. |
 | POST | `/api/tasks/{key}/complete` | Done (`?done=false` reopens). |
 | POST/DELETE | `/api/tasks/{key}/comments[/{id}]` | Comment, or remove one. |

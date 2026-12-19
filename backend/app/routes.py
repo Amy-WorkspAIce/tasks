@@ -291,6 +291,7 @@ async def system(request: Request) -> dict:
 class NewProject(BaseModel):
     key: str = Field(default="", max_length=10)
     kind: str = "project"
+    template: str | None = None
     name: str = Field(default="", max_length=120)
     description: str = Field(default="", max_length=5000)
     statuses: list[dict | str] | None = None
@@ -333,8 +334,14 @@ async def projects(request: Request, archived: bool = False) -> list[dict]:
 
 @router.post("/projects", status_code=201)
 async def create_project(request: Request, body: NewProject) -> dict:
-    return _run(_t(request).create_project, body.key, body.name, body.description, body.statuses,
-                by=_by(request), kind=body.kind)  # fmt: skip
+    t = _t(request)
+    if body.template:
+        _run(t.smart.template, body.template)
+    p = _run(t.create_project, body.key, body.name, body.description, body.statuses,
+             by=_by(request), kind=body.kind)  # fmt: skip
+    if body.template:
+        _run(t.smart.fill, p, body.template, _by(request))
+    return p
 
 
 @router.get("/projects/{ref}")
@@ -536,6 +543,84 @@ async def reorder_task(request: Request, ref: str, body: Reorder) -> dict:
     return _run(
         _t(request).reorder_task, ref, body.after, body.last, _by(request), _client(request)
     )
+
+
+class Plan(BaseModel):
+    day: str | None = None
+    evening: bool = False
+
+
+class FilterIn(BaseModel):
+    name: str | None = Field(default=None, max_length=60)
+    query: str | None = Field(default=None, max_length=500)
+    color: str | None = None
+    pinned: bool | None = None
+
+
+class ListTemplateIn(BaseModel):
+    name: str = Field(default="", max_length=120)
+    description: str = Field(default="", max_length=500)
+
+
+@router.put("/tasks/{ref}/plan")
+async def plan_task(request: Request, ref: str, body: Plan) -> dict:
+    """Your own plan for a task: in Today (``day``), in This evening, or neither (null)."""
+    return _run(_t(request).smart.plan, ref, body.day, body.evening)
+
+
+@router.get("/views/{name}")
+async def smart_view(request: Request, name: str, who: str = "me", days: int = 28) -> dict:
+    """Today, Upcoming, Anytime, Someday or Logbook, across every list and project."""
+    return _run(_t(request).smart.view, name, who, days)
+
+
+@router.get("/find")
+async def find(request: Request, q: str = "") -> dict:
+    """Tasks matching a filter (``due < next week & #home``), and how it was understood."""
+    return _run(_t(request).smart.find, q)
+
+
+@router.get("/filters")
+async def list_filters(request: Request) -> list[dict]:
+    return _run(_t(request).smart.filters)
+
+
+@router.post("/filters", status_code=201)
+async def save_filter(request: Request, body: FilterIn) -> dict:
+    return _run(_t(request).smart.save_filter, body.model_dump(exclude_none=True))
+
+
+@router.patch("/filters/{fid}")
+async def update_filter(request: Request, fid: str, body: FilterIn) -> dict:
+    return _run(_t(request).smart.update_filter, fid, body.model_dump(exclude_none=True))
+
+
+@router.delete("/filters/{fid}", status_code=204)
+async def delete_filter(request: Request, fid: str) -> Response:
+    _run(_t(request).smart.delete_filter, fid)
+    return Response(status_code=204)
+
+
+@router.post("/projects/{ref}/uncheck")
+async def uncheck_all(request: Request, ref: str) -> dict:
+    """Reopen every finished task in a list, to use it again."""
+    return _run(_t(request).smart.uncheck_all, ref, _by(request), _client(request))
+
+
+@router.post("/projects/{ref}/list-template", status_code=201)
+async def save_list_template(request: Request, ref: str, body: ListTemplateIn) -> dict:
+    return _run(_t(request).smart.save_list_template, ref, body.name, body.description)
+
+
+@router.get("/list-templates")
+async def list_templates(request: Request) -> list[dict]:
+    return _run(_t(request).smart.list_templates)
+
+
+@router.delete("/list-templates/{tid}", status_code=204)
+async def delete_list_template(request: Request, tid: str) -> Response:
+    _run(_t(request).smart.delete_list_template, tid)
+    return Response(status_code=204)
 
 
 @router.post("/tasks/{ref}/complete")

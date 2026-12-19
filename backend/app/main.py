@@ -30,6 +30,7 @@ from app.push import Push
 from app.scopes import SCOPES
 from app.security import load_or_create_api_key, require_api_key
 from app.service import Events, Tracker
+from app.smart import Smart
 from app.suite_links import SuiteTitles
 from app.templates import Templates
 
@@ -66,6 +67,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     )  # fmt: skip
     app.state.templates = Templates(app.state.tracker.db, app.state.tracker)
     app.state.tracker.automations = Automations(app.state.tracker.db, app.state.tracker)
+    app.state.tracker.smart = Smart(app.state.tracker.db, app.state.tracker)
     app.state.github = GitHub(settings.data_dir, app.state.http, settings.github_token)
     app.state.tracker.attachments = Attachments(
         app.state.tracker.db, settings.data_dir / "attachments", settings.max_upload_mb << 20

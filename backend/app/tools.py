@@ -249,12 +249,17 @@ def tools(tracker: Tracker) -> list[McpTool]:
         return "\n".join(out)
 
     async def create_project(args: dict) -> str:
-        kind = str(args.get("kind") or "project")
+        kind = str(args.get("kind") or ("list" if args.get("template") else "project"))
+        template = str(args.get("template") or "")
+        if template:
+            run(tracker.smart.template, template)
         p = run(tracker.create_project, str(args.get("key") or ""), str(args.get("name") or ""),
                 str(args.get("description") or ""), args.get("statuses"), by="amy",
                 kind=kind)  # fmt: skip
+        made = run(tracker.smart.fill, p, template, "amy") if template else 0
         if p["kind"] == "list":
-            return f"Created the list {p['name']} (key {p['key']})."
+            extra = f" with {made} task(s) from the template" if template else ""
+            return f"Created the list {p['name']} (key {p['key']}){extra}."
         return f"Created project {p['key']} ({p['name']}), statuses: " + ", ".join(
             s["name"] for s in p["statuses"]
         )
@@ -298,6 +303,64 @@ def tools(tracker: Tracker) -> list[McpTool]:
             return "No tasks match."
         more = " (first 200; narrow the filters to see the rest)" if len(found) == 200 else ""
         return f"{len(found)} task(s){more}:\n" + "\n".join(f"- {line(t)}" for t in found)
+
+    smart = tracker.smart
+
+    def items(ts: list[dict], limit: int = 100) -> str:
+        more = f" (first {limit})" if len(ts) > limit else ""
+        return f"{len(ts)} task(s){more}:\n" + "\n".join(f"- {line(t)}" for t in ts[:limit])
+
+    async def smart_view(args: dict) -> str:
+        name = str(args.get("view") or "today")
+        v = run(smart.view, name, str(args.get("who") or "me"), int(args.get("days") or 14))
+        if name == "today":
+            parts = [f"{g['name']}:\n" + "\n".join(f"- {line(t)}" for t in g["tasks"])
+                     for g in v["groups"] if g["tasks"]]  # fmt: skip
+            return "\n".join(parts) or "Nothing for today."
+        if name == "upcoming":
+            out = []
+            for d in v["days"]:
+                for i in d["items"]:
+                    what = {"due": "due", "start": "starts", "repeat": "repeats"}[i["kind"]]
+                    out.append(f"- {d['date']} {what}: {line(i['task'])}")
+            return "\n".join(out) or "Nothing coming up."
+        return items(v["tasks"]) if v["tasks"] else f"Nothing in {name}."
+
+    async def find_tasks(args: dict) -> str:
+        r = run(smart.find, str(args.get("query") or ""))
+        head = f"Filter: {r['description']}."
+        return head + (" " + items(r["tasks"]) if r["tasks"] else " No tasks match.")
+
+    async def save_filter(args: dict) -> str:
+        body = {k: args[k] for k in ("name", "query", "color", "pinned") if k in args}
+        f = run(smart.save_filter, body)
+        return f'Saved the filter "{f["name"]}" ({f["description"]}): {f["count"]} task(s) now.'
+
+    async def plan_task(args: dict) -> str:
+        day = args.get("day")
+        t = run(smart.plan, str(args.get("task") or ""), str(day) if day else None,
+                bool(args.get("evening")))  # fmt: skip
+        if not t["plan"]:
+            return f"Took {t['key']} out of your plan."
+        part = "this evening" if t["plan"]["evening"] else t["plan"]["day"]
+        return f"Planned {t['key']} ({t['title']}) for {part}."
+
+    async def uncheck_list(args: dict) -> str:
+        r = run(smart.uncheck_all, str(args.get("project") or ""), "amy")
+        return f"Unchecked {r['reopened']} task(s) in {r['project']}."
+
+    async def list_templates_for_lists(args: dict) -> str:
+        out = []
+        for x in run(smart.list_templates):
+            n = len(x["items"])
+            kind = "built in" if x["built_in"] else "saved"
+            out.append(f"- {x['id']}: {x['name']} ({kind}, {n} item(s)) {x['description']}".strip())
+        return "\n".join(out)
+
+    async def save_list_template(args: dict) -> str:
+        x = run(smart.save_list_template, str(args.get("project") or ""),
+                str(args.get("name") or ""))  # fmt: skip
+        return f'Saved "{x["name"]}" as a list template (id {x["id"]}).'
 
     async def list_timeline(args: dict) -> str:
         data = run(timeline.timeline, tracker, str(args.get("project") or ""),
@@ -816,7 +879,45 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 {"key": {"type": "string", "description": "2-10 letters/digits, like WEB"},
                  "name": {"type": "string"}, "description": {"type": "string"},
                  "kind": {"type": "string", "enum": ["list", "project"]},
+                 "template": {"type": "string", "description": "A list template id from "
+                              "list_list_templates, to start the list filled in"},
                  "statuses": {"type": "array", "items": {"type": "string"}}}, ["name"]),
+        McpTool("smart_view", "Smart view", "The user's tasks across every list and project: "
+                "today (overdue, today, this evening), upcoming (by day, with repeats), anytime "
+                "(can start now), someday (parked) or logbook (finished).", smart_view,
+                {"view": {"type": "string", "enum": ["today", "upcoming", "anytime", "someday",
+                                                     "logbook"]},
+                 "who": {"type": "string", "description": "me (default) or amy"},
+                 "days": {"type": "integer", "description": "upcoming: how many days (14)"}},
+                ["view"], read_only=True),
+        McpTool("find_tasks", "Find tasks with a filter", "Tasks matching a filter, across every "
+                "list and project. Terms joined by & (and) or | (or), - or 'not' to negate: "
+                "due < next week, start >= today, overdue, no date, #home, assigned:me (or @me), "
+                "p1-p4 or priority:high, list:groceries (name or key), type:bug, status:\"in "
+                "review\", someday, blocked, repeating, done (finished ones; open only "
+                "otherwise), done > last week, and plain words for the title.", find_tasks,
+                {"query": {"type": "string"}}, ["query"], read_only=True),
+        McpTool("save_filter", "Save a filter", "Save a filter (same language as find_tasks) "
+                "with a name; pinned ones show in the sidebar with a count.", save_filter,
+                {"name": {"type": "string"}, "query": {"type": "string"},
+                 "color": {"type": "string", "enum": ["magenta", "cyan", "violet", "amber",
+                                                      "green", "red"]},
+                 "pinned": {"type": "boolean"}}, ["name", "query"]),
+        McpTool("plan_task", "Plan a task for a day", "Put a task in the user's own Today "
+                "(day today, tomorrow or a date), in This evening (evening true), or out of "
+                "their plan (no day). Only their view changes.", plan_task,
+                {"task": TASK, "day": {"type": "string"}, "evening": {"type": "boolean"}},
+                ["task"]),
+        McpTool("uncheck_list", "Uncheck a whole list", "Reopen every finished task in a list "
+                "to use it again (groceries, packing).", uncheck_list, {"project": PROJECT},
+                ["project"]),
+        McpTool("list_list_templates", "List templates for lists", "Built-in and saved list "
+                "templates (packing, groceries…) to start new lists from.",
+                list_templates_for_lists, read_only=True),
+        McpTool("save_list_template", "Save a list as a template", "Keep a list's tasks "
+                "(with subtasks, labels, checklists) as a template for new lists.",
+                save_list_template, {"project": PROJECT, "name": {"type": "string"}},
+                ["project"]),
         McpTool("update_project", "Change a project", "Rename a list or project, turn one into the "
                 "other (kind: list or project; nothing is lost), change its statuses, or "
                 "set its board's default view (board: {hidden: [column names], group, sort, "

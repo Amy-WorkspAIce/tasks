@@ -103,6 +103,22 @@ it's free, open source, self-hostable and has phone apps; no account needed.
 - `links`: `{url, title, kind}`; kind (docs, sheets, slides, link) comes from the address
   (`/w/` is Sheets; ports 8500/8510/8520 or the host name tell the rest).
 
+## Smart views, filters and reusable lists (app/smart.py)
+
+- "Yours" in the smart views: every task in a list you can see, plus project tasks assigned to
+  you. Today also takes in started tasks (start date reached) and in-progress ones.
+- Today and This evening are per person (`task_plans`: username, task, day, evening), so
+  planning a shared task changes nothing for anyone else. A plan from an earlier day stays in
+  Today until the task is done or taken out.
+- Upcoming adds the next occurrences of repeating tasks (from `recur.step`) without storing
+  them; only the real next one can be dragged.
+- The filter language is parsed in Python (`parse`) and run over the tasks the person can
+  see: terms joined by `&` and `|` (and binds tighter), `-` or `not` to negate, plain words
+  search titles. Without a word about being done, a filter shows open tasks only.
+- List templates store titles, labels, checklists and subtasks (up to three levels, 300
+  items); built-in ones live in code. Uncheck all reopens each finished task with the usual
+  complete call, so automations and the activity log see it.
+
 ## Lists and projects (ADR-0014)
 
 - A project has a `kind`: `list` or `project`. It only changes the face: a list's tasks keep

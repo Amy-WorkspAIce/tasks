@@ -92,7 +92,7 @@ export function ProjectView({ api, projectKey, tab: asked, noteId, go, onError, 
               {project.role === "editor" ? "Editor" : project.role === "guest" ? "Shared task" : "View only"}
             </span>
           )}
-          <WatchButton api={api} target={project.key} watching={!!project.watching} onError={onError} />
+          <WatchButton api={api} target={project.key} watching={!!project.watching} onError={onError} additions={project.kind === "list"} />
           {project.role !== "guest" && <ShareButton api={api} type="project" target={project.key} shared={project.shared} onError={onError} />}
         </div>
         <nav className="tabs" aria-label="Project views">
