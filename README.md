@@ -124,6 +124,12 @@ plans, updates and checks off your work. Everything Amy changes shows in the tas
   follow-up". Each rule can be switched off and has a log of what it did. Changes made by
   automations never start other automations, so rules can't loop. Owners and admins manage
   them; Amy can list and create them.
+- **Lists and projects** (v0.25): one model, two faces. A **list** (groceries, errands) is a
+  plain to-do list: it opens on the List view and hides statuses, sprints, points, the backlog,
+  the timeline and task keys. A **project** is everything else Tasks does. The new dialog asks
+  "a list or a project?" (lists need no key; one is made from the name), and a list or project's
+  Settings can turn it into the other at any time without losing anything. Your own ME is a
+  list, and new people start with an **Inbox** list. Amy can make lists and switch them too.
 - **List view** (v0.24, a project tab next to Board): the project as a to-do list. Tick a
   task off, type in the box at the bottom and press Enter to add the next one, click a title to
   rename it, and drag tasks to reorder them (hold a task first on a phone, or press Alt+↑ /
@@ -233,8 +239,8 @@ only what they own or what was shared with them; the key sees everything:
 | GET | `/api/shared` | Projects, tasks and notes others shared with you. |
 | GET/PUT/DELETE | `/api/shares/{project\|task\|note}/{ref}` | Who has it; `{username or "everyone", role: viewer\|editor}` to share; `?username=` to stop. |
 | POST | `/api/shares/{project\|note}/{ref}/transfer` | `{username}`: give it away (you stay an editor). |
-| GET/POST | `/api/projects` | List (`?archived=true`) or create (`{key, name, description?, statuses?}`). |
-| GET/PATCH | `/api/projects/{key}` | One project with its open sprints; change name, description, statuses, `archived`. |
+| GET/POST | `/api/projects` | List (`?archived=true`) or create (`{key?, name, kind?, description?, statuses?}`); `kind` is `list` or `project` (default). Without a key, one is made from the name. |
+| GET/PATCH | `/api/projects/{key}` | One project with its open sprints; change name, description, statuses, `archived`, `kind`. |
 | GET/POST | `/api/projects/{key}/sprints` | Sprints (`?closed=true` includes finished ones); plan one. |
 | PATCH | `/api/sprints/{id}` | Rename, re-date, `state: active` (start) or `closed` (complete, `move_open_to`). |
 | GET/PUT | `/api/me/progress?days=` | Your progress stats; `{enabled}` turns them on or off. People only. |

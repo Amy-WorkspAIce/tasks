@@ -158,6 +158,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
   const project = projects.find((p) => p.id === task.project_id) ?? (ownProject?.id === task.project_id ? ownProject : undefined);
   const readOnly = task.role === "viewer";
   const statuses = project?.statuses ?? [];
+  const isList = (project?.kind ?? task.project_kind) === "list";
   const done = statuses.find((s) => s.id === task.status)?.category === "done";
   const checks = task.checklist;
   const fields: FieldDef[] = project?.fields ?? [];
@@ -181,7 +182,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
       head={
         <>
           <nav className="task-crumbs" aria-label="Where this task is">
-            {project && <span className="project-key">{project.key}</span>}
+            {project && (isList ? <span className="crumb-list" title={`${task.key} in the list ${project.name}`}>{project.name}</span> : <span className="project-key">{project.key}</span>)}
             {task.parent && (
               <>
                 <span className="muted">/</span>
@@ -190,9 +191,9 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
                 </button>
               </>
             )}
-            <span className="muted">/</span>
+            {(!isList || task.type !== "task") && <span className="muted">/</span>}
             <TypeMark t={task.type} />
-            <span className="task-key">{task.key}</span>
+            {!isList && <span className="task-key">{task.key}</span>}
             {(() => {
               const old = (task.aliases ?? []).filter((a) => a.toUpperCase() !== task.key.toUpperCase());
               return old.length > 0 && (
@@ -391,9 +392,9 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
           {task.children.map((c) => (
             <li key={c.id} className={c.done_at ? "done" : ""}>
               <button className="link" onClick={() => openTask(c.key)}>
-                <span className="task-key">{c.key}</span> {c.title}
+                {!isList && <span className="task-key">{c.key}</span>} {c.title}
               </button>
-              <span className="muted small">{statuses.find((s) => s.id === c.status)?.name}</span>
+              {!isList && <span className="muted small">{statuses.find((s) => s.id === c.status)?.name}</span>}
             </li>
           ))}
         </ul>
@@ -511,6 +512,19 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
 
       <aside className="task-side">
         <div className="side-status">
+          {isList ? (
+            <button className={done ? "secondary small" : "primary small"} onClick={async () => {
+              try {
+                await api.completeTask(task.key, !done);
+                void load();
+              } catch (e) {
+                onError(e);
+              }
+            }}>
+              <Icon name="check" size={14} /> {done ? "Done: reopen it" : "Mark done"}
+            </button>
+          ) : (
+          <>
           <select value={task.status} onChange={(e) => void save({ status: e.target.value })} className={`status-pill cat-${statuses.find((x) => x.id === task.status)?.category ?? "todo"}`} aria-label="Status">
             {statuses.map((x) => (
               <option key={x.id} value={x.id}>
@@ -529,6 +543,8 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
             }}>
               <Icon name="check" size={14} /> Done
             </button>
+          )}
+          </>
           )}
         </div>
 
@@ -600,6 +616,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
 
         <div className="side-card">
           <h3 className="label">Planning</h3>
+          {!isList && (
           <label className="prop">
             <span className="prop-label">Sprint</span>
             <select value={task.sprint_id ?? ""} onChange={(e) => void save({ sprint_id: e.target.value || null })}>
@@ -613,6 +630,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
               ))}
             </select>
           </label>
+          )}
           {task.type !== "milestone" && (
             <label className="prop">
               <span className="prop-label">Start</span>
@@ -640,6 +658,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
               />
             </label>
           )}
+          {!isList && (
           <label className="prop">
             <span className="prop-label">Estimate</span>
             <input
@@ -655,6 +674,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
               }}
             />
           </label>
+          )}
           <label className="prop">
             <span className="prop-label">Reminder</span>
             <input

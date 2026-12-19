@@ -51,7 +51,6 @@ export function TaskRow({
   done,
   onToggle,
   onOpen,
-  showProject = false,
   statusName,
 }: {
   task: Task;
@@ -68,7 +67,7 @@ export function TaskRow({
         {done && <Icon name="check" size={12} />}
       </button>
       <button className="task-open" onClick={onOpen}>
-        <span className="task-key">{showProject ? task.key : task.key}</span>
+        {task.project_kind !== "list" && <span className="task-key">{task.key}</span>}
         <PriorityMark p={task.priority} />
         <TypeMark t={task.type} />
         <span className="task-title">{task.title}</span>

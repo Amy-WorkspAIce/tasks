@@ -103,6 +103,17 @@ it's free, open source, self-hostable and has phone apps; no account needed.
 - `links`: `{url, title, kind}`; kind (docs, sheets, slides, link) comes from the address
   (`/w/` is Sheets; ports 8500/8510/8520 or the host name tell the rest).
 
+## Lists and projects (ADR-0014)
+
+- A project has a `kind`: `list` or `project`. It only changes the face: a list's tasks keep
+  their statuses, sprints and points in the database, so switching back loses nothing. Tasks
+  carry `project_kind` so rows elsewhere (My day, search) can hide keys for list tasks.
+- Turning a list into a project needs no mapping: every list has the default workflow, and
+  ticking a task off moves it to the first done status (unticking to the first to-do one).
+- The migration that adds `kind` makes personal projects (and a ME from before accounts)
+  lists. New people's own list is called Inbox.
+- Lists made without a key get one from the name: the first four letters (GROC), then GROC2…
+
 ## The list view
 
 - The list and the board share one order: `rank`. The list sorts a project's tasks by rank

@@ -16,7 +16,7 @@ import { SharedView } from "./views/ShareViews";
 type Tab = "board" | "list" | "backlog" | "calendar" | "timeline" | "notes" | "settings";
 export type Route =
   | { view: "today" }
-  | { view: "project"; key: string; tab: Tab; note?: string }
+  | { view: "project"; key: string; tab?: Tab; note?: string }
   | { view: "notes"; id?: string }
   | { view: "search"; q: string }
   | { view: "trash" }
@@ -28,7 +28,7 @@ export type Route =
 /** Routes are real paths (/p/WEB/backlog, /notes/<id>); an open task is ?task=WEB-12. */
 function parse(path: string, search: string): Route {
   const p = /^\/p\/([A-Za-z0-9]+)(?:\/(board|list|backlog|calendar|timeline|notes|settings))?(?:\/([\w-]+))?/.exec(path);
-  if (p) return { view: "project", key: p[1].toUpperCase(), tab: (p[2] as Tab) ?? "board", note: p[3] };
+  if (p) return { view: "project", key: p[1].toUpperCase(), tab: p[2] as Tab | undefined, note: p[3] };
   const n = /^\/notes(?:\/([\w-]+))?/.exec(path);
   if (n) return { view: "notes", id: n[1] };
   if (path.startsWith("/search")) return { view: "search", q: new URLSearchParams(search).get("q") ?? "" };
@@ -43,7 +43,7 @@ function parse(path: string, search: string): Route {
 function pathOf(r: Route): string {
   switch (r.view) {
     case "project":
-      return `/p/${r.key}${r.tab === "board" && !r.note ? "" : `/${r.tab}`}${r.note ? `/${r.note}` : ""}`;
+      return `/p/${r.key}${r.tab ? `/${r.tab}` : ""}${r.note ? `/${r.note}` : ""}`;
     case "notes":
       return r.id ? `/notes/${r.id}` : "/notes";
     case "search":
@@ -235,15 +235,22 @@ export function App({ signInError = "" }: { signInError?: string }) {
           {me?.accounts && !me.service && navButton({ view: "shared" }, "users", "Shared with me", route.view === "shared")}
         </nav>
         <div className="side-head">
-          <span className="label">Projects</span>
-          <button className="link small" aria-label="New project" title="New project" onClick={() => setCreating(true)}>
+          <span className="label">Lists and projects</span>
+          <button className="link small" aria-label="New list or project" title="New list or project" onClick={() => setCreating(true)}>
             <Icon name="plus" size={14} />
           </button>
         </div>
         <nav className="project-nav">
           {projects.map((p) => (
-            <button key={p.id} className={route.view === "project" && route.key === p.key ? "active" : ""} onClick={() => go({ view: "project", key: p.key, tab: "board" })}>
-              <span className="project-key small">{p.key}</span> {p.name}
+            <button key={p.id} className={route.view === "project" && route.key === p.key ? "active" : ""} onClick={() => go({ view: "project", key: p.key })}>
+              {p.kind === "list" ? (
+                <span className="project-key small list-mark" title="A list">
+                  <Icon name="listBullet" size={12} />
+                </span>
+              ) : (
+                <span className="project-key small">{p.key}</span>
+              )}{" "}
+              {p.name}
               {p.role && p.role !== "owner" && (
                 <span className="shared-mark" title={`${person(p.owner ?? "")}'s project: you're ${p.role === "editor" ? "an editor" : "a viewer"}`}>
                   <Icon name="users" size={12} />
@@ -307,12 +314,12 @@ export function App({ signInError = "" }: { signInError?: string }) {
             api={api}
             onError={onError}
             openTask={openTask}
-            goProject={(k) => go({ view: "project", key: k, tab: "board" })}
+            goProject={(k) => go({ view: "project", key: k })}
             goNote={(id) => go({ view: "notes", id })}
             version={version}
           />
         )}
-        {route.view === "progress" && <ProgressView api={api} onError={onError} openProject={(k) => go({ view: "project", key: k, tab: "board" })} />}
+        {route.view === "progress" && <ProgressView api={api} onError={onError} openProject={(k) => go({ view: "project", key: k })} />}
         {route.view === "activity" && <ActivityView api={api} projects={projects} openTask={openTask} onError={onError} version={version} />}
         {route.view === "settings" && <SettingsView api={api} onSignOut={logout} />}
       </div>
@@ -326,7 +333,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
           onCreated={(p) => {
             setCreating(false);
             loadProjects();
-            go({ view: "project", key: p.key, tab: "board" });
+            go({ view: "project", key: p.key });
           }}
           onError={onError}
         />
@@ -422,6 +429,7 @@ function SidebarTimer({ api, version, openTask, onError }: { api: Api; version: 
 }
 
 function NewProject({ api, onClose, onCreated, onError }: { api: Api; onClose: () => void; onCreated: (p: Project) => void; onError: (e: unknown) => void }) {
+  const [kind, setKind] = useState<"list" | "project">("list");
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
   const [touched, setTouched] = useState(false);
@@ -441,17 +449,31 @@ function NewProject({ api, onClose, onCreated, onError }: { api: Api; onClose: (
         onSubmit={async (e) => {
           e.preventDefault();
           try {
-            onCreated(await api.createProject({ key: k, name: name.trim() }));
+            onCreated(await api.createProject({ key: kind === "list" && !touched ? "" : k, name: name.trim(), kind }));
           } catch (err) {
             onError(err);
           }
         }}
       >
-        <h2>New project</h2>
+        <h2>New list or project</h2>
+        <div className="kind-pick" role="radiogroup" aria-label="A list or a project?">
+          <button type="button" role="radio" aria-checked={kind === "list"} className={kind === "list" ? "on" : ""} onClick={() => setKind("list")}>
+            <Icon name="listBullet" />
+            <strong>A list</strong>
+            <span className="muted small">Tick things off and drag them in order. Groceries, errands, ideas.</span>
+          </button>
+          <button type="button" role="radio" aria-checked={kind === "project"} className={kind === "project" ? "on" : ""} onClick={() => setKind("project")}>
+            <Icon name="board" />
+            <strong>A project</strong>
+            <span className="muted small">Statuses, a board, sprints and a timeline. Work with stages and a team.</span>
+          </button>
+        </div>
+        <p className="muted small">You can turn one into the other later without losing anything.</p>
         <label className="field">
           <span className="field-label">Name</span>
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Website relaunch" />
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === "list" ? "Groceries" : "Website relaunch"} />
         </label>
+        {kind === "project" && (
         <label className="field">
           <span className="field-label">Key</span>
           <input
@@ -464,8 +486,9 @@ function NewProject({ api, onClose, onCreated, onError }: { api: Api; onClose: (
           />
           <span className="muted small">Tasks are named after it: {k || "KEY"}-1, {k || "KEY"}-2…</span>
         </label>
+        )}
         <div className="head-actions">
-          <button className="primary" type="submit" disabled={!name.trim() || k.length < 2}>
+          <button className="primary" type="submit" disabled={!name.trim() || (kind === "project" && k.length < 2)}>
             Create
           </button>
           <button className="secondary" type="button" onClick={onClose}>

@@ -161,7 +161,12 @@ MIGRATIONS = [
     ("tasks", "blocked_reason", "TEXT"),
     ("tasks", "start", "TEXT"),
     ("tasks", "someday", "INTEGER NOT NULL DEFAULT 0"),
+    ("projects", "kind", "TEXT NOT NULL DEFAULT 'project'"),
 ]
+AFTER_MIGRATION = {
+    ("projects", "kind"): "UPDATE projects SET kind = 'list' "
+    "WHERE personal = 1 OR (key = 'ME' AND owner IS NULL)",
+}
 
 JSON_FIELDS = ("statuses", "labels", "checklist", "repeat", "custom", "links", "fields", "github",
                "board")  # fmt: skip
@@ -203,6 +208,8 @@ class Database:
                 have = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
                 if column not in have:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+                    if (table, column) in AFTER_MIGRATION:
+                        db.execute(AFTER_MIGRATION[(table, column)])
 
     @contextmanager
     def connect(self):
@@ -232,14 +239,26 @@ class Database:
         return self.one("SELECT * FROM projects WHERE id = ? OR key = ?", (ref, ref))
 
     def insert_project(self, key: str, name: str, description: str, statuses: list,
-                       owner: str | None = None, personal: bool = False) -> dict:  # fmt: skip
+                       owner: str | None = None, personal: bool = False,
+                       kind: str = "project") -> dict:  # fmt: skip
         now = time.time()
         pid = new_id()
         with self.connect() as db:
             db.execute(
                 "INSERT INTO projects (id, key, name, description, statuses, created_at, updated_at, "
-                "owner, personal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (pid, key, name, description, json.dumps(statuses), now, now, owner, int(personal)),
+                "owner, personal, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    pid,
+                    key,
+                    name,
+                    description,
+                    json.dumps(statuses),
+                    now,
+                    now,
+                    owner,
+                    int(personal),
+                    kind,
+                ),
             )
         return self.project(pid)
 
@@ -297,7 +316,8 @@ class Database:
         return self.sprint(sid)
 
     TASK_SELECT = (
-        "SELECT t.*, p.key AS project_key, p.key || '-' || t.number AS key, "
+        "SELECT t.*, p.key AS project_key, p.kind AS project_kind, "
+        "p.key || '-' || t.number AS key, "
         "(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.deleted_at IS NULL) AS subtasks, "
         "(SELECT count(*) FROM comments m WHERE m.task_id = t.id) AS comment_count, "
         "EXISTS (SELECT 1 FROM relations r JOIN tasks b ON b.id = r.task_id WHERE r.other_id = t.id "

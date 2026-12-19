@@ -466,7 +466,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
         <span className="card-title">{t.title}</span>
         {compact ? (
           <span className="card-foot">
-            <span className="task-key">{t.key}</span>
+            {project.kind !== "list" && <span className="task-key">{t.key}</span>}
           </span>
         ) : (
           cardBody(t, done, inBlocked)
@@ -494,7 +494,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
           </span>
         )}
         <span className="card-foot">
-          <span className="task-key">{t.key}</span>
+          {project.kind !== "list" && <span className="task-key">{t.key}</span>}
           {!off.has("type") && <TypeMark t={t.type} />}
           {!off.has("priority") && <PriorityMark p={t.priority} />}
           {t.checklist.length > 0 && !off.has("checklist") && (
@@ -504,7 +504,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
           )}
           {t.subtasks > 0 && !off.has("subtasks") && <span className="muted small">{t.subtasks} sub</span>}
           <Marks task={inBlocked ? { ...t, blocked: false } : t} done={done} />
-          {t.estimate !== null && !off.has("points") && <span className="points">{t.estimate}</span>}
+          {t.estimate !== null && !off.has("points") && project.kind !== "list" && <span className="points">{t.estimate}</span>}
           <span className="spacer" />
           {!off.has("due") && <Due due={t.due} done={done} />}
           {!off.has("assignee") && <Assignee a={t.assignee} />}
@@ -549,7 +549,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
             <strong>{s.name}</strong>
             <span className="muted small">
               {items.length}
-              {points ? ` · ${points} pts` : ""}
+              {points && project.kind !== "list" ? ` · ${points} pts` : ""}
             </span>
             {s.category === "done" && !sprint && <span className="muted small" title={`Done in the last ${settings.done_days} days`}>· recent</span>}
             {!grouped && s.id !== BLOCKED.id && (

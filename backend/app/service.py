@@ -24,6 +24,8 @@ DEFAULT_STATUSES = [
     {"id": "done", "name": "Done", "category": "done"},
 ]
 KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
+KINDS = ("list", "project")
+INBOX = "Where new to-dos land. Move them to a list or project when you're ready."
 EDITABLE = ("title", "description", "type", "status", "priority", "assignee", "labels", "due",
             "estimate", "sprint_id", "parent_id", "checklist", "repeat", "remind_at", "custom",
             "links", "blocked_reason", "start", "someday")  # fmt: skip
@@ -284,15 +286,15 @@ class Tracker:
 
     def ensure_default(self) -> None:
         if not self.db.projects() and not self.db.projects(archived=True):
-            self.create_project("ME", "My tasks", "Your own to-dos.", by="you", personal=True)
+            self.create_project("ME", "Inbox", INBOX, by="you", personal=True, kind="list")
 
     def ensure_personal(self, username: str) -> dict:
         """Someone's own to-do list, made the first time they sign in."""
         p = self.access.personal_project(username)
         if p is None:
             key = self.access.personal_key(username)
-            p = self.create_project(key, "My tasks", "Your own to-dos.", by=username,
-                                    owner=username, personal=True)  # fmt: skip
+            p = self.create_project(key, "Inbox", INBOX, by=username, owner=username,
+                                    personal=True, kind="list")  # fmt: skip
         return p
 
     def default_project(self) -> str:
@@ -327,8 +329,10 @@ class Tracker:
 
     def create_project(self, key: str, name: str, description: str = "", statuses=None,
                        by: str = "you", owner: str | None = None,
-                       personal: bool = False) -> dict:  # fmt: skip
-        key = (key or "").strip().upper()
+                       personal: bool = False, kind: str = "project") -> dict:  # fmt: skip
+        if kind not in KINDS:
+            raise TrackerError('kind is "list" or "project".')
+        key = (key or "").strip().upper() or self._free_key(name)
         if not KEY.match(key):
             raise TrackerError(
                 "A project key is 2-10 letters or digits, starting with a letter (like WEB)."
@@ -340,9 +344,19 @@ class Tracker:
             owner = self.access.owner() if self.me() == "me" else self.me()
         p = self.db.insert_project(key, name, (description or "")[:5000],
                                    self._statuses(statuses) if statuses else DEFAULT_STATUSES,
-                                   owner=owner, personal=personal)  # fmt: skip
+                                   owner=owner, personal=personal, kind=kind)  # fmt: skip
         self._changed("project", "created", p, by)
         return p
+
+    def _free_key(self, name: str) -> str:
+        """A key made from a name ("Groceries" → GROC, then GROC2 …), for lists made without one."""
+        letters = re.sub(r"[^A-Z0-9]", "", (name or "").upper()).lstrip("0123456789")
+        stem = (letters[:4] or "LIST").ljust(2, "X")
+        key, n = stem, 1
+        while self.db.project(key):
+            n += 1
+            key = f"{stem}{n}"
+        return key
 
     def _statuses(self, statuses) -> list[dict]:
         if not isinstance(statuses, list) or not statuses:
@@ -372,7 +386,7 @@ class Tracker:
         return out
 
     def update_project(self, ref: str, fields: dict, by: str = "you") -> dict:
-        owners = {"name", "description", "archived"} & {
+        owners = {"name", "description", "archived", "kind"} & {
             k for k, v in fields.items() if v is not None
         }
         p = self.project(ref, "owner" if owners else "editor")
@@ -397,6 +411,10 @@ class Tracker:
                 change["github"] = clean_sources(fields["github"])
             except GitHubError as exc:
                 raise TrackerError(str(exc)) from None
+        if fields.get("kind") is not None:
+            if fields["kind"] not in KINDS:
+                raise TrackerError('kind is "list" or "project".')
+            change["kind"] = fields["kind"]
         if fields.get("archived") is not None:
             change["archived_at"] = time.time() if fields["archived"] else None
         if fields.get("board") is not None:

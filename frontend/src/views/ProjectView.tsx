@@ -20,7 +20,7 @@ type Tab = "board" | "list" | "backlog" | "calendar" | "timeline" | "notes" | "s
 type Props = {
   api: Api;
   projectKey: string;
-  tab: Tab;
+  tab?: Tab;
   noteId?: string;
   go: (r: Route) => void;
   onError: (e: unknown) => void;
@@ -30,7 +30,7 @@ type Props = {
 };
 
 /** One project: a board by status, a backlog with sprints, its notes and its settings. */
-export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTask, onProjectChanged, version }: Props) {
+export function ProjectView({ api, projectKey, tab: asked, noteId, go, onError, openTask, onProjectChanged, version }: Props) {
   const calendarOn = useFeature("calendar");
   const notesOn = useFeature("notes");
   const [project, setProject] = useState<(Project & { sprints: Sprint[]; watching?: boolean; shared?: boolean }) | null>(null);
@@ -66,6 +66,8 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
   }, [tasks, query, assignee]);
 
   if (!project || !tasks) return <div className="page muted">Loading…</div>;
+  const isList = project.kind === "list";
+  const tab: Tab = asked ?? (isList ? "list" : "board");
 
   const tabLink = (t: Tab, icon: Parameters<typeof Icon>[0]["name"], label: string) => (
     <button className={tab === t ? "active" : ""} onClick={() => go({ view: "project", key: project.key, tab: t })}>
@@ -77,7 +79,13 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
     <div className="project-page">
       <header className="project-head">
         <div className="project-title">
-          <span className="project-key">{project.key}</span>
+          {isList ? (
+            <span className="project-key" title={`A list (key ${project.key})`}>
+              <Icon name="listBullet" size={14} />
+            </span>
+          ) : (
+            <span className="project-key">{project.key}</span>
+          )}
           <h1>{project.name}</h1>
           {project.role && project.role !== "owner" && (
             <span className="role-badge" title={`${person(project.owner ?? "")}'s project`}>
@@ -88,11 +96,20 @@ export function ProjectView({ api, projectKey, tab, noteId, go, onError, openTas
           {project.role !== "guest" && <ShareButton api={api} type="project" target={project.key} shared={project.shared} onError={onError} />}
         </div>
         <nav className="tabs" aria-label="Project views">
-          {tabLink("board", "board", "Board")}
-          {tabLink("list", "listBullet", "List")}
-          {tabLink("backlog", "listTask", "Backlog")}
+          {isList ? (
+            <>
+              {tabLink("list", "listBullet", "List")}
+              {tabLink("board", "board", "Board")}
+            </>
+          ) : (
+            <>
+              {tabLink("board", "board", "Board")}
+              {tabLink("list", "listBullet", "List")}
+              {tabLink("backlog", "listTask", "Backlog")}
+            </>
+          )}
           {calendarOn && tabLink("calendar", "calendar", "Calendar")}
-          {tabLink("timeline", "timeline", "Timeline")}
+          {!isList && tabLink("timeline", "timeline", "Timeline")}
           {notesOn && tabLink("notes", "note", "Notes")}
           {(project.role === "owner" || project.role === "editor" || !project.role) && tabLink("settings", "settings", "Settings")}
         </nav>
@@ -413,6 +430,17 @@ function ProjectSettings({ api, project, onError, onSaved, go }: {
   );
   const [github, setGithub] = useState((project.github ?? []).join(", "));
   const [saved, setSaved] = useState(false);
+  const isList = project.kind === "list";
+
+  async function switchKind() {
+    try {
+      await api.updateProject(project.key, { kind: isList ? "project" : "list" });
+      onSaved();
+      go({ view: "project", key: project.key });
+    } catch (e) {
+      onError(e);
+    }
+  }
 
   async function save() {
     try {
@@ -421,7 +449,7 @@ function ProjectSettings({ api, project, onError, onSaved, go }: {
         options: f.type === "select" ? (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) : undefined,
       }));
       const repos = github.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
-      await api.updateProject(project.key, { name, description, statuses, fields: defs, github: repos });
+      await api.updateProject(project.key, isList ? { name, description, fields: defs } : { name, description, statuses, fields: defs, github: repos });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
       onSaved();
@@ -450,8 +478,21 @@ function ProjectSettings({ api, project, onError, onSaved, go }: {
           <span className="field-label">Description</span>
           <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
-        <p className="muted small">The key {project.key} is part of every task's name ({project.key}-1), so it can't change.</p>
+        {!isList && <p className="muted small">The key {project.key} is part of every task's name ({project.key}-1), so it can't change.</p>}
       </section>
+      <section className="card setting">
+        <h2>{isList ? "This is a list" : "This is a project"}</h2>
+        <p className="muted small">
+          {isList
+            ? "Turn it into a project for statuses, a board with columns, sprints, story points and a timeline. Nothing is lost."
+            : "Turn it into a list for a plain to-do list: tick things off and drag them in order. Its statuses, sprints and points are kept and come back if you make it a project again."}
+        </p>
+        <button className="secondary" onClick={() => void switchKind()}>
+          <Icon name={isList ? "board" : "listBullet"} /> {isList ? "Turn into a project" : "Turn into a list"}
+        </button>
+      </section>
+      {!isList && (
+      <>
       <section className="card setting">
         <h2>GitHub</h2>
         <p className="muted small">
@@ -488,9 +529,11 @@ function ProjectSettings({ api, project, onError, onSaved, go }: {
           <Icon name="plus" size={14} /> Add a status
         </button>
       </section>
+      </>
+      )}
       <section className="card setting">
         <h2>Custom fields</h2>
-        <p className="muted small">Extra details every task in {project.key} can have (customer, environment, deal size...). Tick "card" to show it on the board.</p>
+        <p className="muted small">Extra details every task in {project.name} can have (customer, environment, deal size...). Tick "card" to show it on the board.</p>
         <ul className="status-edit">
           {fields.map((f, i) => {
             const set = (patch: Partial<FieldDef & { optionsText: string }>) => setFields((x) => x.map((y, j) => (j === i ? { ...y, ...patch } : y)));
@@ -538,7 +581,7 @@ function ProjectSettings({ api, project, onError, onSaved, go }: {
             }
           }}
         >
-          Archive project
+          {isList ? "Archive list" : "Archive project"}
         </button>
       </div>
     </div>

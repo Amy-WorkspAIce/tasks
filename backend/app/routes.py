@@ -289,7 +289,8 @@ async def system(request: Request) -> dict:
 
 
 class NewProject(BaseModel):
-    key: str = Field(max_length=10)
+    key: str = Field(default="", max_length=10)
+    kind: str = "project"
     name: str = Field(default="", max_length=120)
     description: str = Field(default="", max_length=5000)
     statuses: list[dict | str] | None = None
@@ -303,6 +304,7 @@ class ProjectPatch(BaseModel):
     github: list[str] | str | None = None
     archived: bool | None = None
     board: dict | None = None
+    kind: str | None = None
 
 
 class BoardSettingsIn(BaseModel):
@@ -332,7 +334,7 @@ async def projects(request: Request, archived: bool = False) -> list[dict]:
 @router.post("/projects", status_code=201)
 async def create_project(request: Request, body: NewProject) -> dict:
     return _run(_t(request).create_project, body.key, body.name, body.description, body.statuses,
-                by=_by(request))  # fmt: skip
+                by=_by(request), kind=body.kind)  # fmt: skip
 
 
 @router.get("/projects/{ref}")

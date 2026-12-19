@@ -20,7 +20,7 @@ def get(client, path):
 
 def test_default_project_and_key(client):
     ps = get(client, "/api/projects").json()
-    assert [(p["key"], p["name"]) for p in ps] == [("ME", "My tasks")]
+    assert [(p["key"], p["name"]) for p in ps] == [("ME", "Inbox")]
     assert [s["name"] for s in ps[0]["statuses"]] == ["To do", "In progress", "In review", "Done"]
     assert client.get("/api/projects").status_code == 401
 

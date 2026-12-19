@@ -232,7 +232,10 @@ def tools(tracker: Tracker) -> list[McpTool]:
             open_count = len(tracker.list_tasks(project=p["id"], include_done=False, limit=5000))
             active = next((s for s in db.sprints(p["id"]) if s["state"] == "active"), None)
             statuses = " → ".join(s["name"] for s in p["statuses"])
-            line_ = f"- {p['key']}: {p['name']} — {open_count} open; statuses {statuses}"
+            if p.get("kind") == "list":
+                line_ = f"- {p['key']}: {p['name']} (a list) — {open_count} open"
+            else:
+                line_ = f"- {p['key']}: {p['name']} — {open_count} open; statuses {statuses}"
             if active:
                 line_ += f'; active sprint "{active["name"]}" (ends {active["end"] or "?"})'
             if p.get("fields"):
@@ -246,8 +249,12 @@ def tools(tracker: Tracker) -> list[McpTool]:
         return "\n".join(out)
 
     async def create_project(args: dict) -> str:
+        kind = str(args.get("kind") or "project")
         p = run(tracker.create_project, str(args.get("key") or ""), str(args.get("name") or ""),
-                str(args.get("description") or ""), args.get("statuses"), by="amy")  # fmt: skip
+                str(args.get("description") or ""), args.get("statuses"), by="amy",
+                kind=kind)  # fmt: skip
+        if p["kind"] == "list":
+            return f"Created the list {p['name']} (key {p['key']})."
         return f"Created project {p['key']} ({p['name']}), statuses: " + ", ".join(
             s["name"] for s in p["statuses"]
         )
@@ -267,9 +274,11 @@ def tools(tracker: Tracker) -> list[McpTool]:
         return f'Created automation "{r["name"]}" (id {r["id"]}).'
 
     async def update_project(args: dict) -> str:
-        fields = {k: args[k] for k in ("name", "description", "statuses", "board") if k in args}
+        fields = {
+            k: args[k] for k in ("name", "description", "statuses", "board", "kind") if k in args
+        }
         p = run(tracker.update_project, str(args.get("project") or ""), fields, by="amy")
-        out = f"Updated project {p['key']} ({p['name']})"
+        out = f"Updated {'list' if p['kind'] == 'list' else 'project'} {p['key']} ({p['name']})"
         if p.get("board"):
             hidden = [s["name"] for s in p["statuses"] if s["id"] in p["board"].get("hidden", [])]
             out += f"; board default: {p['board']}" + (
@@ -796,19 +805,26 @@ def tools(tracker: Tracker) -> list[McpTool]:
         McpTool("my_day", "My day", "What's overdue, due today, in progress and coming up this week, "
                 "for the user (or for 'amy').", my_day,
                 {"assignee": {"type": "string", "description": "me (default) or amy"}}, read_only=True),
-        McpTool("list_projects", "List projects", "Projects with their keys, statuses, open task "
-                "counts and active sprint.", list_projects, read_only=True),
-        McpTool("create_project", "Create a project", "Create a project. statuses default to To do → "
-                "In progress → In review → Done.", create_project,
+        McpTool("list_projects", "List projects", "Lists and projects with their keys, statuses, "
+                "open task counts and active sprint. A list (groceries, errands) is a plain "
+                "to-do list; a project has statuses, a board and sprints.", list_projects,
+                read_only=True),
+        McpTool("create_project", "Create a list or project", "Create a list (kind list: a plain "
+                "to-do list, like Groceries) or a project (kind project, the default: statuses, "
+                "board, sprints). statuses default to To do → In progress → In review → Done. "
+                "Lists don't need a key; one is made from the name.", create_project,
                 {"key": {"type": "string", "description": "2-10 letters/digits, like WEB"},
                  "name": {"type": "string"}, "description": {"type": "string"},
-                 "statuses": {"type": "array", "items": {"type": "string"}}}, ["key", "name"]),
-        McpTool("update_project", "Change a project", "Rename a project, change its statuses, or "
+                 "kind": {"type": "string", "enum": ["list", "project"]},
+                 "statuses": {"type": "array", "items": {"type": "string"}}}, ["name"]),
+        McpTool("update_project", "Change a project", "Rename a list or project, turn one into the "
+                "other (kind: list or project; nothing is lost), change its statuses, or "
                 "set its board's default view (board: {hidden: [column names], group, sort, "
                 "done_days, compact, card_hide, blocked_column}). Each person can still keep their own view.",
                 update_project,
                 {"project": {"type": "string", "description": "Project key"},
                  "name": {"type": "string"}, "description": {"type": "string"},
+                 "kind": {"type": "string", "enum": ["list", "project"]},
                  "statuses": {"type": "array", "items": {"type": "string"}},
                  "board": {"type": "object", "description": "hidden: column names to leave off "
                            "the board (e.g. [\"Done\"]); group: none/epic/assignee/priority/type/"

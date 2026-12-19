@@ -215,7 +215,7 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
             <Assignee a={t.assignee} />
           </span>
           <button className="list-open" data-no-drag title={`Open ${t.key}`} aria-label={`Open ${t.title}`} onClick={() => openTask(t.key)}>
-            <span className="task-key">{t.key}</span>
+            {project.kind !== "list" && <span className="task-key">{t.key}</span>}
             <Icon name="chevronRight" size={14} />
           </button>
         </div>

@@ -150,8 +150,8 @@ export class Api {
 
   projects = (archived = false) => this.request<Project[]>(`/api/projects${archived ? "?archived=true" : ""}`);
   project = (key: string) => this.request<Project & { sprints: Sprint[]; watching?: boolean; shared?: boolean }>(`/api/projects/${key}`);
-  createProject = (body: { key: string; name: string; description?: string }) => this.send<Project>("POST", "/api/projects", body);
-  updateProject = (key: string, body: Partial<{ name: string; description: string; statuses: Status[]; fields: FieldDef[]; github: string[]; archived: boolean }>) =>
+  createProject = (body: { key: string; name: string; description?: string; kind?: ProjectKind }) => this.send<Project>("POST", "/api/projects", body);
+  updateProject = (key: string, body: Partial<{ name: string; description: string; statuses: Status[]; fields: FieldDef[]; github: string[]; archived: boolean; kind: ProjectKind }>) =>
     this.send<Project>("PATCH", `/api/projects/${key}`, body);
   boardSettings = (key: string) => this.request<BoardView>(`/api/projects/${key}/board-settings`);
   setBoardSettings = (key: string, settings: Partial<BoardSettings> | null, which: "mine" | "default" = "mine") =>
@@ -346,9 +346,11 @@ export type Status = { id: string; name: string; category: "todo" | "doing" | "d
 /** The board's Blocked column: tasks waiting on another task or on something written in blocked_reason. */
 export type Column = { id: string; name: string; category: Status["category"] | "blocked" };
 
+export type ProjectKind = "list" | "project";
 export type Project = {
   id: string;
   key: string;
+  kind: ProjectKind;
   name: string;
   description: string;
   statuses: Status[];
@@ -456,6 +458,7 @@ export type Task = {
   key: string;
   project_id: string;
   project_key: string;
+  project_kind?: ProjectKind;
   number: number;
   title: string;
   description: string;
