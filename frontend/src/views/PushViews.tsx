@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ago, isMe, whoDid, type Api, type AppNotification, type Delivery, type Project, type PushEvent, type Webhook } from "../api";
 import { Icon } from "../icons";
+import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 /** One line describing an event: "Amy moved WEB-3 to In review", or for a list "Sam finished "Milk" in Groceries". */
 export function describe(e: PushEvent): string {
@@ -471,7 +472,7 @@ function WebhookDetails({ api, hook, onChanged, onSecret }: { api: Api; hook: We
         >
           New secret
         </button>
-        <button className="link danger" disabled={busy} onClick={() => confirm(`Delete the webhook ${hook.name}?`) && void act(() => api.deleteWebhook(hook.id))}>
+        <button className="link danger" disabled={busy} onClick={async () => (await confirmDialog({ title: `Delete the webhook ${hook.name}?`, ok: "Delete", danger: true })) && void act(() => api.deleteWebhook(hook.id))}>
           <Icon name="trash" /> Delete
         </button>
       </div>

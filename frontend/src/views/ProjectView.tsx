@@ -13,7 +13,8 @@ import { Burndown } from "../Burndown";
 import { Markdown, QuickAdd, TaskRow } from "../components";
 import { Icon } from "../icons";
 import { NotesView } from "./NotesView";
-import { useFeature } from "../suite/theme";
+import { useFeature } from "@amy-workspaice/suite/theme";
+import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 type Tab = "board" | "list" | "backlog" | "calendar" | "timeline" | "notes" | "settings";
 
@@ -232,7 +233,7 @@ function Backlog({ api, project, tasks, onError, openTask, reload }: {
     const open = tasks.filter((t) => t.sprint_id === s.id && !doneIds.has(t.status)).length;
     const next = project.sprints.find((x) => x.state === "planned" && x.id !== s.id);
     const where = next ? `"${next.name}"` : "the backlog";
-    if (!confirm(`Complete ${s.name}?${open ? ` Its ${open} unfinished task(s) move to ${where}.` : ""}`)) return;
+    if (!(await confirmDialog({ title: `Complete ${s.name}?`, text: open ? `Its ${open} unfinished task(s) move to ${where}.` : undefined, ok: "Complete sprint" }))) return;
     await act(() => api.updateSprint(s.id, { state: "closed", move_open_to: next?.id ?? "backlog" }));
   }
 
@@ -571,7 +572,7 @@ function ProjectSettings({ api, project, onError, onSaved, go }: {
         <button
           className="secondary danger"
           onClick={async () => {
-            if (!confirm(`Archive ${project.name}? It disappears from the sidebar; its tasks stay and Settings can bring it back.`)) return;
+            if (!(await confirmDialog({ title: `Archive ${project.name}?`, text: "It disappears from the sidebar; its tasks stay and Settings can bring it back.", ok: "Archive" }))) return;
             try {
               await api.updateProject(project.key, { archived: true });
               onSaved();

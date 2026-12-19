@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getPref, isMe, person, setPref, type Api, type BoardSettings, type BoardView, type CardPart, type Column, type FieldDef, type Project, type Sprint, type Task } from "../api";
 import { Assignee, Due, Marks, PRIORITIES, PriorityMark, TypeMark } from "../components";
-import { useDrag } from "../drag";
+import { useDrag } from "@amy-workspaice/suite/drag";
 import { Icon } from "../icons";
 
 export type GroupBy = "none" | "epic" | "assignee" | "priority" | "type" | "label";

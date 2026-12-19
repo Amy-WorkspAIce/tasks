@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { getPref, setPref, type Api, type AppSettings, type GitHubStatus, type SystemInfo } from "../api";
-import { SuiteThemeNote, useSuiteTheme } from "../suite/theme";
+import { SuiteThemeNote, useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { JiraImport } from "./JiraImport";
 import { PushSettings } from "./PushViews";
 import { ServiceKeys } from "./ServiceKeys";
+import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 type Theme = "dark" | "light" | "system";
 
@@ -261,7 +262,7 @@ function GitHubSettings({ api }: { api: Api }) {
           Connected{status.login ? ` as ${status.login}` : ""}
           {status.source === "env" ? " (set by AMY_GITHUB_TOKEN)" : ""}.{" "}
           {status.source !== "env" && (
-            <button className="link small danger" disabled={busy} onClick={() => confirm("Remove the GitHub token?") && void act(api.clearGithubToken)}>
+            <button className="link small danger" disabled={busy} onClick={async () => (await confirmDialog({ title: "Remove the GitHub token?", ok: "Remove", danger: true })) && void act(api.clearGithubToken)}>
               Remove
             </button>
           )}

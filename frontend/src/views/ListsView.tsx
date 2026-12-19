@@ -3,6 +3,7 @@ import type { Route } from "../App";
 import { ago, type Api, type NoteSummary, type Project, type Task } from "../api";
 import { statusOf, TaskRow } from "../components";
 import { Icon } from "../icons";
+import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 /** Deleted tasks and notes: restore them, or delete them for good. */
 export function TrashView({ api, onError, version }: { api: Api; onError: (e: unknown) => void; version: number }) {
@@ -44,7 +45,7 @@ export function TrashView({ api, onError, version }: { api: Api; onError: (e: un
                   <button className="link small" onClick={() => void act(() => api.restoreTask(t.id))}>
                     Restore
                   </button>
-                  <button className="link small danger" onClick={() => confirm(`Delete ${t.key} for good?`) && void act(() => api.purgeTask(t.id))}>
+                  <button className="link small danger" onClick={async () => (await confirmDialog({ title: `Delete ${t.key} for good?`, text: "It can't be brought back.", ok: "Delete forever", danger: true })) && void act(() => api.purgeTask(t.id))}>
                     Delete forever
                   </button>
                 </span>
@@ -69,7 +70,7 @@ export function TrashView({ api, onError, version }: { api: Api; onError: (e: un
                   <button className="link small" onClick={() => void act(() => api.restoreNote(n.id))}>
                     Restore
                   </button>
-                  <button className="link small danger" onClick={() => confirm(`Delete "${n.title}" for good?`) && void act(() => api.purgeNote(n.id))}>
+                  <button className="link small danger" onClick={async () => (await confirmDialog({ title: `Delete "${n.title}" for good?`, text: "It can't be brought back.", ok: "Delete forever", danger: true })) && void act(() => api.purgeNote(n.id))}>
                     Delete forever
                   </button>
                 </span>

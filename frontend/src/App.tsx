@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Api, AuthError, CLIENT, getApiKey, hm, isMe, person, setApiKey, setCurrentUser, type Me, type Project, type ListTemplate, type RunningTimer, type SavedFilter } from "./api";
-import { useFeature, useSuiteTheme } from "./suite/theme";
+import { DialogHost } from "@amy-workspaice/suite/dialog";
+import { useFeature, useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { follow } from "./events";
 import { Icon } from "./icons";
 import { SearchView, TrashView } from "./views/ListsView";
@@ -220,6 +221,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
 
   return (
     <div className="shell">
+      <DialogHost />
       <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
         <div className="brand">
           <Logo />

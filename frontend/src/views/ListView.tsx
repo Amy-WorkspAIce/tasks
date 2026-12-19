@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isMe, person, type Api, type Project, type Task } from "../api";
 import { Assignee, Due, Marks, PriorityMark, QuickAdd, TypeMark } from "../components";
-import { useDrag, type DropTarget } from "../drag";
+import { useDrag, type DropTarget } from "@amy-workspaice/suite/drag";
 import { Icon } from "../icons";
 
 type Props = {

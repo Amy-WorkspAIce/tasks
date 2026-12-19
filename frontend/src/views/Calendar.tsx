@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { localToday, type Api, type Project, type Sprint, type Task } from "../api";
 import { PriorityMark } from "../components";
-import { useDrag } from "../drag";
+import { useDrag } from "@amy-workspaice/suite/drag";
 import { Icon } from "../icons";
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

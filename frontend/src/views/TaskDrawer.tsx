@@ -4,7 +4,8 @@ import { ShareButton } from "./ShareViews";
 import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type RelationKind, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
 import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark, TypeMark } from "../components";
 import { Icon } from "../icons";
-import { useFeature } from "../suite/theme";
+import { useFeature } from "@amy-workspaice/suite/theme";
+import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 type Props = {
   api: Api;
@@ -1278,7 +1279,7 @@ function Attachments({
   }
 
   async function remove(a: Attachment) {
-    if (!confirm(`Remove ${a.name}?`)) return;
+    if (!(await confirmDialog({ title: `Remove ${a.name}?`, ok: "Remove", danger: true }))) return;
     try {
       await api.deleteAttachment(task.key, a.id);
       await reload();

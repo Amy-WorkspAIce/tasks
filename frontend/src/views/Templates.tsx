@@ -15,6 +15,7 @@ import {
   Api as ApiClient,
 } from "../api";
 import { Icon } from "../icons";
+import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 const KINDS: [QuestionKind, string][] = [
   ["short", "Short answer"],
@@ -302,7 +303,7 @@ function TemplateEditor({ api, project, template, onError, onClose, onSaved, onD
               <button className="link small" onClick={() => void navigator.clipboard.writeText(formLink(t))}>
                 Copy link
               </button>{" "}
-              <button className="link small" onClick={() => confirm("Make a new link? The old one stops working.") && void save({ new_link: true })}>
+              <button className="link small" onClick={async () => (await confirmDialog({ title: "Make a new link?", text: "The old one stops working.", ok: "New link" })) && void save({ new_link: true })}>
                 New link
               </button>
             </p>
@@ -323,7 +324,7 @@ function TemplateEditor({ api, project, template, onError, onClose, onSaved, onD
         <button
           className="secondary danger"
           onClick={async () => {
-            if (!confirm(`Delete the template ${t.name}? Its form stops working; tasks made from it stay.`)) return;
+            if (!(await confirmDialog({ title: `Delete the template ${t.name}?`, text: "Its form stops working; tasks made from it stay.", ok: "Delete", danger: true }))) return;
             try {
               await api.deleteTemplate(t.id);
               onDeleted();

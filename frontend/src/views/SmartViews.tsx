@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FILTER_COLORS, FILTER_GROUPS, FILTER_SORTS, localToday, type Api, type FilterGroup, type FilterSort, type FindResult, type Project, type SavedFilter, type SmartView, type Task, type UpcomingItem } from "../api";
 import { statusOf, TaskRow } from "../components";
-import { useDrag } from "../drag";
+import { useDrag } from "@amy-workspaice/suite/drag";
 import { Icon } from "../icons";
 
 type Base = {
