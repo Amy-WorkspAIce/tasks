@@ -126,7 +126,8 @@ def test_hub_service_accounts(client):
     project(c, "OTHER")
     key = "amy_" + secrets.token_urlsafe(32)
     body = {"name": "Claude", "key_hash": hashlib.sha256(key.encode()).hexdigest(),
-            "grants": {"projects": ["AMY", "NOPE"], "role": "editor"}}  # fmt: skip
+            "grants": {"projects": ["AMY", "NOPE"], "role": "editor",
+                       "scopes": ["tasks:read", "tasks:write"]}}  # fmt: skip
     r = c.put("/api/service-keys/hub/abc123", json=body, headers=AUTH)
     assert r.status_code == 200, r.text
     assert r.json()["notes"] == ["No project NOPE in Tasks yet: Claude may create it"]
@@ -143,7 +144,10 @@ def test_hub_service_accounts(client):
     assert c.delete("/api/service-keys/hub-abc123", headers=AUTH).status_code == 400
 
     new = "amy_" + secrets.token_urlsafe(32)
-    again = body | {"key_hash": hashlib.sha256(new.encode()).hexdigest(), "grants": {}}
+    again = body | {
+        "key_hash": hashlib.sha256(new.encode()).hexdigest(),
+        "grants": {"scopes": ["tasks:read"]},
+    }
     c.put("/api/service-keys/hub/abc123", json=again, headers=AUTH)
     assert c.get("/api/me", headers=bot).status_code == 401
     assert [p["key"] for p in c.get("/api/projects", headers=bearer(new)).json()] == ["AMY"]

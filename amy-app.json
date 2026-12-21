@@ -68,67 +68,78 @@
       "id": "tasks:read",
       "label": "Read tasks",
       "description": "Projects, tasks, comments, sprints, time, search",
-      "write": false
+      "write": false,
+      "admin": false
     },
     {
       "id": "notes:read",
       "label": "Read notes",
       "description": "Notes and their history",
-      "write": false
+      "write": false,
+      "admin": false
     },
     {
       "id": "activity:read",
       "label": "Read activity",
       "description": "Activity, live changes, notifications",
-      "write": false
+      "write": false,
+      "admin": false
     },
     {
       "id": "tasks:write",
       "label": "Change tasks",
       "description": "Create, edit, move, complete, comment, log time",
-      "write": true
+      "write": true,
+      "admin": false
     },
     {
       "id": "notes:write",
       "label": "Change notes",
       "description": "Create, edit and delete notes",
-      "write": true
+      "write": true,
+      "admin": false
     },
     {
       "id": "attachments:write",
       "label": "Add attachments",
       "description": "Attach files to tasks, remove them",
-      "write": true
+      "write": true,
+      "admin": false
     },
     {
       "id": "sprints:write",
       "label": "Change sprints",
       "description": "Plan, start and finish sprints",
-      "write": true
+      "write": true,
+      "admin": false
     },
     {
       "id": "webhooks:write",
       "label": "Manage webhooks",
       "description": "See, add and remove webhooks",
-      "write": true
+      "write": true,
+      "admin": false
     },
     {
       "id": "projects:admin",
       "label": "Manage projects",
       "description": "Create projects, change their settings, share them, import from Jira",
-      "write": true
+      "write": true,
+      "admin": true
     },
     {
       "id": "ai:use",
       "label": "Use writing help",
       "description": "Break down, describe and plan with AI",
-      "write": true
+      "write": true,
+      "admin": false
     },
     {
       "id": "forms:answer",
       "label": "Answer forms",
       "description": "Open and send members-only intake forms",
-      "write": true
+      "write": true,
+      "admin": false
     }
   ],
   "grant_items": {

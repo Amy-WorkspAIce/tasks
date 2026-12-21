@@ -8,6 +8,10 @@ plans, updates and checks off your work. Everything Amy changes shows in the tas
 
 ## Bots that work for someone (v0.28)
 
+- **No scopes, no access** (AMY-129): a hub service account may only do what its scopes list. A
+  grant from an Admin Dashboard too old to send scopes may do nothing (a 403 asks to update the
+  Admin Dashboard), and a key given only a role gets least privilege: a viewer reads, an editor
+  reads and writes, never `projects:admin`.
 - **A bot makes only what its grant names** (AMY-182): a hub service account may create a
   project or list only if its Tasks grant names the key, even before it exists
   (`amy.py request --app tasks:SBE:editor`); anything else is refused, naming the grant to add.

@@ -81,6 +81,19 @@ def test_hub_accounts_get_scopes(client):
     key2 = "amy_" + "y" * 40
     old = {"name": "oldbot", "key_hash": hashlib.sha256(key2.encode()).hexdigest(),
            "grants": {"projects": ["AMY"], "role": "viewer"}}  # fmt: skip
-    c.put("/api/service-keys/hub/h2", json=old, headers=AUTH)
-    me = c.get("/api/service-accounts/me", headers=bearer(key2)).json()
-    assert me["scopes"] == sorted(SCOPES.reads())
+    r = c.put("/api/service-keys/hub/h2", json=old, headers=AUTH)
+    assert "update the Admin Dashboard" in r.json()["notes"][-1]
+    r = c.get("/api/tasks?project=AMY", headers=bearer(key2))
+    assert r.status_code == 403 and "AMY-129" in r.json()["detail"]
+
+
+def test_amy_129_role_only_keys_get_least_privilege(client):
+    c = client
+    project(c, "OPS")
+    r = c.post("/api/service-keys", json={"name": "CI", "projects": ["OPS"], "role": "editor"},
+               headers=AUTH)  # fmt: skip
+    assert r.status_code == 201, r.text
+    scopes = r.json()["scopes"]
+    assert "tasks:write" in scopes and "projects:admin" not in scopes
+    r = c.post("/api/projects", json={"key": "NEW", "name": "New"}, headers=bearer(r.json()["key"]))
+    assert r.status_code == 403 and "projects:admin" in r.json()["detail"]

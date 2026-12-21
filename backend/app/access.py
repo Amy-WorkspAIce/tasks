@@ -39,6 +39,7 @@ from amy_common.identity import (  # noqa: F401
     sign_token,
     use,
 )
+from amy_common.scopes import OLD_GRANT
 
 from app.db import Database
 
@@ -119,10 +120,11 @@ class Access:
         return self.id.service_key(token)
 
     def default_scopes(self, role: str) -> list[str] | None:
-        """A bot's scopes from its role: viewer reads; editor reads and writes."""
+        """A bot's scopes from its role, least privilege (AMY-129): viewer reads; editor reads
+        and writes, never projects:admin (an admin ticks that on purpose)."""
         if self.scopes is None:
             return None
-        return self.scopes.reads() if role == "viewer" else self.scopes.ids()
+        return self.scopes.for_role(role)
 
     def _scope_older_keys(self) -> None:
         """Keys from before scopes (0.16) get them from their role, once."""
@@ -206,7 +208,7 @@ class Access:
         """Add or update a service account pushed by the hub. ``grants`` may hold
         ``{"projects": [keys], "role": "viewer"|"editor"}``: it then replaces the projects the
         bot can use (without it, what was set here stays), and ``{"scopes": [...]}``: what it
-        may do (without it, the scopes of its role). A named project that doesn't exist yet is
+        may do (without it, nothing: an Admin Dashboard from before scopes, AMY-129). A named project that doesn't exist yet is
         one the bot may create. ``sponsor`` is the hub person it works for (AMY-183). Returns
         notes for the hub."""
         row = self.id.put_hub_account(hub_id, name, key_hash)
@@ -219,8 +221,10 @@ class Access:
             have, unknown = self.scopes.known(grants.get("scopes") or [])
             notes += [f"Tasks has no scope {s}" for s in unknown]
             self.id.set_scopes(row["id"], have)
-        elif self.id.scopes_of(row["id"]) is None:
-            self.id.set_scopes(row["id"], self.default_scopes(role))
+        else:
+            self.id.set_scopes(row["id"], [OLD_GRANT])
+            notes.append("Tasks: the grant has no scopes, so it may do nothing; update the "
+                         "Admin Dashboard")  # fmt: skip
         named = grants.get("projects") if "projects" in grants else None
         self.id.set_bot_grant(name, named, role, sponsor)
         if "projects" in grants:
