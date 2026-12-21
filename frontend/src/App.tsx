@@ -153,9 +153,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
               if (e.key) openTask(e.key);
             };
           }
-        } catch {
-          // Notifications unavailable: the toast and the bell are enough.
-        }
+        } catch {}
         return;
       }
       if (e.kind === "reminder" && e.key) {
@@ -168,9 +166,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
               openTask(e.key!);
             };
           }
-        } catch {
-          // Notifications unavailable (insecure origin or blocked): the toast is enough.
-        }
+        } catch {}
         return;
       }
       setVersion((v) => v + 1);

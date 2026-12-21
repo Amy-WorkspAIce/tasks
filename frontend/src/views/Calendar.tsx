@@ -13,9 +13,7 @@ function weekStart(): number {
     const loc = new Intl.Locale(navigator.language) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
     const first = (loc.getWeekInfo?.() ?? loc.weekInfo)?.firstDay;
     if (first) return first % 7;
-  } catch {
-    // older browsers
-  }
+  } catch {}
   return 0;
 }
 
