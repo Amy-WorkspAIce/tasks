@@ -21,6 +21,7 @@ SCOPES = ScopeMap(
             "Create projects, change their settings, share them, import from Jira",
         ),  # fmt: skip
         Scope("ai:use", "Use writing help", "Break down, describe and plan with AI"),
+        Scope("forms:answer", "Answer forms", "Open and send members-only intake forms"),
     ],
     [
         ("* /api/service-keys*", NEVER),
@@ -55,6 +56,8 @@ SCOPES = ScopeMap(
         ("GET /api/shares/*", "tasks:read"),
         ("* /api/shares/*", "projects:admin"),
         ("* /api/import/*", "projects:admin"),
+        ("GET /api/forms/*", "forms:answer"),
+        ("POST /api/forms/*", "forms:answer"),
         ("* /api/forms*", "projects:admin"),
         ("GET /api/templates*", "tasks:read"),
         ("POST /api/templates/*/tasks", "tasks:write"),

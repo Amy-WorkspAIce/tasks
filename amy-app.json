@@ -123,6 +123,16 @@
       "label": "Use writing help",
       "description": "Break down, describe and plan with AI",
       "write": true
+    },
+    {
+      "id": "forms:answer",
+      "label": "Answer forms",
+      "description": "Open and send members-only intake forms",
+      "write": true
     }
-  ]
+  ],
+  "grant_items": {
+    "key": "projects",
+    "label": "Projects"
+  }
 }

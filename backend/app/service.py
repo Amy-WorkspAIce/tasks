@@ -340,14 +340,19 @@ class Tracker:
             )
         if self.db.project(key):
             raise TrackerError(f"There is already a project with the key {key}.")
+        if self.access is not None:
+            from app.access import current
+
+            self.access.id.bot_may_create(current(), key, "project")
         name = (name or "").strip()[:120] or key
         if owner is None and self.access is not None:
             owner = self.access.owner() if self.me() == "me" else self.me()
         p = self.db.insert_project(key, name, (description or "")[:5000],
                                    self._statuses(statuses) if statuses else DEFAULT_STATUSES,
                                    owner=owner, personal=personal, kind=kind)  # fmt: skip
+        shared = self.access.made("project", p) if self.access is not None else None
         self._changed("project", "created", p, by)
-        return p
+        return p | ({"shared_with": shared} if shared else {})
 
     def _free_key(self, name: str) -> str:
         """A key made from a name ("Groceries" → GROC, then GROC2 …), for lists made without one."""
@@ -1247,8 +1252,9 @@ class Tracker:
             by,
             owner=None if owner == "me" else owner,
         )
+        shared = self.access.made("note", n) if self.access is not None and not pid else None
         self._changed("note", "created", n, by, client)
-        return n
+        return n | ({"shared_with": shared} if shared else {})
 
     def update_note(self, ref: str, fields: dict, by: str = "you", client: str | None = None,
                     new_revision: bool = False) -> dict:  # fmt: skip

@@ -161,6 +161,7 @@ class HubAccount(BaseModel):
     name: str = Field(min_length=2, max_length=32)
     key_hash: str = Field(min_length=64, max_length=64)
     grants: dict = {}
+    sponsor: str | None = Field(default=None, max_length=60)
 
 
 def _hub_only(request: Request) -> None:
@@ -174,7 +175,7 @@ async def put_hub_account(request: Request, account_id: str, body: HubAccount) -
     ``grants`` ``{"projects": ["AMY"], "role": "editor"}`` sets which projects it can use."""
     _hub_only(request)
     notes = _run(_access(request).put_hub_account, account_id, body.name, body.key_hash,
-                 body.grants)  # fmt: skip
+                 body.grants, body.sponsor)  # fmt: skip
     return {"ok": True, "notes": notes}
 
 

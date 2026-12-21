@@ -200,11 +200,15 @@ class Access:
             self.share("project", p, row["name"], role, actor)
         return next(k for k in self.service_keys() if k["id"] == key_id)
 
-    def put_hub_account(self, hub_id: str, name: str, key_hash: str, grants: dict) -> list[str]:
+    def put_hub_account(
+        self, hub_id: str, name: str, key_hash: str, grants: dict, sponsor: str | None = None
+    ) -> list[str]:
         """Add or update a service account pushed by the hub. ``grants`` may hold
         ``{"projects": [keys], "role": "viewer"|"editor"}``: it then replaces the projects the
         bot can use (without it, what was set here stays), and ``{"scopes": [...]}``: what it
-        may do (without it, the scopes of its role). Returns notes for the hub."""
+        may do (without it, the scopes of its role). A named project that doesn't exist yet is
+        one the bot may create. ``sponsor`` is the hub person it works for (AMY-183). Returns
+        notes for the hub."""
         row = self.id.put_hub_account(hub_id, name, key_hash)
         name = row["name"]
         notes: list[str] = []
@@ -217,12 +221,14 @@ class Access:
             self.id.set_scopes(row["id"], have)
         elif self.id.scopes_of(row["id"]) is None:
             self.id.set_scopes(row["id"], self.default_scopes(role))
+        named = grants.get("projects") if "projects" in grants else None
+        self.id.set_bot_grant(name, named, role, sponsor)
         if "projects" in grants:
             wanted = []
             for ref in grants.get("projects") or []:
                 p = self.db.project(str(ref))
                 if p is None:
-                    notes.append(f"No project {ref} in Tasks")
+                    notes.append(f"No project {ref} in Tasks yet: {name} may create it")
                 else:
                     wanted.append(p)
             ids = {p["id"] for p in wanted}
@@ -430,6 +436,16 @@ class Access:
 
     def shares(self, item_type: str, item_id: str) -> list[dict]:
         return self.id.shares(item_type, item_id)
+
+    def made(self, item_type: str, item: dict) -> str | None:
+        """After a project or note is made: bots whose grant names a new project's key get it
+        at their role (AMY-182), and what a bot made is shared with the person it works for
+        (AMY-183). Returns who that was."""
+        if item_type == "project":
+            for name, role in self.id.bots_granted(item["key"]):
+                if not self.id.same(name, item.get("owner")):
+                    self.id.set_share("project", item["id"], name, role, "hub", item.get("owner"))
+        return self.id.share_bot_made(item_type, item["id"], current(), owner=item.get("owner"))
 
     def share(self, item_type: str, item: dict, username: str, role: str | None,
               actor: Actor | None = None) -> list[dict]:  # fmt: skip

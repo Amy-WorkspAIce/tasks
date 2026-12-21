@@ -6,6 +6,18 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
+## Bots that work for someone (v0.28)
+
+- **A bot makes only what its grant names** (AMY-182): a hub service account may create a
+  project or list only if its Tasks grant names the key, even before it exists
+  (`amy.py request --app tasks:SBE:editor`); anything else is refused, naming the grant to add.
+  A project someone makes later with that key is shared with the bot at its role.
+- **What a bot makes is shared with its sponsor** (AMY-183): the person who made or approved the
+  account in the hub gets editor on the projects and notes the bot creates (the install's owner
+  if there is none); the response says who (`shared_with`). The bot stays the owner.
+- **Answering forms has its own scope** (AMY-185): `forms:answer` opens and sends members-only
+  forms; managing them stays with `projects:admin`.
+
 ## Phones and customizing (v0.18)
 
 - **Phones:** the board shows one column at a time and snaps as you swipe; long project names
