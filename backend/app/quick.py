@@ -18,6 +18,9 @@ from app import recur
 PRIORITIES = {"urgent": "urgent", "high": "high", "medium": "medium", "med": "medium",
               "low": "low", "1": "urgent", "2": "high", "3": "medium", "4": "low"}  # fmt: skip
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+DUE_WEEKDAY = re.compile(
+    r"\b(?:due|by)(?:\s+on)?\s+(?:next\s+)?(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b", re.I
+)
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
 _WD = r"(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|urday)?"
@@ -176,6 +179,8 @@ def parse(text: str, today: dt.date | None = None, now: dt.datetime | None = Non
     due, rest = parse_start(rest, today, DUE)
     if due is None:
         due, rest = parse_date(rest, today)
+    if start and due and due < start and DUE_WEEKDAY.search(text):
+        due += dt.timedelta(days=7 * -(-(start - due).days // 7))
     if rule:
         out["repeat"] = rule
         due = due or recur.first_due(rule, today)
