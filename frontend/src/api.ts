@@ -110,7 +110,14 @@ export class Api {
   signOut = () => this.send<{ signed_out: boolean }>("POST", "/api/auth/sign-out");
 
   templates = (key: string) => this.request<Template[]>(`/api/projects/${key}/templates`);
-  timeline = (key: string, includeDone = true) => this.request<Timeline>(`/api/projects/${key}/timeline?include_done=${includeDone}`);
+  timeline = (key: string, includeDone = true, baseline = "") =>
+    this.request<Timeline>(`/api/projects/${key}/timeline?include_done=${includeDone}${baseline ? `&baseline=${encodeURIComponent(baseline)}` : ""}`);
+  baselines = (key: string) => this.request<BaselineInfo[]>(`/api/projects/${key}/baselines`);
+  saveBaseline = (key: string, name: string) => this.send<BaselineInfo>("POST", `/api/projects/${key}/baselines`, { name });
+  deleteBaseline = (key: string, id: string) => this.send<void>("DELETE", `/api/projects/${key}/baselines/${encodeURIComponent(id)}`);
+  pushDependents = (ref: string, dryRun = false) => this.send<PushResult>("POST", `/api/tasks/${encodeURIComponent(ref)}/push-dependents`, { dry_run: dryRun });
+  flow = (key: string, days = 90, type = "", label = "") =>
+    this.request<Flow>(`/api/projects/${key}/flow?days=${days}${type ? `&type=${encodeURIComponent(type)}` : ""}${label ? `&label=${encodeURIComponent(label)}` : ""}`);
   history = (key: string) => this.request<TaskHistory>(`/api/tasks/${encodeURIComponent(key)}/history`);
   automations = (key: string) => this.request<Automation[]>(`/api/projects/${key}/automations`);
   createAutomation = (key: string, body: AutomationInput) => this.send<Automation>("POST", `/api/projects/${key}/automations`, body);
@@ -165,7 +172,7 @@ export class Api {
   task = (ref: string) => this.request<TaskDetail>(`/api/tasks/${ref}`);
   createTask = (body: Partial<Task> & { project: string; title: string }) => this.send<Task>("POST", "/api/tasks", body);
   quickAdd = (text: string, project?: string) => this.send<Task>("POST", "/api/quick", { text, project });
-  updateTask = (ref: string, body: Partial<Task>) => this.send<TaskDetail>("PATCH", `/api/tasks/${ref}`, body);
+  updateTask = (ref: string, body: Partial<Task>) => this.send<TaskDetail & { would_push?: PushMove[] }>("PATCH", `/api/tasks/${ref}`, body);
   moveTask = (ref: string, status: string, after: string | null) => this.send<Task>("POST", `/api/tasks/${ref}/move`, { status, after });
   view = (name: SmartView["view"], who: "me" | "amy" = "me", days = 28) => this.request<SmartView>(`/api/views/${name}?who=${who}&days=${days}`);
   planTask = (ref: string, day: string | null, evening = false, after?: string) => this.send<Task>("PUT", `/api/tasks/${ref}/plan`, { day, evening, after });
@@ -403,6 +410,8 @@ export type ReviewItem = {
   due?: string | null;
   start?: string | null;
   project?: string | null;
+  blocked_since?: number | null;
+  blocked_reason?: string | null;
   someday?: boolean;
   kind?: string;
   open?: number;
@@ -444,13 +453,13 @@ export type Column = { id: string; name: string; category: Status["category"] | 
 
 export type ProjectKind = "list" | "project";
 export type TaskPlan = { day: string; evening: boolean } | null;
-export type TodayGroup = { id: "overdue" | "today" | "evening"; name: string; tasks: Task[] };
+export type TodayGroup = { id: "overdue" | "today" | "evening" | "blocked"; name: string; tasks: Task[] };
 export type UpcomingItem = { task: Task; kind: "due" | "start" | "repeat" };
 export type SmartView =
   | { view: "today"; today: string; groups: TodayGroup[] }
   | { view: "upcoming"; today: string; days: { date: string; items: UpcomingItem[] }[] }
   | { view: "anytime" | "someday" | "logbook"; today: string; tasks: Task[] };
-export const FILTER_SORTS = { "": "List order", due: "Due date", priority: "Priority", created: "Newest", updated: "Last changed", title: "Title" } as const;
+export const FILTER_SORTS = { "": "List order", due: "Due date", priority: "Priority", created: "Newest", updated: "Last changed", title: "Title", blocked: "Blocked longest" } as const;
 export const FILTER_GROUPS = { "": "No groups", list: "List or project", due: "Due day", assignee: "Assignee", priority: "Priority" } as const;
 export type FilterSort = keyof typeof FILTER_SORTS;
 export type FilterGroup = keyof typeof FILTER_GROUPS;
@@ -558,7 +567,46 @@ export type TimelineItem = Pick<Task, "id" | "key" | "title" | "type" | "status"
   category: Status["category"];
   started_at: number | null;
 };
-export type Timeline = { project: { key: string; name: string; statuses: Status[] }; today: string; items: TimelineItem[]; links: { from: string; to: string }[] };
+export type BaselineChange = { id: string; key: string; title: string; was: [string | null, string | null]; now: [string | null, string | null]; days: number };
+export type BaselineInfo = { id: string; name: string; created_by: string; created_at: number; tasks: number };
+export type BaselineCompare = {
+  id: string;
+  name: string;
+  created_at: number;
+  created_by: string;
+  dates: Record<string, [string | null, string | null]>;
+  slipped: BaselineChange[];
+  early: BaselineChange[];
+  added: { id: string; key: string; title: string }[];
+  finish_then: string | null;
+  finish_now: string | null;
+};
+export type Timeline = {
+  project: { key: string; name: string; statuses: Status[] };
+  today: string;
+  items: TimelineItem[];
+  links: { from: string; to: string }[];
+  critical: string[];
+  baseline: BaselineCompare | null;
+};
+export type PushMove = { key: string; title: string; start: string | null; due: string | null; was_start: string | null; was_due: string | null; days: number };
+export type PushResult = { key: string; moves: PushMove[]; locked: string[]; applied: boolean };
+export type FlowSummary = { count: number; avg: number; median: number; p85: number };
+export type Flow = {
+  project: { key: string; name: string; statuses: Status[] };
+  days: number;
+  since: string;
+  today: string;
+  filter: { type: string | null; label: string | null };
+  finished: number;
+  in_progress: number;
+  cycle: FlowSummary | null;
+  lead: FlowSummary | null;
+  by_type: ({ type: string } & FlowSummary)[];
+  in_status: { status: string; name: string; category: Status["category"]; tasks: number; avg_days: number; share: number }[];
+  throughput: { week: string; done: number }[];
+  cfd: { date: string; counts: Record<string, number> }[];
+};
 export type HistoryEvent = {
   at: number;
   author: string;
@@ -624,6 +672,7 @@ export type Task = {
   links: Link[];
   blocked: boolean;
   blocked_reason: string | null;
+  blocked_since: number | null;
   minutes: number;
 };
 

@@ -41,7 +41,7 @@ def test_amy_106_review_steps_hold_what_needs_a_decision(client):
                      (time.time() - 20 * 86400, stale["id"]))  # fmt: skip
 
     r = c.get("/api/review", headers=AUTH).json()
-    assert r["week"] == week_of(TODAY) and r["progress"] == {"done": 0, "total": 5}
+    assert r["week"] == week_of(TODAY) and r["progress"] == {"done": 0, "total": 6}
     keys = {s["id"]: [i.get("key") for i in s["items"]] for s in r["steps"]}
     assert keys["inbox"] == [loose["key"]]
     assert keys["overdue"] == [late["key"]]
@@ -109,7 +109,7 @@ def test_amy_164_amy_answers_how_the_week_went(client):
     assert not err and "this week 1" in text
     task(client, "Unsorted")
     text, err = m.call("week_review")
-    assert not err and "0 of 5 steps" in text and "Empty your Inbox: 1" in text
+    assert not err and "0 of 6 steps" in text and "Empty your Inbox: 1" in text
     assert "Finished since" in text
 
 

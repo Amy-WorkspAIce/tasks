@@ -1,6 +1,6 @@
 import { enhance } from "@amy-workspaice/suite/code";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { dueLabel, localToday, person, type Api, type Priority, type Project, type Task } from "./api";
+import { dueLabel, localToday, person, type Api, type Priority, type Project, type PushMove, type Task } from "./api";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { render } from "./markdown";
 
@@ -240,12 +240,34 @@ export function shortDate(iso: string): string {
   return new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
+/** How long a task has been blocked, in plain words ("3 days"), or "" when it isn't. */
+export function blockedFor(task: Pick<Task, "blocked" | "blocked_since" | "done_at">, now = Date.now()): string {
+  if (!task.blocked || task.done_at || task.blocked_since == null) return "";
+  const days = Math.floor((now / 1000 - task.blocked_since) / 86400);
+  if (days < 1) return "today";
+  if (days < 14) return `${days} day${days === 1 ? "" : "s"}`;
+  return `${Math.floor(days / 7)} weeks`;
+}
+
+/** "for 3 days" or "since today", or "" when it isn't blocked. */
+export function blockedAge(task: Pick<Task, "blocked" | "blocked_since" | "done_at">): string {
+  const long = blockedFor(task);
+  return long === "today" ? "since today" : long ? `for ${long}` : "";
+}
+
+/** Blocked this long, a block needs a push: it's flagged on cards and in the daily digest. */
+export const STALE_BLOCK_DAYS = 3;
+export function staleBlock(task: Pick<Task, "blocked" | "blocked_since" | "done_at">, now = Date.now()): boolean {
+  return !!task.blocked && !task.done_at && task.blocked_since != null && now / 1000 - task.blocked_since >= STALE_BLOCK_DAYS * 86400;
+}
+
 export function Marks({ task, done }: { task: Task; done: boolean }) {
+  const long = blockedFor(task);
   return (
     <>
       {task.blocked && !done && (
-        <span className="blocked-mark" title="Blocked by an unfinished task">
-          <Icon name="block" size={12} /> Blocked
+        <span className="blocked-mark" title={task.blocked_reason ? `Blocked: ${task.blocked_reason}` : "Blocked by an unfinished task"}>
+          <Icon name="block" size={12} /> Blocked{long && long !== "today" ? ` ${long}` : ""}
         </span>
       )}
       {task.start && !done && task.start > localToday() && (
@@ -278,4 +300,71 @@ export const LINK_ICONS = { docs: "doc", sheets: "sheet", slides: "slides", link
 export function statusOf(projects: Project[], t: Task) {
   const p = projects.find((x) => x.id === t.project_id);
   return p?.statuses.find((s) => s.id === t.status);
+}
+
+/** After a task's dates move later, the tasks it blocks may now start before it ends (AMY-167).
+ * Offers to push them (and theirs) just far enough, keeping their length, then to undo. */
+export function PushOffer({ api, taskKey, moves, onChanged, onError, onClose }: {
+  api: Api;
+  taskKey: string;
+  moves: PushMove[];
+  onChanged: () => void;
+  onError: (e: unknown) => void;
+  onClose: () => void;
+}) {
+  const [done, setDone] = useState<PushMove[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const t = window.setTimeout(onClose, 15000);
+    return () => window.clearTimeout(t);
+  }, [done, onClose]);
+  const list = (ms: PushMove[]) => ms.slice(0, 4).map((m) => `${m.key} +${m.days}d`).join(", ") + (ms.length > 4 ? ` and ${ms.length - 4} more` : "");
+  async function push() {
+    setBusy(true);
+    try {
+      const r = await api.pushDependents(taskKey);
+      setDone(r.moves);
+      if (r.locked.length) onError(new Error(`Couldn't move ${r.locked.join(", ")}: you can't edit ${r.locked.length === 1 ? "it" : "them"}.`));
+      onChanged();
+    } catch (e) {
+      onError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function undo() {
+    setBusy(true);
+    try {
+      for (const m of [...(done ?? [])].reverse()) await api.updateTask(m.key, { start: m.was_start, due: m.was_due });
+      onChanged();
+      onClose();
+    } catch (e) {
+      onError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="toast push-offer" role="status">
+      {done ? (
+        <>
+          Pushed {done.length} task{done.length === 1 ? "" : "s"} later: {list(done)}.{" "}
+          <button className="link" disabled={busy} onClick={() => void undo()}>
+            Undo
+          </button>
+        </>
+      ) : (
+        <>
+          {moves.length === 1 ? "A task" : `${moves.length} tasks`} {taskKey} blocks now start{moves.length === 1 ? "s" : ""} before it ends ({list(moves)}).{" "}
+          <button className="link" disabled={busy} onClick={() => void push()}>
+            Push {moves.length === 1 ? "it" : "them"} later
+          </button>{" "}
+          <button className="link" onClick={onClose}>
+            Leave as is
+          </button>
+        </>
+      )}
+    </div>
+  );
 }

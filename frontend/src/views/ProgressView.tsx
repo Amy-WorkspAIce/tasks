@@ -106,7 +106,7 @@ export function ProgressView({ api, onError, openProject }: { api: Api; onError:
   );
 }
 
-function Tile({ label, value, unit, note }: { label: string; value: number; unit?: string; note?: string }) {
+export function Tile({ label, value, unit, note }: { label: string; value: number; unit?: string; note?: string }) {
   return (
     <div className="stat-tile">
       <span className="muted small">{label}</span>
@@ -122,7 +122,7 @@ function Tile({ label, value, unit, note }: { label: string; value: number; unit
 type Point = { id: string; value: number; label: string; tip: string };
 
 /** One series of thin bars on a shared baseline, with a tooltip per bar and a label every few bars. */
-function Bars({ points, every }: { points: Point[]; every: number }) {
+export function Bars({ points, every }: { points: Point[]; every: number }) {
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(1, ...points.map((p) => p.value));
   const top = niceTop(max);
@@ -165,7 +165,7 @@ function Bars({ points, every }: { points: Point[]; every: number }) {
   );
 }
 
-function Ranked({ items }: { items: { id: string; name: string; value: number; onClick?: () => void }[] }) {
+export function Ranked({ items }: { items: { id: string; name: string; value: number; onClick?: () => void }[] }) {
   const max = Math.max(1, ...items.map((i) => i.value));
   return (
     <ul className="ranked">
@@ -188,7 +188,7 @@ function Ranked({ items }: { items: { id: string; name: string; value: number; o
   );
 }
 
-function DataTable({ head, rows }: { head: [string, string]; rows: (string | number)[][] }) {
+export function DataTable({ head, rows }: { head: [string, string]; rows: (string | number)[][] }) {
   return (
     <details className="data-table">
       <summary className="link small">Show as a table</summary>

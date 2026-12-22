@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFil
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import __version__, quick, stats, timeline
+from app import __version__, flow, quick, stats, timeline
 from app.access import ITEM_TYPES, Access, AccessError, Actor
 from app.assist import AssistError
 from app.attachments import AttachmentError
@@ -521,10 +521,40 @@ async def task_history(request: Request, ref: str) -> dict:
 
 
 @router.get("/projects/{key}/timeline")
-async def project_timeline(request: Request, key: str, include_done: bool = True) -> dict:
+async def project_timeline(request: Request, key: str, include_done: bool = True,
+                           baseline: str | None = None) -> dict:  # fmt: skip
     """Tasks laid out in time: start and due dates, when work started and finished,
-    milestones and what blocks what (AMY-109)."""
-    return _run(timeline.timeline, _t(request), key, include_done)
+    milestones, what blocks what (AMY-109) and the critical path (AMY-167). ``baseline`` adds a
+    saved baseline's dates and what slipped since (AMY-168)."""
+    return _run(timeline.timeline, _t(request), key, include_done, baseline)
+
+
+@router.get("/projects/{key}/flow")
+async def project_flow(request: Request, key: str, days: int = 90, type: str | None = None,
+                       label: str | None = None) -> dict:  # fmt: skip
+    """Flow stats (AMY-169): cycle and lead time, time per status, weekly throughput and a
+    cumulative flow chart, over the last ``days`` days, optionally for one type or label."""
+    return _run(flow.flow, _t(request), key, days, type, label)
+
+
+class BaselineIn(BaseModel):
+    name: str = Field(default="", max_length=80)
+
+
+@router.get("/projects/{key}/baselines")
+async def project_baselines(request: Request, key: str) -> list[dict]:
+    return _run(timeline.baselines, _t(request), key)
+
+
+@router.post("/projects/{key}/baselines")
+async def save_baseline(request: Request, key: str, body: BaselineIn) -> dict:
+    """Keep every dated task's start and due as they are now (AMY-168)."""
+    return _run(timeline.save_baseline, _t(request), key, body.name, _by(request))
+
+
+@router.delete("/projects/{key}/baselines/{bid}", status_code=204)
+async def delete_baseline(request: Request, key: str, bid: str) -> None:
+    _run(timeline.delete_baseline, _t(request), key, bid)
 
 
 @router.patch("/tasks/{ref}")
@@ -533,7 +563,21 @@ async def update_task(request: Request, ref: str, body: TaskFields) -> dict:
     fields = body.model_dump(exclude_unset=True)
     out = t.detail(_run(t.update_task, ref, fields, _by(request), _client(request)))
     out["links"] = await request.app.state.titles.enrich(out["links"])
+    if "start" in fields or "due" in fields:
+        out["would_push"] = _run(timeline.push_dependents, t, out["id"], dry_run=True)["moves"]
     return out
+
+
+class PushDates(BaseModel):
+    dry_run: bool = False
+
+
+@router.post("/tasks/{ref}/push-dependents")
+async def push_dependents(request: Request, ref: str, body: PushDates) -> dict:
+    """Move the open tasks this one blocks (and theirs) just far enough to start after it
+    ends, keeping their length (AMY-167). ``dry_run`` only says what would move."""
+    return _run(timeline.push_dependents, _t(request), ref, _by(request), _client(request),
+                body.dry_run)  # fmt: skip
 
 
 @router.post("/tasks/{ref}/move")

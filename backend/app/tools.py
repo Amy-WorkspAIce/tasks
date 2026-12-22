@@ -30,7 +30,7 @@ INSTRUCTIONS = (
 
 TASK = {"type": "string", "description": "The task's key, like WEB-12"}
 PROJECT = {"type": "string", "description": "Project key, like WEB"}
-SORT = {"type": "string", "enum": ["", "due", "priority", "created", "updated", "title"]}
+SORT = {"type": "string", "enum": ["", "due", "priority", "created", "updated", "title", "blocked"]}
 GROUP = {"type": "string", "enum": ["", "list", "due", "assignee", "priority"]}
 NOTE = {"type": "string", "description": "The note's title or id"}
 FIELDS = {
@@ -118,6 +118,13 @@ def _span(seconds: float) -> str:
     return f"{round(seconds / 86400)} days"
 
 
+def blocked_for(t: dict) -> str:
+    days = timeline.blocked_days(t)
+    if days is None:
+        return ""
+    return " for under a day" if days < 1 else f" for {days} day{'s' if days != 1 else ''}"
+
+
 def _who(a: str) -> str:
     return {"me": "the user", "amy": "Amy", "you": "the user", "": "nobody"}.get(a, a)
 
@@ -166,7 +173,8 @@ def tools(tracker: Tracker) -> list[McpTool]:
             extra.append(f"reminder {t['remind_at'].replace('T', ' ')}")
         if t.get("blocked") and not t.get("done_at"):
             reason = t.get("blocked_reason")
-            extra.append(f"BLOCKED ({reason})" if reason else "BLOCKED")
+            since = blocked_for(t)
+            extra.append(f"BLOCKED{since} ({reason})" if reason else f"BLOCKED{since}")
         return " ".join(bits) + (f" — {', '.join(extra)}" if extra else "")
 
     def fields_of(args: dict) -> dict:
@@ -486,7 +494,45 @@ def tools(tracker: Tracker) -> list[McpTool]:
         if data["links"]:
             out.append("Blocks: " + "; ".join(f"{keys[x['from']]} → {keys[x['to']]}"
                                               for x in data["links"]))  # fmt: skip
+        if data["critical"]:
+            out.append("Critical path (decides the end date): "
+                       + " → ".join(keys[k] for k in reversed(data["critical"])))  # fmt: skip
+        slipped = run(timeline.slipped_line, tracker, data["project"]["key"])
+        if slipped:
+            out.append(slipped)
         return "\n".join(out)
+
+    async def flow_stats(args: dict) -> str:
+        from app import flow
+
+        f = run(flow.flow, tracker, str(args.get("project") or ""), int(args.get("days") or 90),
+                args.get("type"), args.get("label"))  # fmt: skip
+        what = " ".join(x for x in (f["filter"]["type"] and f"{f['filter']['type']}s",
+                                    f["filter"]["label"] and f"#{f['filter']['label']}") if x)  # fmt: skip
+        head = f"{f['project']['key']} {what or 'tasks'}, last {f['days']} days: "
+        if not f["finished"]:
+            return head + f"nothing finished. {f['in_progress']} in progress now."
+        out = [head + f"{f['finished']} finished, {f['in_progress']} in progress now."]
+        for name, s in (("Cycle time (started → done)", f["cycle"]),
+                        ("Lead time (created → done)", f["lead"])):  # fmt: skip
+            if s:
+                out.append(f"{name}: average {s['avg']}d, median {s['median']}d, 85% within "
+                           f"{s['p85']}d ({s['count']} tasks).")  # fmt: skip
+        if len(f["by_type"]) > 1:
+            out.append("Cycle time by type: " + "; ".join(
+                f"{x['type']} median {x['median']}d, 85% within {x['p85']}d ({x['count']})"
+                for x in f["by_type"]))  # fmt: skip
+        if f["in_status"]:
+            longest = sorted(f["in_status"], key=lambda x: -x["share"])
+            out.append("Where time goes: " + ", ".join(
+                f"{x['name']} {round(x['share'] * 100)}% (avg {x['avg_days']}d)" for x in longest))  # fmt: skip
+        out.append("Finished per week: " + ", ".join(str(w["done"]) for w in f["throughput"]))
+        return "\n".join(out)
+
+    async def save_baseline(args: dict) -> str:
+        b = run(timeline.save_baseline, tracker, str(args.get("project") or ""),
+                str(args.get("name") or ""), "amy")  # fmt: skip
+        return f'Saved baseline "{b["name"]}" with {b["tasks"]} dated task(s).'
 
     async def get_task(args: dict) -> str:
         t = tracker.detail(run(tracker.task, str(args.get("task") or "")))
@@ -594,7 +640,27 @@ def tools(tracker: Tracker) -> list[McpTool]:
         if not fields:
             raise ToolFailed("Say what to change (status, assignee, due, priority, checklist...).")
         t = run(tracker.update_task, t["id"], fields, by="amy")
-        return "Updated: " + line(t)
+        out = "Updated: " + line(t)
+        if "start" in fields or "due" in fields:
+            moves = run(timeline.push_dependents, tracker, t["id"], dry_run=True)["moves"]
+            if moves:
+                out += ("\nIt now overlaps tasks it blocks: " + ", ".join(
+                    f"{m['key']} (+{m['days']}d)" for m in moves
+                ) + ". Ask the user, then push_dependents moves them.")  # fmt: skip
+        return out
+
+    async def push_dependents(args: dict) -> str:
+        r = run(timeline.push_dependents, tracker, str(args.get("task") or ""), "amy", None,
+                bool(args.get("dry_run")))  # fmt: skip
+        if not r["moves"] and not r["locked"]:
+            return f"Nothing {r['key']} blocks needs to move."
+        verb = "Would move" if args.get("dry_run") else "Moved"
+        out = [f"{verb} {len(r['moves'])} task(s) so they start after {r['key']} ends:"]
+        out += [f"- {m['key']} {m['title']}: {m['was_start'] or m['was_due']} → "
+                f"{m['start'] or m['due']} (+{m['days']}d)" for m in r["moves"]]  # fmt: skip
+        if r["locked"]:
+            out.append("Can't change (no edit access): " + ", ".join(r["locked"]))
+        return "\n".join(out)
 
     async def complete_task(args: dict) -> str:
         t = run(
@@ -997,10 +1063,10 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 "list and project. Terms joined by & (and) or | (or), - or 'not' to negate: "
                 "due < next week, start >= today, overdue, no date, #home, assigned:me (or @me), "
                 "p1-p4 or priority:high, list:groceries (name or key), type:bug, status:\"in "
-                "review\", someday, blocked, repeating, done (finished ones; open only "
+                "review\", someday, blocked, blocked > 5d (or stuck: blocked 3+ days), repeating, done (finished ones; open only "
                 "otherwise), done > last week, and plain words for the title. sort (due, "
                 "priority, created, updated, title) and group (list, due, assignee, priority) "
-                "order and group the results; sort:due or group:list in the query work too.",
+                "(and blocked: longest-blocked first) order and group the results; sort:due or group:list in the query work too.",
                 find_tasks, {"query": {"type": "string"}, "sort": SORT, "group": GROUP},
                 ["query"], read_only=True),
         McpTool("save_filter", "Save a filter", "Save a filter (same language as find_tasks) "
@@ -1081,8 +1147,23 @@ def tools(tracker: Tracker) -> list[McpTool]:
         McpTool("list_tasks", "Find tasks", "Find tasks by project, status, assignee, sprint, due date, "
                 "label, priority or words. Open tasks only unless include_done.", list_tasks,
                 task_filters, read_only=True),
+        McpTool("push_dependents", "Push what a task blocks", "After a task's dates move later, "
+                "move the open tasks it blocks (and theirs, down the chain) just far enough to "
+                "start the day after it ends, keeping their length. dry_run only lists the moves.",
+                push_dependents, {"task": TASK, "dry_run": {"type": "boolean"}}, ["task"]),
+        McpTool("flow_stats", "Flow stats", "How long work takes in a project: cycle time (started → "
+                "done) and lead time (created → done) as average, median and 85th percentile, by "
+                "type, where tasks spend their time, and how many finish each week. Filter by type "
+                "(e.g. bug, to answer 'how long do bugs take us?') or label.", flow_stats,
+                {"project": PROJECT, "days": {"type": "integer", "description": "Window (90)"},
+                 "type": {"type": "string"}, "label": {"type": "string"}}, ["project"],
+                read_only=True),
+        McpTool("save_baseline", "Save a timeline baseline", "Keep every dated task's start and due "
+                "in a project as they are now, so the timeline can show what slipped later.",
+                save_baseline, {"project": PROJECT, "name": {"type": "string"}}, ["project"]),
         McpTool("list_timeline", "Project timeline", "A project's dated tasks in order: start → due, "
-                "milestones, when work really started and finished, and what blocks what.",
+                "milestones, when work really started and finished, what blocks what, the critical "
+                "path, and what slipped since the newest baseline.",
                 list_timeline, {"project": PROJECT, "include_done": {"type": "boolean"}}, ["project"],
                 read_only=True),
         McpTool("get_task", "Read a task", "A task with its description, checklist, subtasks and "

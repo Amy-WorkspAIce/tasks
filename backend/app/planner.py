@@ -393,7 +393,7 @@ class Planner:
             return []
         if d == today:
             groups = self.t.smart.view("today")["groups"]
-            return [t for g in groups for t in g["tasks"]]
+            return [t for g in groups if g["id"] != "blocked" for t in g["tasks"]]
         smart = self.t.smart
         ctx = smart._ctx()
         found = [t for t in smart._pool(ctx) if smart._yours(t, ctx, "me") and not t.get("someday")

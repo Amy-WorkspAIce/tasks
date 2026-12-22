@@ -33,6 +33,7 @@ from app import recur
 from app.db import Database, new_id
 from app.quick import parse_date
 from app.service import PRIORITIES, Tracker, TrackerError
+from app.timeline import STALE_BLOCK_DAYS, blocked_days
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS task_plans (
@@ -73,7 +74,7 @@ NEW_COLUMNS = [
     ("filters", "grp", "TEXT NOT NULL DEFAULT ''"),
 ]
 SORTS = {"due": "due date", "priority": "priority", "created": "newest first",
-         "updated": "last changed", "title": "title"}  # fmt: skip
+         "updated": "last changed", "title": "title", "blocked": "blocked longest"}  # fmt: skip
 GROUPS = {"list": "list or project", "due": "due day", "assignee": "assignee",
           "priority": "priority"}  # fmt: skip
 VIEWS = ("today", "upcoming", "anytime", "someday", "logbook")
@@ -213,6 +214,16 @@ def _atom(term: str, today: dt.date) -> tuple[Pred, str, bool]:
         return lambda t, c: bool(t.get("someday")), "someday", False
     if low == "blocked":
         return lambda t, c: bool(t.get("blocked")), "blocked", False
+    m = re.fullmatch(r"(?:blocked\s*(>=|>)\s*(\d+)\s*(?:d|days?)?|stuck)", low)
+    if m:
+        op, n = (m[1], int(m[2])) if m[1] else (">=", STALE_BLOCK_DAYS)
+        least = n + (1 if op == ">" else 0)
+
+        def stuck(t: dict, _c: Ctx, least=least) -> bool:
+            days = blocked_days(t)
+            return days is not None and days >= least
+
+        return stuck, f"blocked {least}+ days", False
     if low in ("repeating", "repeats"):
         return lambda t, c: bool(t.get("repeat")), "repeating", False
     if low in ("available", "startable"):
@@ -277,7 +288,9 @@ def _status_cat(t: dict, c: Ctx) -> str:
 
 
 COMPOUND = re.compile(
-    r'^((due|start|starts|created|done)\s*(<=|>=|<|>|=).*|no dates?|no due|\w+:\s*".*"|".*")$', re.I
+    r"^((due|start|starts|created|done)\s*(<=|>=|<|>|=).*|blocked\s*(>=|>).*"
+    r'|no dates?|no due|\w+:\s*".*"|".*")$',
+    re.I,
 )
 
 
@@ -342,6 +355,8 @@ def arrange(tasks: list[dict], sort: str) -> list[dict]:
         return sorted(tasks, key=lambda t: rank.get(t.get("priority") or "none", len(rank)))
     if sort in ("created", "updated"):
         return sorted(tasks, key=lambda t: -(t.get(f"{sort}_at") or 0))
+    if sort == "blocked":
+        return sorted(tasks, key=lambda t: (not t.get("blocked"), t.get("blocked_since") or 0))
     if sort == "title":
         return sorted(tasks, key=lambda t: (t.get("title") or "").lower())
     return tasks
@@ -468,12 +483,14 @@ class Smart:
 
     def _today_groups(self, pool: list[dict], ctx: Ctx) -> list[dict]:
         today = ctx.today.isoformat()
-        overdue, now, evening = [], [], []
+        overdue, now, evening, blocked = [], [], [], []
         for t in pool:
             plan = t.get("plan")
             planned = plan and plan["day"] <= today
             if plan and plan["evening"] and plan["day"] == today:
                 evening.append(t)
+            elif t.get("blocked") and not t.get("someday"):
+                blocked.append(t)
             elif t.get("due") and t["due"] < today:
                 overdue.append(t)
             elif (
@@ -491,7 +508,9 @@ class Smart:
             {"id": "overdue", "name": "Overdue", "tasks": overdue},
             {"id": "today", "name": "Today", "tasks": now},
             {"id": "evening", "name": "This evening", "tasks": evening},
-        ]
+            {"id": "blocked", "name": "Blocked",
+             "tasks": sorted(blocked, key=lambda t: t.get("blocked_since") or 0)},
+        ]  # fmt: skip
 
     def _upcoming(self, pool: list[dict], ctx: Ctx, days: int) -> list[dict]:
         days = max(1, min(days, 120))

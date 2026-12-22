@@ -135,6 +135,15 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS baselines (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    dates TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS baselines_by_project ON baselines(project_id, created_at);
 CREATE TABLE IF NOT EXISTS board_settings (
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     username TEXT NOT NULL COLLATE NOCASE,
@@ -323,6 +332,12 @@ class Database:
         "EXISTS (SELECT 1 FROM relations r JOIN tasks b ON b.id = r.task_id WHERE r.other_id = t.id "
         "AND r.kind = 'blocks' AND b.done_at IS NULL AND b.deleted_at IS NULL) "
         "OR coalesce(t.blocked_reason, '') != '' AS blocked, "
+        "nullif(min(coalesce((SELECT min(r.created_at) FROM relations r JOIN tasks b "
+        "ON b.id = r.task_id WHERE r.other_id = t.id AND r.kind = 'blocks' AND b.done_at IS NULL "
+        "AND b.deleted_at IS NULL), 1e18), CASE WHEN coalesce(t.blocked_reason, '') != '' THEN "
+        "coalesce((SELECT max(a.at) FROM activity a WHERE a.task_id = t.id "
+        "AND a.field = 'blocked_reason' AND coalesce(a.old, '') = ''), t.created_at) "
+        "ELSE 1e18 END), 1e18) AS blocked_since, "
         "(SELECT coalesce(sum(coalesce(e.minutes, (strftime('%s','now') - e.start) / 60.0)), 0) "
         "FROM time_entries e WHERE e.task_id = t.id) AS minutes "
         "FROM tasks t JOIN projects p ON p.id = t.project_id"

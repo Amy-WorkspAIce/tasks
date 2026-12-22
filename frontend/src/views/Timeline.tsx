@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import type { Api, Project, Task, Timeline, TimelineItem } from "../api";
+import { confirmDialog } from "@amy-workspaice/suite/dialog";
+import type { Api, BaselineInfo, Project, PushMove, Task, Timeline, TimelineItem } from "../api";
+import { PushOffer } from "../components";
 import { Icon } from "@amy-workspaice/suite/icons";
 
 type Zoom = "week" | "month" | "quarter";
@@ -33,10 +35,22 @@ function actual(i: TimelineItem, today: number): [number, number] | null {
   return [dayOfTs(i.started_at), i.done_at ? dayOfTs(i.done_at) : today];
 }
 
+function baseSpan(i: TimelineItem, pair: [string | null, string | null] | undefined): [number, number] | null {
+  if (!pair) return null;
+  const [s, d] = pair;
+  if (i.type === "milestone") return d ? [dayOf(d), dayOf(d)] : null;
+  if (!s && !d) return null;
+  return [dayOf(s ?? d!), dayOf(d ?? s!)];
+}
+
+const short = (iso: string | null) => (iso ? nice(dayOf(iso), { day: "numeric", month: "short" }) : "none");
+
 /** A project's tasks in time (AMY-109): planned bars from start to due, a thin line for when
  * work really happened (from the task's history), milestones as diamonds and arrows for
  * what blocks what. Drag a bar to move it, its ends to change the dates, or across an empty
- * row to schedule a task. */
+ * row to schedule a task. The critical path (AMY-167) is outlined; moving a task later offers
+ * to push what it blocks. A saved baseline (AMY-168) shows as a faint bar behind each one,
+ * with what slipped since. */
 export function TimelineView({ api, project, tasks, onError, openTask, version }: {
   api: Api;
   project: Project;
@@ -57,14 +71,53 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
   const canEdit = project.role !== "viewer" && project.role !== "guest";
   const ppd = ZOOMS.find((z) => z[0] === zoom)![2];
   const [LABEL] = useState(() => (window.matchMedia("(max-width: 700px)").matches ? 160 : 280));
+  const baseKey = `amy.tasks.baseline.${project.key}`;
+  const [baselineId, setBaselineId] = useState(() => localStorage.getItem(baseKey) ?? "");
+  const [baselines, setBaselines] = useState<BaselineInfo[]>([]);
+  const [naming, setNaming] = useState<string | null>(null);
+  const [showCritical, setShowCritical] = useState(() => localStorage.getItem("amy.tasks.critical") !== "off");
+  const [pushOffer, setPushOffer] = useState<{ key: string; moves: PushMove[] } | null>(null);
+  const [slipOpen, setSlipOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setData(await api.timeline(project.key));
+      const [tl, bs] = await Promise.all([api.timeline(project.key, true, baselineId), api.baselines(project.key)]);
+      setData(tl);
+      setBaselines(bs);
+    } catch (e) {
+      if (baselineId) {
+        localStorage.removeItem(baseKey);
+        setBaselineId("");
+      }
+      onError(e);
+    }
+  }, [api, project.key, onError, baselineId, baseKey]);
+
+  function pickBaseline(id: string) {
+    if (id) localStorage.setItem(baseKey, id);
+    else localStorage.removeItem(baseKey);
+    setBaselineId(id);
+  }
+
+  async function saveBaseline(name: string) {
+    try {
+      const b = await api.saveBaseline(project.key, name);
+      setNaming(null);
+      pickBaseline(b.id);
     } catch (e) {
       onError(e);
     }
-  }, [api, project.key, onError]);
+  }
+
+  async function dropBaseline(b: BaselineInfo) {
+    if (!(await confirmDialog({ title: `Delete the baseline "${b.name}"?`, text: "The tasks keep their dates; only this saved copy goes.", ok: "Delete", danger: true }))) return;
+    try {
+      await api.deleteBaseline(project.key, b.id);
+      pickBaseline("");
+    } catch (e) {
+      onError(e);
+    }
+  }
 
   useEffect(() => {
     void load();
@@ -116,7 +169,7 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
   const range = useMemo<[number, number]>(() => {
     let lo = today - 14, hi = today + 45;
     for (const r of rows) {
-      for (const s of [planned(r.item), actual(r.item, today), r.rollup]) {
+      for (const s of [planned(r.item), actual(r.item, today), r.rollup, baseSpan(r.item, data?.baseline?.dates[r.item.id])]) {
         if (!s) continue;
         lo = Math.min(lo, s[0] - 7);
         hi = Math.max(hi, s[1] + 14);
@@ -126,7 +179,7 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
     const first = new Date(lo * DAY);
     lo = Math.round(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1) / DAY);
     return [lo, hi];
-  }, [rows, today, view, ppd]);
+  }, [rows, today, view, ppd, data]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -196,10 +249,16 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
       }
       if (fields.start === i.start && fields.due === i.due) return;
       setData((cur) => cur && { ...cur, items: cur.items.map((t) => (t.id === i.id ? { ...t, ...fields } : t)) });
-      api.updateTask(i.key, fields).then(() => load(), (err) => {
-        onError(err);
-        void load();
-      });
+      api.updateTask(i.key, fields).then(
+        (r) => {
+          setPushOffer(r.would_push?.length ? { key: r.key, moves: r.would_push } : null);
+          void load();
+        },
+        (err) => {
+          onError(err);
+          void load();
+        },
+      );
     };
     const cancel = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -234,6 +293,11 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
     if (span) place.set(r.item.id, { row: idx, s: span[0], e: span[1] });
   });
   const dated = rows.filter((r) => planned(r.item)).length;
+  const critical = new Set(showCritical ? data.critical : []);
+  const base = data.baseline;
+  const owner = project.role === "owner" || !project.role;
+  const current = baselines.find((b) => b.id === baselineId);
+  const finishShift = base?.finish_then && base.finish_now ? dayOf(base.finish_now) - dayOf(base.finish_then) : 0;
 
   return (
     <div className="timeline">
@@ -264,17 +328,135 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
         <label className="toggle small">
           <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} /> Hide done
         </label>
+        {data.critical.length > 0 && (
+          <label className="toggle small" title="The chain of blocking tasks that decides when the project (or a milestone) finishes">
+            <input
+              type="checkbox"
+              checked={showCritical}
+              onChange={(e) => {
+                setShowCritical(e.target.checked);
+                localStorage.setItem("amy.tasks.critical", e.target.checked ? "on" : "off");
+              }}
+            />{" "}
+            Critical path
+          </label>
+        )}
+        <span className="tl-baseline-pick small">
+          <label>
+            <span className="muted">Baseline </span>
+            <select value={baselineId} onChange={(e) => pickBaseline(e.target.value)} aria-label="Compare with a baseline">
+              <option value="">None</option>
+              {baselines.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({new Date(b.created_at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })})
+                </option>
+              ))}
+            </select>
+          </label>
+          {current && owner && (
+            <button className="link small" onClick={() => void dropBaseline(current)} aria-label={`Delete the baseline ${current.name}`} title="Delete this baseline">
+              <Icon name="trash" size={12} />
+            </button>
+          )}
+          {canEdit &&
+            (naming === null ? (
+              <button className="link small" onClick={() => setNaming("")} title="Keep every task's dates as they are now, to see later what slipped">
+                Save baseline
+              </button>
+            ) : (
+              <form
+                className="tl-baseline-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveBaseline(naming);
+                }}
+              >
+                <input autoFocus value={naming} maxLength={80} placeholder="Name (optional)" aria-label="Baseline name" onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setNaming(null)} />
+                <button type="submit" className="small">Save</button>
+                <button type="button" className="link small" onClick={() => setNaming(null)}>Cancel</button>
+              </form>
+            ))}
+        </span>
         <ul className="tl-key muted small" aria-label="Key">
           <li><i className="tl-key-plan" /> Planned (start → due)</li>
           <li><i className="tl-key-actual" /> Worked on (from history)</li>
           <li><i className="tl-key-ms" /> Milestone</li>
           <li><i className="tl-key-link" /> Blocks</li>
+          {critical.size > 0 && <li><i className="tl-key-critical" /> Critical path</li>}
+          {base && <li><i className="tl-key-base" /> Baseline</li>}
         </ul>
         <span className="muted small tl-hint">
           {dated} of {rows.length} scheduled
           {canEdit ? " · drag a bar to move it, its ends to change dates, or across an empty row to schedule" : ""}
         </span>
       </div>
+      {base && (
+        <div className="tl-slip card">
+          <p>
+            <strong>Since “{base.name}”</strong>
+            <span className="muted"> · {new Date(base.created_at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</span>
+            {" · "}
+            {base.finish_then && base.finish_now ? (
+              <>
+                last date {short(base.finish_then)} → {short(base.finish_now)}{" "}
+                <span className={finishShift > 0 ? "late" : finishShift < 0 ? "early" : "muted"}>
+                  {finishShift > 0 ? `${finishShift} days later` : finishShift < 0 ? `${-finishShift} days sooner` : "on track"}
+                </span>
+              </>
+            ) : (
+              "no dates to compare"
+            )}
+            {" · "}
+            {base.slipped.length} slipped, {base.early.length} earlier, {base.added.length} new
+            {(base.slipped.length > 0 || base.early.length > 0 || base.added.length > 0) && (
+              <>
+                {" "}
+                <button className="link small" aria-expanded={slipOpen} onClick={() => setSlipOpen((v) => !v)}>
+                  {slipOpen ? "Hide" : "Show"}
+                </button>
+              </>
+            )}
+          </p>
+          {slipOpen && (
+            <table className="tl-slip-table small">
+              <thead>
+                <tr>
+                  <th>Task</th>
+                  <th>Was</th>
+                  <th>Now</th>
+                  <th>Moved</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...base.slipped, ...base.early].map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <button className="link" onClick={() => openTask(c.key)}>
+                        <span className="task-key">{c.key}</span> {c.title}
+                      </button>
+                    </td>
+                    <td>{c.was[0] && c.was[0] !== c.was[1] ? `${short(c.was[0])} → ` : ""}{short(c.was[1] ?? c.was[0])}</td>
+                    <td>{c.now[0] && c.now[0] !== c.now[1] ? `${short(c.now[0])} → ` : ""}{short(c.now[1] ?? c.now[0])}</td>
+                    <td className={c.days > 0 ? "late" : "early"}>{c.days > 0 ? `+${c.days}` : c.days} days</td>
+                  </tr>
+                ))}
+                {base.added.map((a) => (
+                  <tr key={a.id}>
+                    <td>
+                      <button className="link" onClick={() => openTask(a.key)}>
+                        <span className="task-key">{a.key}</span> {a.title}
+                      </button>
+                    </td>
+                    <td className="muted">not dated then</td>
+                    <td colSpan={2} className="muted">new</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+      {pushOffer && <PushOffer api={api} taskKey={pushOffer.key} moves={pushOffer.moves} onChanged={() => void load()} onError={onError} onClose={() => setPushOffer(null)} />}
       {rows.length === 0 ? (
         <p className="muted empty">Nothing to show. Add tasks, or ask Amy to plan the project with start and due dates.</p>
       ) : (
@@ -321,7 +503,8 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
                   const late = b.s <= a.e;
                   const mid = y1 + (y2 > y1 ? ROW / 2 : -ROW / 2);
                   const d = x2 - x1 >= 12 ? `M${x1} ${y1}H${x1 + 6}V${y2}H${x2 - 1}` : `M${x1} ${y1}H${x1 + 6}V${mid}H${x2 - 8}V${y2}H${x2 - 1}`;
-                  return <path key={`${l.from}-${l.to}`} d={d} className={late ? "late" : ""} markerEnd="url(#tl-arrow)" />;
+                  const crit = critical.has(l.from) && critical.has(l.to);
+                  return <path key={`${l.from}-${l.to}`} d={d} className={`${late ? "late" : ""}${crit ? " critical" : ""}`} markerEnd="url(#tl-arrow)" />;
                 })}
               </svg>
               {rows.map((r, idx) => {
@@ -331,6 +514,8 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
                 const act = actual(i, today);
                 const late = i.category !== "done" && !!i.due && dayOf(i.due) < today;
                 const moving = drag?.id === i.id && drag.touched;
+                const was = base ? baseSpan(i, base.dates[i.id]) : null;
+                const crit = critical.has(i.id) ? " critical" : "";
                 return (
                   <div key={i.id} className={`tl-row cat-${i.category}`} style={{ top: idx * ROW }}>
                     <div className="tl-label" style={{ width: LABEL, paddingLeft: 8 + r.depth * 16 }}>
@@ -363,6 +548,12 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
                       style={{ width }}
                       onPointerDown={(e) => !plan && i.type !== "epic" && begin(e, i, "new", null)}
                     >
+                      {was &&
+                        (i.type === "milestone" ? (
+                          <span className="tl-base-ms" style={{ left: x(was[0]) + ppd / 2 }} title={`Baseline: ${isoOf(was[0])}`} />
+                        ) : (
+                          <span className="tl-base" style={{ left: x(was[0]), width: (was[1] - was[0] + 1) * ppd }} title={`Baseline: ${isoOf(was[0])} → ${isoOf(was[1])}`} />
+                        ))}
                       {r.rollup && !plan && <span className="tl-rollup" style={{ left: x(r.rollup[0]), width: (r.rollup[1] - r.rollup[0] + 1) * ppd }} />}
                       {act && i.type !== "milestone" && (
                         <span
@@ -373,7 +564,7 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
                       )}
                       {p && (plan || (moving && drag?.mode === "new")) && i.type === "milestone" ? (
                         <span
-                          className={`tl-milestone cat-${i.category}${late ? " late" : ""}`}
+                          className={`tl-milestone cat-${i.category}${late ? " late" : ""}${crit}`}
                           style={{ left: x(p.s) + ppd / 2 }}
                           role="button"
                           tabIndex={0}
@@ -384,11 +575,11 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
                         />
                       ) : p && (plan || (moving && drag?.mode === "new")) ? (
                         <span
-                          className={`tl-bar cat-${i.category}${late ? " late" : ""}${i.blocked && i.category !== "done" ? " blocked" : ""}${moving ? " moving" : ""}`}
+                          className={`tl-bar cat-${i.category}${late ? " late" : ""}${i.blocked && i.category !== "done" ? " blocked" : ""}${moving ? " moving" : ""}${crit}`}
                           style={{ left: x(p.s), width: (p.e - p.s + 1) * ppd }}
                           role="button"
                           tabIndex={0}
-                          title={`${i.key} ${i.title} · ${i.start ? `${i.start} → ` : ""}${i.due ?? "no due date"}`}
+                          title={`${i.key} ${i.title} · ${i.start ? `${i.start} → ` : ""}${i.due ?? "no due date"}${crit ? " · on the critical path" : ""}${was ? ` · baseline ${isoOf(was[0])} → ${isoOf(was[1])}` : ""}`}
                           onKeyDown={(e) => e.key === "Enter" && openTask(i.key)}
                           onPointerDown={(e) => begin(e, i, "move", plan)}
                           onClick={() => !dragged.current && openTask(i.key)}

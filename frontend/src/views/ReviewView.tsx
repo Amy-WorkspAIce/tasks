@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Api, ReviewItem, ReviewStep, WeeklyReview } from "../api";
-import { Markdown } from "../components";
+import { blockedAge, Markdown } from "../components";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { useFeature } from "@amy-workspaice/suite/theme";
 
@@ -76,7 +76,7 @@ export function ReviewView({ api, onError, openTask, openProject, openProgress, 
   function taskActions(s: ReviewStep, it: ReviewItem) {
     return (
       <span className="review-acts">
-        {s.id !== "next_week" && (
+        {s.id !== "next_week" && s.id !== "blocked" && (
           <button className="secondary small" onClick={() => void act(() => api.planTask(it.key, "today"))} title="Put it in Today">
             <Icon name="sun" size={12} /> Today
           </button>
@@ -160,7 +160,15 @@ export function ReviewView({ api, onError, openTask, openProject, openProgress, 
                           {it.title}
                         </button>
                         <span className="muted small">
-                          {[it.project, it.due && `due ${it.due}`, it.start && !it.due && `starts ${it.start}`].filter(Boolean).join(" · ")}
+                          {[
+                            it.project,
+                            s.id === "blocked" && it.blocked_reason,
+                            s.id === "blocked" && `blocked ${blockedAge({ blocked: true, blocked_since: it.blocked_since ?? null, done_at: null })}`,
+                            it.due && `due ${it.due}`,
+                            it.start && !it.due && `starts ${it.start}`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </span>
                         {taskActions(s, it)}
                       </li>

@@ -39,6 +39,8 @@ STEPS = [
      "Give each task a date or a list, park it in Someday, or finish it."),
     ("overdue", "Deal with what's overdue",
      "Do it today, give it a new date, park it, or let it go."),
+    ("blocked", "Push what's stuck",
+     "Blocked tasks, longest first: chase the blocker, drop the link, or park it."),
     ("next_week", "Look at the week ahead", "What's due or starting in the next 7 days."),
     ("someday", "Review Someday", "Bring back what's ready; delete what you'll never do."),
     ("idle", "Lists and projects gone quiet",
@@ -59,7 +61,8 @@ def week_of(day: dt.date) -> str:
 def _line(t: dict) -> dict:
     return {"key": t["key"], "title": t["title"], "due": t.get("due"),
             "start": t.get("start"), "project": t.get("project_name"),
-            "someday": bool(t.get("someday"))}  # fmt: skip
+            "someday": bool(t.get("someday")), "blocked_since": t.get("blocked_since"),
+            "blocked_reason": t.get("blocked_reason")}  # fmt: skip
 
 
 class Review:
@@ -148,9 +151,12 @@ class Review:
             key=lambda t: min(x for x in (t.get("due"), t.get("start")) if x and x >= today),
         )  # fmt: skip
         someday = [t for t in pool if t.get("someday")]
+        stuck = sorted((t for t in pool if t.get("blocked")),
+                       key=lambda t: t.get("blocked_since") or 0)  # fmt: skip
         return {
             "inbox": [_line(t) for t in inbox[:100]],
             "overdue": [_line(t) for t in overdue[:100]],
+            "blocked": [_line(t) for t in stuck[:100]],
             "next_week": [_line(t) for t in ahead[:100]],
             "someday": [_line(t) for t in someday[:100]],
             "idle": self.idle(),

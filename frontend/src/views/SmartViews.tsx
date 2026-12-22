@@ -358,10 +358,10 @@ export function FilterView({ api, projects, onError, openTask, version, filterId
             <code>status:"in review"</code>
           </li>
           <li>
-            <code>someday</code>, <code>blocked</code>, <code>repeating</code>, plain words for the title
+            <code>someday</code>, <code>blocked</code>, <code>blocked &gt; 5d</code> (or <code>stuck</code>: blocked 3+ days), <code>repeating</code>, plain words for the title
           </li>
           <li>
-            <code>sort:due</code> (or priority, created, updated, title) and <code>group:list</code> (or due, assignee, priority) work like the menus above.
+            <code>sort:due</code> (or priority, created, updated, title, blocked) and <code>group:list</code> (or due, assignee, priority) work like the menus above.
           </li>
           <li>
             Join with <code>&amp;</code> (and) or <code>|</code> (or); put <code>-</code> or <code>not</code> in front to leave things out. Finished tasks only show if you

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getPref, isMe, person, setPref, type Api, type BoardSettings, type BoardView, type CardPart, type Column, type FieldDef, type Project, type Sprint, type Task } from "../api";
-import { Assignee, Due, Marks, PRIORITIES, PriorityMark, TypeMark } from "../components";
+import { Assignee, blockedAge, Due, Marks, staleBlock, PRIORITIES, PriorityMark, TypeMark } from "../components";
 import { useDrag } from "@amy-workspaice/suite/drag";
 import { Icon } from "@amy-workspaice/suite/icons";
 
@@ -481,6 +481,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
         {inBlocked && (
           <span className="card-blocked">
             <Icon name="block" size={12} /> {t.blocked_reason || "Waiting on another task"}
+            {blockedAge(t) && <span className={`blocked-age${staleBlock(t) ? " stale" : ""}`}>{blockedAge(t)}</span>}
           </span>
         )}
         {!off.has("fields") && <CardFields fields={project.fields ?? []} task={t} />}

@@ -154,7 +154,7 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
   });
 
   const tasks = groups?.flatMap((g) => g.tasks) ?? null;
-  const count = (groups ?? []).filter((g) => g.id !== "evening").reduce((n, g) => n + g.tasks.filter((t) => !doneNow.has(t.id)).length, 0);
+  const count = (groups ?? []).filter((g) => g.id !== "evening" && g.id !== "blocked").reduce((n, g) => n + g.tasks.filter((t) => !doneNow.has(t.id)).length, 0);
   const where = (t: Task) => t.project_name ?? projects.find((p) => p.id === t.project_id)?.name;
   const dateText = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 
@@ -242,7 +242,9 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
           .map((g) => (
             <section key={g.id} className="task-group">
               <h2 className={`label ${g.id === "overdue" ? "late" : ""}`} data-drop={movable(g.id) ? `group:${g.id}` : undefined}>
-                {g.id === "evening" && <Icon name="moon" size={12} />} {g.name} <span className="muted">{g.tasks.length}</span>
+                {g.id === "evening" && <Icon name="moon" size={12} />}
+                {g.id === "blocked" && <Icon name="block" size={12} />} {g.name} <span className="muted">{g.tasks.length}</span>
+                {g.id === "blocked" && <span className="muted small group-hint"> · longest first; open one to chase what it's waiting on</span>}
               </h2>
               {!g.tasks.length && (
                 <p className="drop-here muted small" data-drop={`group:${g.id}`}>
@@ -275,7 +277,7 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
                     statusName={statusOf(projects, t)?.category === "doing" ? statusOf(projects, t)?.name : undefined}
                     where={where(t)}
                     extra={
-                      who === "me" && (
+                      who === "me" && g.id !== "blocked" && (
                         <button
                           className="link row-act"
                           title={g.id === "evening" ? "Back to the day" : "Move to This evening"}

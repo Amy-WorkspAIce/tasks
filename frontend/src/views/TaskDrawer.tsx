@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent as PasteEvent, type DragEvent } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
-import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type RelationKind, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
-import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark, TypeMark } from "../components";
+import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type PushMove, type RelationKind, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
+import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark, PushOffer, TypeMark } from "../components";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { useFeature } from "@amy-workspaice/suite/theme";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
@@ -38,6 +38,7 @@ const REPEATS: [string, string][] = [
 export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask, version }: Props) {
   const aiOn = useFeature("ai");
   const [task, setTask] = useState<TaskDetail | null>(null);
+  const [pushOffer, setPushOffer] = useState<{ key: string; moves: PushMove[] } | null>(null);
   const [sprints, setSprints] = useState<Sprint[]>([]);
   const [editingDesc, setEditingDesc] = useState(false);
   const editing = useRef(false);
@@ -141,7 +142,9 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
   async function save(fields: Partial<Task>) {
     if (!task) return;
     try {
-      setTask(await api.updateTask(task.key, fields));
+      const next = await api.updateTask(task.key, fields);
+      setTask(next);
+      setPushOffer(next.would_push?.length ? { key: next.key, moves: next.would_push } : null);
     } catch (e) {
       onError(e);
       void load();
@@ -716,6 +719,9 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
           </button>
         </div>
       </aside>
+      {pushOffer && (
+        <PushOffer api={api} taskKey={pushOffer.key} moves={pushOffer.moves} onChanged={() => void load()} onError={onError} onClose={() => setPushOffer(null)} />
+      )}
     </Shell>
   );
 }

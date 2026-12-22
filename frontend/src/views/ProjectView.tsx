@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AutomationsSettings } from "./Automations";
 import { FromTemplate, TemplatesSettings } from "./Templates";
 import { CalendarView } from "./Calendar";
+import { FlowView } from "./FlowView";
 import { TimelineView } from "./Timeline";
 import { ListView } from "./ListView";
 import { WatchButton } from "./PushViews";
@@ -16,7 +17,7 @@ import { NotesView } from "./NotesView";
 import { useFeature } from "@amy-workspaice/suite/theme";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
-type Tab = "board" | "list" | "backlog" | "calendar" | "timeline" | "notes" | "settings";
+type Tab = "board" | "list" | "backlog" | "calendar" | "timeline" | "insights" | "notes" | "settings";
 
 type Props = {
   api: Api;
@@ -111,6 +112,7 @@ export function ProjectView({ api, projectKey, tab: asked, noteId, go, onError, 
           )}
           {calendarOn && tabLink("calendar", "calendar", "Calendar")}
           {!isList && tabLink("timeline", "timeline", "Timeline")}
+          {!isList && tabLink("insights", "chart", "Insights")}
           {notesOn && tabLink("notes", "note", "Notes")}
           {(project.role === "owner" || project.role === "editor" || !project.role) && tabLink("settings", "settings", "Settings")}
         </nav>
@@ -187,6 +189,7 @@ export function ProjectView({ api, projectKey, tab: asked, noteId, go, onError, 
       {tab === "timeline" && (
         <TimelineView api={api} project={project} tasks={filtered} onError={onError} openTask={openTask} version={version} />
       )}
+      {tab === "insights" && !isList && <FlowView api={api} project={project} onError={onError} />}
       {tab === "backlog" && <Backlog api={api} project={project} tasks={filtered} onError={onError} openTask={openTask} reload={load} />}
       {tab === "notes" && (
         <NotesView api={api} project={project} noteId={noteId} go={go} onError={onError} openTask={openTask} version={version} />

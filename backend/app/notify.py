@@ -17,6 +17,7 @@ import httpx
 
 from app.push import task_label
 from app.service import Tracker
+from app.timeline import STALE_BLOCK_DAYS, blocked_days, blockers
 
 log = logging.getLogger(__name__)
 
@@ -146,7 +147,8 @@ class Notifier:
                 if self._mine(t)]  # fmt: skip
         planner = getattr(self.tracker, "planner", None)
         blocks = planner.blocks(today.isoformat()) if planner is not None else []
-        if not mine and not blocks:
+        stuck = self.stuck()
+        if not mine and not blocks and not stuck:
             return ""
         late = [t for t in mine if t["due"] < today.isoformat()]
         now = [t for t in mine if t["due"] == today.isoformat()]
@@ -157,10 +159,27 @@ class Notifier:
         if now:
             lines.append(f"Due today ({len(now)}):")
             lines += [f"• {task_label(t, ' ')}" for t in now[:15]]
+        if stuck:
+            lines.append(f"Blocked {STALE_BLOCK_DAYS}+ days ({len(stuck)}):")
+            lines += [f"• {task_label(t, ' ')} ({why})" for t, why in stuck[:15]]
         if blocks:
             lines.append(f"Planned ({len(blocks)}):")
             lines += [f"• {b['start']} {b['title']}" for b in blocks[:15]]
         return "\n".join(lines)
+
+    def stuck(self) -> list[tuple[dict, str]]:
+        """The user's tasks blocked for STALE_BLOCK_DAYS or more, longest first, each with what
+        it's waiting on (the open blocking tasks and who has them, or the reason written)."""
+        out = []
+        for t in self.tracker.list_tasks(blocked=True, include_done=False, limit=500):
+            days = blocked_days(t)
+            if days is None or days < STALE_BLOCK_DAYS or not self._mine(t):
+                continue
+            waits = [f"{b['key']}" + (f" @{b['assignee']}" if b["assignee"] else "")
+                     for b in blockers(self.tracker, t["id"])]  # fmt: skip
+            why = ", ".join(x for x in (t.get("blocked_reason"), *waits) if x)
+            out.append((t, f"{days} days" + (f", waiting on {why}" if why else "")))
+        return sorted(out, key=lambda x: x[0].get("blocked_since") or 0)
 
     async def run(self) -> None:
         while True:
