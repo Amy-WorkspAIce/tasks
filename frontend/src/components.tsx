@@ -1,3 +1,4 @@
+import { enhance } from "@amy-workspaice/suite/code";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dueLabel, localToday, person, type Api, type Priority, type Project, type Task } from "./api";
 import { Icon } from "./icons";
@@ -177,6 +178,8 @@ export function Markdown({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const html = useMemo(() => render(text), [text]);
+
+  useEffect(() => enhance(ref.current), [html]);
 
   useEffect(() => {
     const imgs = Array.from(ref.current?.querySelectorAll<HTMLImageElement>("img[data-attachment]") ?? []);
