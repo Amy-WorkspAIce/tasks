@@ -20,6 +20,11 @@ def test_notes_as_files(app_client):  # noqa: F811
     c.post("/api/projects", json={"key": "AMY", "name": "Amy"}, headers=alex)
     n = c.post("/api/notes", json={"title": "Plan", "project": "AMY"}, headers=alex).json()
     c.post("/api/notes", json={"title": "Bob's"}, headers=bob)
+    c.post("/api/notes", json={"title": "agenda 10"}, headers=alex)
+    c.post("/api/notes", json={"title": "Agenda 9"}, headers=alex)
+    by_name = c.get("/api/files?sort=name", headers=access("alex", "admin")).json()
+    assert [i["name"] for i in by_name["items"]] == ["Agenda 9", "agenda 10", "Plan"]
+    assert by_name["sort"] == "name"
 
     got = c.get("/api/files", headers=access("alex", "admin")).json()
     assert got["app"] == "Tasks"
