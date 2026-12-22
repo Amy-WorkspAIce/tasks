@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type Api, type Project, type Task, type TodayGroup } from "../api";
 import { Markdown, QuickAdd, statusOf, TaskRow } from "../components";
 import { useDrag, type DropTarget } from "@amy-workspaice/suite/drag";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { useFeature } from "@amy-workspaice/suite/theme";
 import { DayPlanner, type PlannerHandle } from "./DayPlanner";
 

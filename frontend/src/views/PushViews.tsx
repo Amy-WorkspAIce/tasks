@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ago, isMe, whoDid, type Api, type AppNotification, type Delivery, type Project, type PushEvent, type Webhook } from "../api";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 /** One line describing an event: "Amy moved WEB-3 to In review", or for a list "Sam finished "Milk" in Groceries". */

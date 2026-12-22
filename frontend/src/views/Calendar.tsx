@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { localToday, type Api, type Project, type Sprint, type Task } from "../api";
 import { PriorityMark } from "../components";
 import { useDrag } from "@amy-workspaice/suite/drag";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const MAX_PER_DAY = 4;
@@ -102,11 +102,11 @@ export function CalendarView({ api, project, tasks, sprints, onError, openTask, 
     <div className="calendar">
       <div className="calendar-head">
         <button className="secondary small" aria-label="Previous month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}>
-          ‹
+          <Icon name="chevronLeft" />
         </button>
         <h2>{title}</h2>
         <button className="secondary small" aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>
-          ›
+          <Icon name="chevronRight" />
         </button>
         <button className="link small" onClick={() => setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}>
           Today

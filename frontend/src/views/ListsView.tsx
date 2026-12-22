@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Route } from "../App";
 import { ago, type Api, type NoteSummary, type Project, type Task } from "../api";
 import { statusOf, TaskRow } from "../components";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 /** Deleted tasks and notes: restore them, or delete them for good. */

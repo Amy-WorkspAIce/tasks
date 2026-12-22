@@ -11,7 +11,7 @@ import type { Route } from "../App";
 import { hm, person, type Api, type FieldDef, type Project, type Sprint, type SprintReport, type Status, type Task } from "../api";
 import { Burndown } from "../Burndown";
 import { Markdown, QuickAdd, TaskRow } from "../components";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { NotesView } from "./NotesView";
 import { useFeature } from "@amy-workspaice/suite/theme";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";

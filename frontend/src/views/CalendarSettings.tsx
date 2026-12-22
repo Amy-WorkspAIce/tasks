@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Api, CalendarFeed, CalendarSource, PlannerPrefs } from "../api";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 const COLORS = ["", "cyan", "magenta", "violet", "amber", "green", "red"];

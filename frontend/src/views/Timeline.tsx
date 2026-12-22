@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { Api, Project, Task, Timeline, TimelineItem } from "../api";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 type Zoom = "week" | "month" | "quarter";
 const ZOOMS: [Zoom, string, number][] = [

@@ -1,7 +1,7 @@
 import { enhance } from "@amy-workspaice/suite/code";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dueLabel, localToday, person, type Api, type Priority, type Project, type Task } from "./api";
-import { Icon } from "./icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { render } from "./markdown";
 
 export const PRIORITIES: { id: Priority; name: string }[] = [

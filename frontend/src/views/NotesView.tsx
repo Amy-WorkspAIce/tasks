@@ -3,7 +3,7 @@ import { ShareButton } from "./ShareViews";
 import type { Route } from "../App";
 import { ago, whoDid, type Api, type Note, type NoteSummary, type Priority, type Project } from "../api";
 import { Markdown } from "../components";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 type Props = {
   api: Api;

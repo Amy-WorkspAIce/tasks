@@ -3,7 +3,7 @@ import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
 import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type RelationKind, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
 import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark, TypeMark } from "../components";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { useFeature } from "@amy-workspaice/suite/theme";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
 

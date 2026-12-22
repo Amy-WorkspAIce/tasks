@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Api, Automation, AutomationAction, AutomationInput, AutomationRun, Priority, Project } from "../api";
 import { PRIORITIES } from "../components";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 const TRIGGERS: [AutomationInput["trigger"]["on"], string][] = [
   ["status", "A task moves to"],

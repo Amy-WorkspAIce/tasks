@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ago, isMe, person, type Api, type ShareInfo, type ShareRole, type ShareType, type SharedWithMe } from "../api";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 const ROLE_HELP: Record<ShareRole, string> = {
   viewer: "can see it",

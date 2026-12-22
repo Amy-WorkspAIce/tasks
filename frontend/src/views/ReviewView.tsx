@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Api, ReviewItem, ReviewStep, WeeklyReview } from "../api";
 import { Markdown } from "../components";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { useFeature } from "@amy-workspaice/suite/theme";
 
 type Props = {

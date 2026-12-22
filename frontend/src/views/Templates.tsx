@@ -14,7 +14,7 @@ import {
   type Template,
   Api as ApiClient,
 } from "../api";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 const KINDS: [QuestionKind, string][] = [

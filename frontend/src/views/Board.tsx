@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { getPref, isMe, person, setPref, type Api, type BoardSettings, type BoardView, type CardPart, type Column, type FieldDef, type Project, type Sprint, type Task } from "../api";
 import { Assignee, Due, Marks, PRIORITIES, PriorityMark, TypeMark } from "../components";
 import { useDrag } from "@amy-workspaice/suite/drag";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 export type GroupBy = "none" | "epic" | "assignee" | "priority" | "type" | "label";
 export type SortBy = "rank" | "priority" | "due" | "created" | "updated" | "title";

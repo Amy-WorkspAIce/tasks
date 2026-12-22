@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { type Api, type Block, type CalendarEvent, type DayPlan, type PlanSuggestion } from "../api";
 import { useDrag } from "@amy-workspaice/suite/drag";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 /** What Today hands the planner: a task dropped on the hours at a screen height. */
 export type PlannerHandle = { drop: (key: string, y: number) => void };

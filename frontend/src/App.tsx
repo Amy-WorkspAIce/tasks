@@ -3,7 +3,7 @@ import { Api, AuthError, CLIENT, getApiKey, hm, isMe, person, setApiKey, setCurr
 import { DialogHost } from "@amy-workspaice/suite/dialog";
 import { useFeature, useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { follow } from "./events";
-import { Icon } from "./icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { SearchView, TrashView } from "./views/ListsView";
 import { NotesView } from "./views/NotesView";
 import { ProjectView } from "./views/ProjectView";

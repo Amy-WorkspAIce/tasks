@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Api, Progress } from "../api";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 /** Your progress (AMY-112): what you finished, per day and week, by project and label. Private and off until you turn it on. */
 export function ProgressView({ api, onError, openProject }: { api: Api; onError: (e: unknown) => void; openProject: (key: string) => void }) {
