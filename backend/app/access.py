@@ -227,6 +227,7 @@ class Access:
                          "Admin Dashboard")  # fmt: skip
         named = grants.get("projects") if "projects" in grants else None
         self.id.set_bot_grant(name, named, role, sponsor)
+        self.share_what_bots_own(name)
         if "projects" in grants:
             wanted = []
             for ref in grants.get("projects") or []:
@@ -242,6 +243,47 @@ class Access:
             for p in wanted:
                 self.share("project", p, name, role, SERVICE)
         return notes
+
+    def share_what_bots_own(self, only: str | None = None) -> int:
+        """Projects and notes a bot owns from before AMY-183 are shared with the person it
+        works for as editor, so they show for that person on every device (AMY-119)."""
+        with self.db.connect() as conn:
+            bots = [r[0] for r in conn.execute("SELECT username FROM users WHERE role = 'bot'")]
+            owned = [
+                (kind, r[0], r[1])
+                for kind, table in (("project", "projects"), ("note", "notes"))
+                for r in conn.execute(f"SELECT id, owner FROM {table} WHERE owner IS NOT NULL")  # noqa: S608
+            ]
+        shared = 0
+        for kind, item_id, owner in owned:
+            bot = next((b for b in bots if self.id.same(b, owner)), None)
+            if bot is None or (only and not self.id.same(bot, only)):
+                continue
+            sponsor = self.id.sponsor_of(bot)
+            if not sponsor or self.id.same(sponsor, bot):
+                continue
+            if self.id.shared_role(kind, item_id, sponsor) is None:
+                self.id.set_share(kind, item_id, sponsor, "editor", bot, owner=owner)
+                shared += 1
+        return shared
+
+    def every_project(self) -> list[dict]:
+        """For admins: every project and list with its owner and who it's shared with."""
+        rows = self.db.projects() + self.db.projects(archived=True)
+        seen: set[str] = set()
+        out = []
+        for p in rows:
+            if p["id"] in seen:
+                continue
+            seen.add(p["id"])
+            out.append({
+                "key": p["key"], "name": p["name"], "kind": p.get("kind") or "project",
+                "owner": p.get("owner"), "personal": bool(p.get("personal")),
+                "archived": bool(p.get("archived_at")),
+                "shares": [{"username": s["username"], "role": s["role"]}
+                           for s in self.shares("project", p["id"])],
+            })  # fmt: skip
+        return sorted(out, key=lambda p: (p["archived"], p["key"]))
 
     def remove_hub_account(self, hub_id: str) -> None:
         self.id.remove_hub_account(hub_id)

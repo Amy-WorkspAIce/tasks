@@ -92,6 +92,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.push.me = access.me
     app.state.tracker.ensure_default()
     access.name_old_history()
+    access.share_what_bots_own()
     app.state.notifier = Notifier(app.state.tracker, lambda: app.state.http)
     app.state.ai = AIClient(settings.ai_url, settings.ai_key, app.state.http, app="Tasks")
     app.state.assistant = Assistant(app.state.tracker, app.state.ai)

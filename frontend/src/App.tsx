@@ -318,6 +318,15 @@ export function App({ signInError = "" }: { signInError?: string }) {
         <nav className="side-foot">
           {navButton({ view: "trash" }, "trash", "Trash", route.view === "trash")}
           {navButton({ view: "settings" }, "settings", "Settings", route.view === "settings")}
+          {me?.service && me.accounts && (
+            <div className="side-account app-key" title="Signed in with Tasks' app key, which sees every project. Your phone shows only what you can see as yourself.">
+              <Icon name="lock" size={14} />
+              <span>App key: you see every project</span>
+              <button className="link small" onClick={logout}>
+                Sign in as yourself
+              </button>
+            </div>
+          )}
           {me && !me.service && (
             <div className="side-account">
               <Icon name="user" size={14} />

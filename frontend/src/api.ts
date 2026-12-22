@@ -94,6 +94,7 @@ export class Api {
 
   system = () => this.request<SystemInfo>("/api/system");
   me = () => this.request<Me>("/api/me");
+  everyProject = () => this.request<AdminProject[]>("/api/admin/projects");
   progress = (days = 30) => this.request<Progress>(`/api/me/progress?days=${days}`);
   setProgress = (enabled: boolean) => this.send<Progress>("PUT", "/api/me/progress", { enabled });
   users = () => this.request<{ username: string; role: string; last_seen: number }[]>("/api/users");
@@ -528,6 +529,16 @@ export type ShareRole = "viewer" | "editor";
 export type ShareType = "project" | "task" | "note";
 export type Share = { username: string; role: ShareRole; created_at: number; created_by: string };
 export type ShareInfo = { owner: string | null; role: Role | null; can_share: boolean; shares: Share[] };
+export type AdminProject = {
+  key: string;
+  name: string;
+  kind: string;
+  owner: string | null;
+  personal: boolean;
+  archived: boolean;
+  shares: { username: string; role: string }[];
+};
+
 export type Me = {
   username: string;
   role: "admin" | "member" | "service";

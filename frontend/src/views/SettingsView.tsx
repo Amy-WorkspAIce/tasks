@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getPref, setPref, type Api, type AppSettings, type GitHubStatus, type SystemInfo } from "../api";
+import { getPref, setPref, type AdminProject, type Api, type AppSettings, type GitHubStatus, type SystemInfo } from "../api";
 import { SuiteThemeNote, useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { CalendarSettings } from "./CalendarSettings";
 import { JiraImport } from "./JiraImport";
@@ -72,6 +72,7 @@ export function SettingsView({ api, onSignOut }: { api: Api; onSignOut: () => vo
       <JiraImport api={api} />
       <PushSettings api={api} />
       <ServiceKeys api={api} />
+      <EveryProject api={api} />
 
       <section className="card setting">
         <h2>API key</h2>
@@ -94,6 +95,49 @@ export function SettingsView({ api, onSignOut }: { api: Api; onSignOut: () => vo
         </p>
       </section>
     </div>
+  );
+}
+
+function EveryProject({ api }: { api: Api }) {
+  const [rows, setRows] = useState<AdminProject[] | null>(null);
+  useEffect(() => {
+    api.everyProject().then(setRows).catch(() => setRows(null));
+  }, [api]);
+  if (!rows) return null;
+  return (
+    <section className="card setting">
+      <h2>Every project</h2>
+      <p className="muted small">
+        As a hub admin you see every project and list, who owns it and who it's shared with, so nothing a bot or person made
+        is hidden from you.
+      </p>
+      <table className="table every-project">
+        <thead>
+          <tr>
+            <th>Key</th>
+            <th>Name</th>
+            <th>Owner</th>
+            <th>Shared with</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((p) => (
+            <tr key={p.key} className={p.archived ? "muted" : ""}>
+              <td>
+                <a href={`/p/${p.key}`}>{p.key}</a>
+              </td>
+              <td>
+                {p.name}
+                {p.kind === "list" ? " (list)" : ""}
+                {p.archived ? " (archived)" : ""}
+              </td>
+              <td>{p.owner ?? "nobody"}</td>
+              <td>{p.shares.length ? p.shares.map((s) => `${s.username === "*" ? "everyone" : s.username} (${s.role})`).join(", ") : "nobody"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 

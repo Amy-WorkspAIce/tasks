@@ -336,6 +336,13 @@ async def projects(request: Request, archived: bool = False) -> list[dict]:
     return [{**p, "role": access.project_role(p, actor)} for p in t.projects(archived)]
 
 
+@router.get("/admin/projects")
+async def every_project(request: Request) -> list[dict]:
+    """Every project and list, with its owner and shares: for hub admins (AMY-119)."""
+    _admin(request)
+    return _access(request).every_project()
+
+
 @router.post("/projects", status_code=201)
 async def create_project(request: Request, body: NewProject) -> dict:
     t = _t(request)

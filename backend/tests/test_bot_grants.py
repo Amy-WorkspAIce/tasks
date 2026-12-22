@@ -87,3 +87,23 @@ def test_answering_a_form_needs_forms_answer_not_projects_admin_amy_185(accounts
     assert r.status_code == 403 and "projects:admin" in r.json()["detail"]
     r = c.get(f"/api/forms/{token}", headers=bearer(plain))
     assert r.status_code == 403 and "forms:answer" in r.json()["detail"]
+
+
+def test_projects_a_bot_owned_before_reach_its_sponsor_and_admins_see_all_amy_119(accounts):
+    c = accounts
+    alex = sign_in(c, "alex", "admin")
+    sam = sign_in(c, "sam")
+    key = "amy_" + "k" * 40
+    hub_bot(c, key, ["KUM"], ["tasks:read", "tasks:write", "projects:admin"], name="kumiko")
+    c.post("/api/projects", json={"key": "KUM", "name": "Kumiko"}, headers=bearer(key))
+    access = c.app.state.access
+    pid = c.app.state.tracker.db.project("KUM")["id"]
+    access.forget_share("project", pid, "sam")
+    assert "KUM" not in [p["key"] for p in c.get("/api/projects", headers=sam).json()]
+    assert access.share_what_bots_own() == 1
+    assert "KUM" in [p["key"] for p in c.get("/api/projects", headers=sam).json()]
+    assert access.share_what_bots_own() == 0
+    assert c.get("/api/admin/projects", headers=sam).status_code == 403
+    every = {p["key"]: p for p in c.get("/api/admin/projects", headers=alex).json()}
+    assert every["KUM"]["owner"] == "kumiko"
+    assert {"username": "sam", "role": "editor"} in every["KUM"]["shares"]
