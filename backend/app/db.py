@@ -658,12 +658,16 @@ class Database:
                 > 0
             )
 
-    def running_timer(self) -> dict | None:
-        return self.one(
-            "SELECT e.*, p.key || '-' || t.number AS key, t.title FROM time_entries e "
-            "JOIN tasks t ON t.id = e.task_id JOIN projects p ON p.id = t.project_id "
-            "WHERE e.end IS NULL AND e.start IS NOT NULL"
-        )
+    def running_timer(self, author: str | None = None) -> dict | None:
+        """The timer running for this person (each person has their own, AMY-55)."""
+        sql = ("SELECT e.*, p.key || '-' || t.number AS key, t.title FROM time_entries e "
+               "JOIN tasks t ON t.id = e.task_id JOIN projects p ON p.id = t.project_id "
+               "WHERE e.end IS NULL AND e.start IS NOT NULL")  # fmt: skip
+        if author is None:
+            return self.one(sql)
+        if author.lower() in ("me", "you"):
+            return self.one(sql + " AND e.author IN ('me', 'you')")
+        return self.one(sql + " AND lower(e.author) = lower(?)", (author,))
 
     def add_time(
         self, task_id: str, *, start=None, minutes=None, day: str, note: str, author: str

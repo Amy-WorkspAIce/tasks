@@ -151,15 +151,22 @@ function Notifications({ api, info }: { api: Api; info: SystemInfo | null }) {
   const [message, setMessage] = useState("");
   const [permission, setPermission] = useState(() => ("Notification" in window ? Notification.permission : "unsupported"));
 
+  const [tokenSet, setTokenSet] = useState(false);
   useEffect(() => {
     api
       .settings()
       .then((s) => {
         setSettings(s);
-        setUrl(s.ntfy_url ?? "");
         setAppUrl(s.app_url ?? location.origin);
-        setDigest(!!s.digest_enabled);
-        setDigestTime(s.digest_time ?? "08:00");
+      })
+      .catch(() => {});
+    api
+      .myNotify()
+      .then((n) => {
+        setUrl(n.ntfy_url ?? "");
+        setTokenSet(n.ntfy_token_set);
+        setDigest(n.digest_enabled);
+        setDigestTime(n.digest_time);
       })
       .catch(() => {});
   }, [api]);
@@ -167,12 +174,16 @@ function Notifications({ api, info }: { api: Api; info: SystemInfo | null }) {
   async function save(test = false) {
     setMessage("");
     try {
-      const body: Partial<AppSettings & { ntfy_token: string | null }> = { ntfy_url: url.trim() || null, app_url: appUrl.trim() || null, digest_enabled: digest, digest_time: digestTime };
+      const body: { ntfy_url: string | null; digest_enabled: boolean; digest_time: string; ntfy_token?: string } = { ntfy_url: url.trim() || null, digest_enabled: digest, digest_time: digestTime };
       if (token) body.ntfy_token = token;
-      setSettings(await api.saveSettings(body));
+      const n = await api.saveMyNotify(body);
+      setTokenSet(n.ntfy_token_set);
+      if (settings && (appUrl.trim() || null) !== (settings.app_url ?? null) && appUrl.trim() !== location.origin) {
+        setSettings(await api.saveSettings({ app_url: appUrl.trim() || null } as Partial<AppSettings>));
+      }
       setToken("");
       if (test) {
-        await api.testNtfy();
+        await api.testMyNotify();
         setMessage("Sent a test notification.");
       } else setMessage("Saved.");
     } catch (e) {
@@ -201,6 +212,8 @@ function Notifications({ api, info }: { api: Api; info: SystemInfo | null }) {
       </div>
       <h3 className="label">On your phone, with ntfy</h3>
       <p className="muted small">
+        These are yours: reminders for your tasks, things you watch and your daily list go to your own topic, and everyone
+        signed in sets their own.{" "}
         <a href="https://ntfy.sh" target="_blank" rel="noreferrer">ntfy</a> is a free push service (and app) you can also run yourself. Pick a hard-to-guess topic,
         subscribe to it in the ntfy app, and paste its address here.
       </p>
@@ -210,7 +223,7 @@ function Notifications({ api, info }: { api: Api; info: SystemInfo | null }) {
       </label>
       <label className="field">
         <span className="field-label">Access token (optional)</span>
-        <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={settings?.ntfy_token_set ? "Saved (type to replace)" : "tk_..."} />
+        <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={tokenSet ? "Saved (type to replace)" : "tk_..."} />
       </label>
       <label className="field">
         <span className="field-label">This app's address (for links in notifications)</span>

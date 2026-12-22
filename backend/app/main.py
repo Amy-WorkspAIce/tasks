@@ -129,12 +129,13 @@ def _pusher(app: FastAPI):
     """Notifications for the user also go to their phone through ntfy (when it's set up)."""
 
     async def push_note(n: dict) -> None:
-        if n["watcher"] not in ("me", app.state.access.owner()):
+        notifier = app.state.notifier
+        if not notifier.prefs(n["watcher"]).get("ntfy_url"):
             return
         base = (app.state.tracker.settings().get("app_url") or "").rstrip("/")
         click = f"{base}/?task={n['task_key']}" if base and n["task_key"] else ""
         try:
-            await app.state.notifier.push(n["title"], n["message"], tags="eyes", click=click)
+            await notifier.push(n["title"], n["message"], tags="eyes", click=click, to=n["watcher"])
         except NotifyError as exc:
             log.warning("Notification push failed: %s", exc)
 

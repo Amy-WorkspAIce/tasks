@@ -1046,7 +1046,7 @@ async def delete_relation(request: Request, ref: str, rid: str) -> Response:
 @router.get("/timer")
 async def timer(request: Request) -> dict:
     """The running timer, if any: {running: {task_id, key, title, start} | null, now}."""
-    return {"running": _t(request).db.running_timer(), "now": time.time()}
+    return {"running": _t(request).running_timer(_by(request)), "now": time.time()}
 
 
 @router.post("/tasks/{ref}/timer")
@@ -1107,7 +1107,42 @@ def _settings_view(values: dict) -> dict:
 
 @router.get("/settings")
 async def get_settings(request: Request) -> dict:
-    return _settings_view(_t(request).settings())
+    out = _settings_view(_t(request).settings())
+    if not _actor(request).admin:
+        out.pop("ntfy_url", None)
+    return out
+
+
+class NotifyPrefs(BaseModel):
+    ntfy_url: str | None = Field(default=None, max_length=500)
+    ntfy_token: str | None = Field(default=None, max_length=500)
+    digest_enabled: bool | None = None
+    digest_time: str | None = None
+
+
+@router.get("/me/notify")
+async def my_notify(request: Request) -> dict:
+    """Your own phone notifications: ntfy topic and daily digest (AMY-55)."""
+    return request.app.state.notifier.view(_me(request))
+
+
+@router.put("/me/notify")
+async def put_my_notify(request: Request, body: NotifyPrefs) -> dict:
+    n = request.app.state.notifier
+    return _run(n.save_prefs, _me(request), body.model_dump(exclude_unset=True))
+
+
+@router.post("/me/notify/test")
+async def test_my_notify(request: Request) -> dict:
+    try:
+        sent = await request.app.state.notifier.push(
+            "Tasks", "Notifications from Tasks work.", tags="white_check_mark", to=_me(request)
+        )
+    except NotifyError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    if not sent:
+        raise HTTPException(400, "Set your ntfy topic address first.")
+    return {"sent": True}
 
 
 @router.put("/settings", dependencies=[Depends(_admin)])

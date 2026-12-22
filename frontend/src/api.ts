@@ -128,6 +128,9 @@ export class Api {
   deleteTemplate = (id: string) => this.send<void>("DELETE", `/api/templates/${id}`);
   taskFromTemplate = (id: string, fields: Partial<Task> = {}) => this.send<Task>("POST", `/api/templates/${id}/tasks`, { fields });
   forms = () => this.request<FormSummary[]>("/api/forms");
+  myNotify = () => this.request<NotifyPrefs>("/api/me/notify");
+  saveMyNotify = (body: Partial<NotifyPrefs> & { ntfy_token?: string }) => this.send<NotifyPrefs>("PUT", "/api/me/notify", body);
+  testMyNotify = () => this.send<{ sent: boolean }>("POST", "/api/me/notify/test");
   formRequests = (id: string) => this.request<FormRequests>(`/api/forms/${id}/requests`);
   memberForm = (token: string) => this.request<FormDef>(`/api/forms/${token}`);
   answerMemberForm = (token: string, answers: Record<string, string>) => this.send<FormReceipt>("POST", `/api/forms/${token}`, { answers });
@@ -531,6 +534,8 @@ export type ShareRole = "viewer" | "editor";
 export type ShareType = "project" | "task" | "note";
 export type Share = { username: string; role: ShareRole; created_at: number; created_by: string };
 export type ShareInfo = { owner: string | null; role: Role | null; can_share: boolean; shares: Share[] };
+export type NotifyPrefs = { ntfy_url: string | null; ntfy_token_set: boolean; digest_enabled: boolean; digest_time: string };
+
 export type FormSummary = {
   id: string;
   name: string;

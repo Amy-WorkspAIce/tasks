@@ -1040,19 +1040,27 @@ class Tracker:
                           extra={"link": {"task": other["key"], "other": t["key"]}})  # fmt: skip
         return gone
 
+    def _timer_owner(self, by: str) -> str:
+        """Whose timer: the person themselves, or for Amy and scripts the person they act for."""
+        return self.me() if by in ("amy", "you") else by
+
     def start_timer(self, ref: str, by: str = "you") -> dict:
         t = self.task(ref, "editor")
-        running = self.db.running_timer()
+        who = self._timer_owner(by)
+        running = self.db.running_timer(who)
         if running:
             self.db.stop_time(running["id"], time.time())
         e = self.db.add_time(
-            t["id"], start=time.time(), day=dt.date.today().isoformat(), note="", author=by
+            t["id"], start=time.time(), day=dt.date.today().isoformat(), note="", author=who
         )
         self.events.publish({"kind": "timer", "type": "started", "id": t["id"], "by": by})
         return {**e, "key": t["key"], "title": t["title"], "stopped": running}
 
+    def running_timer(self, by: str = "you") -> dict | None:
+        return self.db.running_timer(self._timer_owner(by))
+
     def stop_timer(self, by: str = "you") -> dict | None:
-        running = self.db.running_timer()
+        running = self.db.running_timer(self._timer_owner(by))
         if not running:
             return None
         e = self.db.stop_time(running["id"], time.time())

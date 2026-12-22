@@ -31,6 +31,7 @@ SCOPES = ScopeMap(
         ("* /api/github", NEVER),
         ("* /api/settings*", NEVER),
         ("* /api/me/progress", NEVER),
+        ("* /api/me/notify*", NEVER),
         ("* /api/auth/sign-out", NEVER),
         ("GET /api/service-accounts/me", ANY),
         ("GET /api/scopes", ANY),
