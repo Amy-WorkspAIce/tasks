@@ -139,7 +139,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
     api
       .me()
       .then((m) => {
-        setCurrentUser(m.username, m.owner);
+        setCurrentUser(m.username);
         setMe(m);
         setVersion((v) => v + 1);
       })

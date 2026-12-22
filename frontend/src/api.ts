@@ -50,10 +50,8 @@ export async function takeIdentityFromUrl(): Promise<string> {
 }
 
 let currentUser = "me";
-let owner = "";
-export const setCurrentUser = (name: string, keyOwner?: string | null) => {
+export const setCurrentUser = (name: string) => {
   currentUser = name || "me";
-  owner = keyOwner ?? "";
 };
 export const isMe = (name?: string | null) => !!name && (name === "me" || name === currentUser);
 
@@ -793,7 +791,6 @@ export function hm(minutes: number): string {
 }
 
 export function whoDid(by: string): string {
-  if (by === "you" && owner && !isMe(owner)) return owner;
   return by === "amy" ? "Amy" : by === "you" || isMe(by) ? "You" : by;
 }
 

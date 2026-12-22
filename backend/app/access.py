@@ -274,6 +274,36 @@ class Access:
                              (username,))  # fmt: skip
         self.id.set_meta("owner", username)
         self.db.set_setting("owner", username)
+        self.name_old_history()
+
+    ACTOR_COLUMNS = ("created_by", "updated_by", "author", "by")
+    PERSON_COLUMNS = ("assignee", "watcher")
+
+    def name_old_history(self) -> int:
+        """Once the main user is known, rewrite "you" and "me" from before accounts to their
+        name everywhere a change, comment or assignment records a person (AMY-130)."""
+        owner = self.owner()
+        if not owner or self.db.settings().get("history_named") == owner:
+            return 0
+        changed = 0
+        with self.db.connect() as conn:
+            tables = [r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            )]  # fmt: skip
+            for table in tables:
+                cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}  # noqa: S608
+                for col in cols & set(self.ACTOR_COLUMNS):
+                    changed += conn.execute(
+                        f"UPDATE OR IGNORE {table} SET {col} = ? WHERE {col} IN ('you', 'me')",  # noqa: S608
+                        (owner,),
+                    ).rowcount
+                for col in cols & set(self.PERSON_COLUMNS):
+                    changed += conn.execute(
+                        f"UPDATE OR IGNORE {table} SET {col} = ? WHERE {col} = 'me'",  # noqa: S608
+                        (owner,),
+                    ).rowcount
+        self.db.set_setting("history_named", owner)
+        return changed
 
     def personal_key(self, username: str) -> str:
         """A free project key for someone's own list, from their name (ALEX, ALEX2...)."""
