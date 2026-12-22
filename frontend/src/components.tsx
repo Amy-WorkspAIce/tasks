@@ -1,6 +1,6 @@
 import { enhance } from "@amy-workspaice/suite/code";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { dueLabel, localToday, person, type Api, type Priority, type Project, type PushMove, type Task } from "./api";
+import { dueLabel, localToday, person, type Api, type Priority, type Project, type PushMove, type Task, type TaskTitle } from "./api";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { render } from "./markdown";
 
@@ -165,6 +165,116 @@ export async function openBlob(blob: Promise<Blob>, name: string, download = fal
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+const titles = new Map<string, TaskTitle | null>();
+let titleSource: ((keys: string[]) => Promise<TaskTitle[]>) | null = null;
+
+/** Where task references (``GROC-3`` or ``[[GROC-3]]``) in Markdown get their titles from. */
+export function setTaskTitleSource(source: ((keys: string[]) => Promise<TaskTitle[]>) | null) {
+  titleSource = source;
+  titles.clear();
+}
+
+async function lookUpTitles(keys: string[]) {
+  const want = [...new Set(keys.map((k) => k.toUpperCase()))].filter((k) => !titles.has(k)).slice(0, 100);
+  if (!want.length || !titleSource) return;
+  want.forEach((k) => titles.set(k, null));
+  try {
+    for (const t of await titleSource(want)) titles.set(t.ref.toUpperCase(), t);
+  } catch {
+    want.forEach((k) => titles.delete(k));
+  }
+}
+
+/** A reference shows the task's title where keys are hidden (lists) or when written as
+ * ``[[KEY]]``; otherwise it keeps the key and shows the title on hover. */
+function nameLink(a: HTMLAnchorElement) {
+  const t = titles.get(a.dataset.task!.toUpperCase());
+  if (!t) return;
+  a.title = t.kind === "list" ? `${t.title} (${t.key})` : `${t.key} ${t.title}`;
+  if (t.kind === "list" || a.hasAttribute("data-named")) a.textContent = t.kind === "list" ? t.title : `${t.key} ${t.title}`;
+  a.classList.toggle("done", t.done);
+}
+
+export function taskLink(key: string): string {
+  return `${location.origin}${location.pathname}?task=${encodeURIComponent(key)}`;
+}
+
+/** Copies text, also on plain-http addresses where the clipboard API isn't offered. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    return fallbackCopy(text);
+  }
+  return fallbackCopy(text);
+}
+
+function fallbackCopy(text: string): boolean {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  area.remove();
+  return ok;
+}
+
+/** On phones, the share sheet when the browser offers one; otherwise copy the link. */
+export async function shareLink(url: string, title: string): Promise<"shared" | "copied" | "failed"> {
+  if (typeof navigator.share === "function" && matchMedia("(pointer: coarse)").matches) {
+    try {
+      await navigator.share({ url, title });
+      return "shared";
+    } catch (e) {
+      if ((e as Error).name === "AbortError") return "shared";
+    }
+  }
+  return (await copyText(url)) ? "copied" : "failed";
+}
+
+/** A button that copies text and says so for a moment. */
+export function CopyButton({ text, label, title, icon = "copy", className = "link small", share }: {
+  text: string;
+  label?: string;
+  title: string;
+  icon?: "copy" | "link";
+  className?: string;
+  share?: string;
+}) {
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    if (!said) return;
+    const t = setTimeout(() => setSaid(""), 1600);
+    return () => clearTimeout(t);
+  }, [said]);
+  async function go() {
+    const r = share !== undefined ? await shareLink(text, share) : (await copyText(text)) ? "copied" : "failed";
+    setSaid(r === "copied" ? "Copied" : r === "failed" ? "Couldn't copy" : "");
+  }
+  return (
+    <button className={className} title={title} aria-label={label ?? title} onClick={() => void go()}>
+      <Icon name={icon} size={16} />
+      {label && <span>{label}</span>}
+      {said && (
+        <span className="copied" role="status">
+          {said}
+        </span>
+      )}
+    </button>
+  );
+}
+
 export function Markdown({
   text,
   onTask,
@@ -180,6 +290,18 @@ export function Markdown({
   const html = useMemo(() => render(text), [text]);
 
   useEffect(() => enhance(ref.current), [html]);
+
+  useEffect(() => {
+    const links = Array.from(ref.current?.querySelectorAll<HTMLAnchorElement>("a[data-task]") ?? []);
+    if (!links.length) return;
+    let live = true;
+    void lookUpTitles(links.map((a) => a.dataset.task!)).then(() => {
+      if (live) links.forEach(nameLink);
+    });
+    return () => {
+      live = false;
+    };
+  }, [html]);
 
   useEffect(() => {
     const imgs = Array.from(ref.current?.querySelectorAll<HTMLImageElement>("img[data-attachment]") ?? []);

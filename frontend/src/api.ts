@@ -186,7 +186,9 @@ export class Api {
   saveListTemplate = (key: string, name: string) => this.send<ListTemplate>("POST", `/api/projects/${key}/list-template`, { name });
   listTemplates = () => this.request<ListTemplate[]>("/api/list-templates");
   deleteListTemplate = (id: string) => this.request<void>(`/api/list-templates/${id}`, { method: "DELETE" });
-  reorderTask = (ref: string, after: string | null, last = false) => this.send<Task>("POST", `/api/tasks/${ref}/reorder`, { after, last });
+  reorderTask = (ref: string, after: string | null, last = false, more: { parent?: string | null; before?: string | null } = {}) =>
+    this.send<Task>("POST", `/api/tasks/${ref}/reorder`, { after, last, ...more });
+  taskTitles = (keys: string[]) => this.request<TaskTitle[]>(`/api/tasks/titles?keys=${encodeURIComponent(keys.join(","))}`);
   completeTask = (ref: string, done = true) => this.send<Task>("POST", `/api/tasks/${ref}/complete?done=${done}`);
   comment = (ref: string, body: string) => this.send<Comment>("POST", `/api/tasks/${ref}/comments`, { body });
   deleteComment = (ref: string, id: string) => this.send<void>("DELETE", `/api/tasks/${ref}/comments/${id}`);
@@ -632,6 +634,8 @@ export type TaskHistory = {
 export type Priority = "urgent" | "high" | "medium" | "low" | "none";
 export type TaskType = "task" | "bug" | "story" | "epic" | "milestone";
 
+export type TaskTitle = { ref: string; key: string; title: string; kind: ProjectKind; done: boolean };
+
 export type Task = {
   id: string;
   key: string;
@@ -654,6 +658,7 @@ export type Task = {
   estimate: number | null;
   sprint_id: string | null;
   parent_id: string | null;
+  parent_key?: string | null;
   rank: number;
   checklist: { text: string; done: boolean }[];
   created_at: number;

@@ -209,6 +209,15 @@ One loop: plan the day in time blocks, do the work, then look back over the week
   rename it, and drag tasks to reorder them (hold a task first on a phone, or press Alt+↑ /
   Alt+↓). Subtasks sit indented under their task and fold away; finished tasks fold into
   "N done" at the bottom. The order is the board's order, so each column keeps it too.
+  (v0.32) While typing a title, **Tab** makes the task a subtask of the one above and
+  **Shift+Tab** moves it back out; on a task, Alt+→ / Alt+← do the same. Drop a task on the
+  middle of another to put it under it, or between the subtasks of another task to move it
+  there. Each row's **⋯** menu (always shown on phones) moves, nests, un-nests and copies a link.
+- **Links and keys** (v0.32): every task panel has **Copy link** (the share sheet on phones)
+  and **Copy key**, also on plain-http addresses. Lists hide keys, but they still work: in
+  links, search, Amy and quick add. In descriptions, comments and notes a key like `GROC-3`
+  shows the task's title on lists (and on hover elsewhere); write `[[WEB-12]]` to show a
+  project task's title next to its key.
 - **Start dates and Someday** (v0.23): a start date says when to begin. Until then the task
   sits folded under **Starts later** in My day, and it shows in Today on the day it starts.
   **Someday** parks a task without a date. Quick add understands "start monday", "starts dec 5",
@@ -339,7 +348,8 @@ only what they own or what was shared with them; the key sees everything:
 | POST | `/api/projects/{key}/uncheck` | Reopen every finished task in a list. |
 | POST | `/api/projects/{key}/list-template` | `{name}`: save a list as a list template. |
 | GET | `/api/list-templates` | Built-in and your saved list templates; `POST /api/projects` takes `template` to start a list from one. `DELETE /api/list-templates/{id}` removes yours. |
-| POST | `/api/tasks/{key}/reorder` | `{after, last}`: place in the list after another task with the same parent (first if null, last if `last`); the status stays. |
+| POST | `/api/tasks/{key}/reorder` | `{after, before, last, parent}`: place in the list after (or before) another task with the same parent, first if neither, last if `last`; the status stays. `parent` (a key, or null for the top level) moves it under another task in the same change, logged in the history. |
+| GET | `/api/tasks/titles?keys=A-1,B-2` | Titles of tasks by key, for showing references by name; keys you can't see are left out. |
 | POST | `/api/tasks/{key}/complete` | Done (`?done=false` reopens). |
 | POST/DELETE | `/api/tasks/{key}/comments[/{id}]` | Comment, or remove one. |
 | GET/POST | `/api/projects/{key}/templates` | A project's templates; make one (`{name, intro, defaults, questions, form}`; editors). |

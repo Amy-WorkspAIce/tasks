@@ -3,6 +3,7 @@ import { Api, AuthError, CLIENT, getApiKey, hm, isMe, person, setApiKey, setCurr
 import { DialogHost } from "@amy-workspaice/suite/dialog";
 import { useFeature, useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { follow } from "./events";
+import { setTaskTitleSource } from "./components";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { SearchView, TrashView } from "./views/ListsView";
 import { NotesView } from "./views/NotesView";
@@ -76,6 +77,10 @@ export function App({ signInError = "" }: { signInError?: string }) {
   const [key, setKey] = useState(getApiKey);
   const [me, setMe] = useState<Me | null>(null);
   const api = useMemo(() => new Api(key), [key]);
+  useEffect(() => {
+    setTaskTitleSource((keys) => api.taskTitles(keys));
+    return () => setTaskTitleSource(null);
+  }, [api]);
   const [route, setRoute] = useState<Route>(() => parse(location.pathname, location.search));
   const [task, setTask] = useState<string | null>(taskParam);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -200,6 +205,14 @@ export function App({ signInError = "" }: { signInError?: string }) {
     setTask(k);
   }, []);
 
+  useEffect(() => {
+    if (!me) return;
+    api
+      .reviewSummary()
+      .then((r) => setReviewDue(r.due))
+      .catch(() => setReviewDue(false));
+  }, [api, me, version, route.view]);
+
   if (!key) {
     return (
       <KeyPrompt
@@ -212,14 +225,6 @@ export function App({ signInError = "" }: { signInError?: string }) {
       />
     );
   }
-
-  useEffect(() => {
-    if (!me) return;
-    api
-      .reviewSummary()
-      .then((r) => setReviewDue(r.due))
-      .catch(() => setReviewDue(false));
-  }, [api, me, version, route.view]);
 
   const navButton = (r: Route, icon: Parameters<typeof Icon>[0]["name"], label: string, active: boolean) => (
     <button className={active ? "active" : ""} onClick={() => go(r)}>

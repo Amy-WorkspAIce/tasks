@@ -327,6 +327,7 @@ class Database:
     TASK_SELECT = (
         "SELECT t.*, p.key AS project_key, p.kind AS project_kind, p.name AS project_name, "
         "p.key || '-' || t.number AS key, "
+        "(SELECT p.key || '-' || x.number FROM tasks x WHERE x.id = t.parent_id) AS parent_key, "
         "(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.deleted_at IS NULL) AS subtasks, "
         "(SELECT count(*) FROM comments m WHERE m.task_id = t.id) AS comment_count, "
         "EXISTS (SELECT 1 FROM relations r JOIN tasks b ON b.id = r.task_id WHERE r.other_id = t.id "
@@ -471,6 +472,22 @@ class Database:
         if idx == len(ranks) - 1:
             return ranks[idx][1] + 1
         return (ranks[idx][1] + ranks[idx + 1][1]) / 2
+
+    def sibling_before(
+        self, project_id: str, parent_id: str | None, of_id: str, moving: str
+    ) -> str | None:
+        """The task just before ``of_id`` among the tasks that share its parent (None if first)."""
+        with self.connect() as db:
+            ids = [
+                r[0]
+                for r in db.execute(
+                    "SELECT id FROM tasks WHERE project_id = ? AND parent_id IS ? "
+                    "AND deleted_at IS NULL AND id != ? ORDER BY rank, created_at",
+                    (project_id, parent_id, moving),
+                )
+            ]
+        i = ids.index(of_id) if of_id in ids else 0
+        return ids[i - 1] if i > 0 else None
 
     def activity(self, tid: str) -> list[dict]:
         return self.rows(

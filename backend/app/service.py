@@ -764,6 +764,10 @@ class Tracker:
                 reopened = True
             if "rank" not in change:
                 change["rank"] = self.db.neighbours_rank(p["id"], change["status"], None, t["id"])
+        if "parent_id" in change and "rank" not in change:
+            change["rank"] = self.db.sibling_rank(
+                p["id"], change["parent_id"], None, t["id"], last=True
+            )
         t = self.db.update_task(t["id"], change, by, log)
         if finished and t.get("repeat") and not t.get("next_id"):
             nxt = self._next_occurrence(p, t, by)
@@ -813,22 +817,41 @@ class Tracker:
         return t
 
     def reorder_task(self, ref: str, after: str | None, last: bool = False, by: str = "you",
-                     client: str | None = None) -> dict:  # fmt: skip
-        """Put a task right after another one with the same parent, in the list order (first if
-        None, last if ``last``). Its status stays; the board keeps the same order inside each
-        column."""
+                     client: str | None = None, parent: str | None = ...,
+                     before: str | None = None) -> dict:  # fmt: skip
+        """Put a task in the list order among the tasks that share its parent: right after
+        ``after``, right before ``before``, last if ``last``, otherwise first. Passing ``parent``
+        (a task key, or None for the top level) moves it under that parent in the same change.
+        Its status stays; the board keeps the same order inside each column."""
         t = self.task(ref, "editor")
+        p = self.db.project(t["project_id"])
+        log: list[tuple] = []
+        change: dict = {}
+        parent_id = t["parent_id"]
+        if parent is not ...:
+            parent_id = self._clean(p, {"parent_id": parent}, current=t)["parent_id"]
+            if parent_id != t["parent_id"]:
+                change["parent_id"] = parent_id
+                old = (self.db.task(t["parent_id"]) or {}).get("key") if t["parent_id"] else None
+                new = (self.db.task(parent_id) or {}).get("key") if parent_id else None
+                log.append(("parent_id", _show(old), _show(new)))
         after_id = None
-        if after and not last:
-            other = self.db.task(after)
+        anchor = None if last else (after or before)
+        if anchor:
+            other = self.db.task(anchor)
             if not other:
-                raise TrackerError(f"There's no task {after}.")
-            if other["project_id"] != t["project_id"] or other["parent_id"] != t["parent_id"]:
+                raise TrackerError(f"There's no task {anchor}.")
+            if other["id"] == t["id"]:
+                raise TrackerError("A task can't be placed next to itself.")
+            if other["project_id"] != t["project_id"] or other["parent_id"] != parent_id:
                 raise TrackerError(f"{other['key']} isn't next to {t['key']} in the list.")
             after_id = other["id"]
-        rank = self.db.sibling_rank(t["project_id"], t["parent_id"], after_id, t["id"], last)
-        t = self.db.update_task(t["id"], {"rank": rank}, by, [])
-        self._changed("task", "changed", t, by, client, types=["task.moved"])
+            if not after:
+                after_id = self.db.sibling_before(t["project_id"], parent_id, other["id"], t["id"])
+        rank = self.db.sibling_rank(t["project_id"], parent_id, after_id, t["id"], last)
+        change["rank"] = rank
+        t = self.db.update_task(t["id"], change, by, log)
+        self._changed("task", "changed", t, by, client, types=["task.moved"], changes=log or None)
         return t
 
     def complete(
@@ -956,6 +979,17 @@ class Tracker:
             found = [t for t in found if all(
                 str(t["custom"].get(k)).lower() == str(v).lower() for k, v in want.items())][:limit]  # fmt: skip
         return found
+
+    def titles(self, refs: list[str]) -> list[dict]:
+        """Titles of tasks by key, for showing references (``GROC-3`` in a note) by name. Keys
+        that don't exist or that this person can't see are left out."""
+        out = []
+        for ref in dict.fromkeys(r.strip() for r in refs[:100] if r.strip()):
+            t = self.db.task(ref)
+            if t and self._visible_tasks([t]):
+                out.append({"ref": ref, "key": t["key"], "title": t["title"],
+                            "kind": t["project_kind"], "done": bool(t["done_at"])})  # fmt: skip
+        return out
 
     def relations(self, t: dict) -> list[dict]:
         out = []

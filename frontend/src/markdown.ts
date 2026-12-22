@@ -3,7 +3,7 @@ import MarkdownIt from "markdown-it";
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 
 const ATTACHMENT = /^attachment:([0-9a-f]{12})$/;
-const KEY = /\b([A-Z][A-Z0-9]{1,9}-\d+)\b/g;
+const KEY = /\[\[([A-Za-z][A-Za-z0-9]{1,9}-\d+)\]\]|\b([A-Z][A-Z0-9]{1,9}-\d+)\b/g;
 
 md.core.ruler.push("task_keys", (state) => {
   for (const block of state.tokens) {
@@ -28,12 +28,14 @@ md.core.ruler.push("task_keys", (state) => {
           t.content = tok.content.slice(last, at);
           out.push(t);
         }
+        const key = (m[1] ?? m[2]).toUpperCase();
         const open = new state.Token("link_open", "a", 1);
-        open.attrs = [["href", `?task=${m[1]}`], ["data-task", m[1]], ["class", "task-link"]];
+        open.attrs = [["href", `?task=${key}`], ["data-task", key], ["class", "task-link"]];
+        if (m[1]) open.attrs.push(["data-named", ""]);
         const text = new state.Token("text", "", 0);
-        text.content = m[1];
+        text.content = key;
         out.push(open, text, new state.Token("link_close", "a", -1));
-        last = at + m[1].length;
+        last = at + m[0].length;
       }
       if (last < tok.content.length) {
         const t = new state.Token("text", "", 0);

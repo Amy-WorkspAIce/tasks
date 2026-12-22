@@ -9,7 +9,7 @@ def test_protocol(client, mcp):
     init = mcp.rpc("initialize", {"protocolVersion": "2025-06-18"}).json()
     assert init["result"]["serverInfo"]["name"] == "Tasks"
     tools = {t["name"]: t for t in mcp.rpc("tools/list").json()["result"]["tools"]}
-    assert set(tools) == {"my_day", "list_projects", "create_project", "update_project", "list_automations", "create_automation", "list_tasks", "list_timeline", "flow_stats", "save_baseline", "push_dependents", "get_task", "smart_view", "find_tasks", "save_filter", "plan_task", "plan_my_day", "list_blocks", "add_block", "week_review", "my_progress", "uncheck_list", "list_list_templates", "save_list_template",
+    assert set(tools) == {"my_day", "list_projects", "create_project", "update_project", "list_automations", "create_automation", "list_tasks", "list_timeline", "flow_stats", "save_baseline", "push_dependents", "reorder_task", "get_task", "smart_view", "find_tasks", "save_filter", "plan_task", "plan_my_day", "list_blocks", "add_block", "week_review", "my_progress", "uncheck_list", "list_list_templates", "save_list_template",
                           "create_tasks", "update_task", "complete_task", "add_comment", "attach_file", "list_attachments", "delete_task",
                           "list_sprints", "create_sprint", "update_sprint", "list_notes", "read_note",
                           "create_note", "edit_note", "delete_note", "link_tasks", "unlink_tasks",
@@ -124,3 +124,38 @@ def test_mistakes_come_back_as_advice(client, mcp):
     for tool, args, advice in cases:
         text, err = mcp.call(tool, **args)
         assert err and advice in text, (tool, args, text)
+
+
+def _list_keys(c, parent_key=None):
+    ts = c.get("/api/tasks?project=GROC", headers=AUTH).json()
+    pid = next(t["id"] for t in ts if t["key"] == parent_key) if parent_key else None
+    return [t["key"] for t in ts if t["parent_id"] == pid]
+
+
+def test_amy_reorders_a_list(client, mcp):
+    c = client
+    c.post("/api/projects", json={"key": "GROC", "name": "Groceries", "kind": "list"}, headers=AUTH)
+    milk, eggs, bread = (
+        c.post("/api/tasks", json={"project": "GROC", "title": t}, headers=AUTH).json()["key"]
+        for t in ("Milk", "Eggs", "Bread")
+    )
+    c.post(f"/api/tasks/{milk}/reorder", json={"last": True}, headers=AUTH)
+
+    text, err = mcp.call("reorder_task", task=milk, position="first")
+    assert (
+        not err and text.startswith(f"Moved {milk} at the top level") and _list_keys(c)[0] == milk
+    )
+    text, err = mcp.call("reorder_task", task=milk, after=bread)
+    assert not err
+    order = _list_keys(c)
+    assert order.index(milk) == order.index(bread) + 1
+    text, err = mcp.call("reorder_task", task=eggs, position="last")
+    assert not err and _list_keys(c)[-1] == eggs
+    text, err = mcp.call("reorder_task", task=bread, parent=milk)
+    assert not err and f"under {milk}" in text and _list_keys(c, milk) == [bread]
+
+    text, _ = mcp.call("list_tasks", project="GROC")
+    assert "in list order" in text and f"\n  - {bread} " in text and f"under {milk}" in text
+
+    text, err = mcp.call("reorder_task", task=eggs, after="GROC-99")
+    assert err

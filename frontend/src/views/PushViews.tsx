@@ -1,3 +1,4 @@
+import { copyText } from "../components";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ago, isMe, whoDid, type Api, type AppNotification, type Delivery, type Project, type PushEvent, type Webhook } from "../api";
 import { Icon } from "@amy-workspaice/suite/icons";
@@ -336,7 +337,7 @@ export function PushSettings({ api }: { api: Api }) {
             <span>
               The webhook's secret (shown once; it signs every delivery): <code>{secret.secret}</code>
             </span>
-            <button className="link small" onClick={() => void navigator.clipboard?.writeText(secret.secret)}>
+            <button className="link small" onClick={() => void copyText(secret.secret)}>
               Copy
             </button>
             <button className="link small" onClick={() => setSecret(null)}>

@@ -979,6 +979,17 @@ html.is-dragging * { scroll-snap-type: none !important; }
 .list-edit { flex: 1; min-width: 0; margin: 4px 0; padding: 4px var(--space-2); }
 .list-open { display: inline-flex; align-items: center; gap: 4px; background: none; border: none; padding: var(--space-1); color: var(--ink-faint); font-weight: 400; }
 .list-open:hover { color: var(--ink); }
+.list-row.drop-into { box-shadow: inset 0 0 0 2px var(--magenta); }
+.list-menu-wrap { position: relative; display: inline-flex; }
+.list-more { display: inline-flex; align-items: center; background: none; border: none; padding: var(--space-1); color: var(--ink-faint); opacity: 0; }
+.list-row:hover .list-more, .list-row:focus-within .list-more, .list-more[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .list-more { opacity: 1; } }
+.list-menu { position: absolute; right: 0; top: 100%; z-index: 20; min-width: 240px; display: flex; flex-direction: column; padding: var(--space-1); background: var(--night-100); border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop); }
+.list-menu button { display: flex; align-items: center; gap: var(--space-2); justify-content: flex-start; background: none; border: none; padding: var(--space-2); font-weight: 400; color: var(--ink); text-align: left; }
+.list-menu button:hover:not(:disabled) { background: var(--night-200, var(--night-000)); }
+.list-menu button:disabled { color: var(--ink-faint); }
+.copied { margin-left: 4px; font-size: 12px; color: var(--ink-faint); }
+.md a.task-link.done { text-decoration: line-through; }
 .list-add .quick-add { margin: var(--space-3) 0 var(--space-4); }
 .list-done { margin-top: var(--space-2); }
 .list-done > button { display: inline-flex; align-items: center; gap: 4px; }

@@ -1,3 +1,4 @@
+import { copyText } from "../components";
 import { useCallback, useEffect, useState } from "react";
 import type { Api, CalendarFeed, CalendarSource, PlannerPrefs } from "../api";
 import { Icon } from "@amy-workspaice/suite/icons";
@@ -118,7 +119,7 @@ export function CalendarSettings({ api }: { api: Api }) {
       {feed?.on ? (
         <div className="calendar-feed">
           <input readOnly value={feedUrl} aria-label="Your calendar feed address" onFocus={(e) => e.target.select()} />
-          <button className="secondary small" onClick={() => void navigator.clipboard?.writeText(feedUrl).then(() => setMessage("Copied."))}>
+          <button className="secondary small" onClick={() => void copyText(feedUrl).then((ok) => setMessage(ok ? "Copied." : "Couldn't copy. Select the address and copy it."))}>
             Copy
           </button>
           <button

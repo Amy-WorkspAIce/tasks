@@ -439,7 +439,9 @@ class Move(BaseModel):
 
 class Reorder(BaseModel):
     after: str | None = None
+    before: str | None = None
     last: bool = False
+    parent: str | None = None
 
 
 class Quick(BaseModel):
@@ -498,6 +500,13 @@ async def quick_add(request: Request, body: Quick) -> dict:
     if not parts["labels"]:
         parts.pop("labels")
     return _run(t.create_task, project, parts, _by(request), body.client or _client(request))
+
+
+@router.get("/tasks/titles")
+async def task_titles(request: Request, keys: str = Query("", max_length=2000)) -> list[dict]:
+    """Titles for task keys (comma-separated), so references can show names; keys hidden on
+    lists still work. Unknown or unseen keys are left out."""
+    return _run(_t(request).titles, keys.split(","))
 
 
 @router.get("/tasks/{ref}")
@@ -587,10 +596,12 @@ async def move_task(request: Request, ref: str, body: Move) -> dict:
 
 @router.post("/tasks/{ref}/reorder")
 async def reorder_task(request: Request, ref: str, body: Reorder) -> dict:
-    """Place a task after a sibling in the list order (``after``), first, or ``last``."""
-    return _run(
-        _t(request).reorder_task, ref, body.after, body.last, _by(request), _client(request)
-    )
+    """Place a task in the list order: after a sibling (``after``), before one (``before``),
+    first, or ``last``. ``parent`` (a task key, or null for the top level) moves it under another
+    task in the same change; leave it out to keep the parent."""
+    parent = body.parent if "parent" in body.model_fields_set else ...
+    return _run(_t(request).reorder_task, ref, body.after, body.last, _by(request),
+                _client(request), parent, body.before)  # fmt: skip
 
 
 class Plan(BaseModel):

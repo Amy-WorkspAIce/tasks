@@ -1,3 +1,4 @@
+import { copyText } from "../components";
 import { useEffect, useState } from "react";
 import {
   getApiKey,
@@ -300,7 +301,7 @@ function TemplateEditor({ api, project, template, onError, onClose, onSaved, onD
           {template.form !== "off" ? (
             <p className="small form-link">
               <code>{formLink(t)}</code>{" "}
-              <button className="link small" onClick={() => void navigator.clipboard.writeText(formLink(t))}>
+              <button className="link small" onClick={() => void copyText(formLink(t))}>
                 Copy link
               </button>{" "}
               <button className="link small" onClick={async () => (await confirmDialog({ title: "Make a new link?", text: "The old one stops working.", ok: "New link" })) && void save({ new_link: true })}>

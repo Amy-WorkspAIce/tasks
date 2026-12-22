@@ -125,6 +125,30 @@ def blocked_for(t: dict) -> str:
     return " for under a day" if days < 1 else f" for {days} day{'s' if days != 1 else ''}"
 
 
+def list_order(found: list[dict]) -> list[tuple[dict, int]]:
+    """Tasks in the order the List tab shows them: each one followed by its subtasks (indented
+    one level deeper), siblings in rank order. Subtasks whose parent isn't in ``found`` stay
+    where the rank puts them."""
+    ids = {t["id"] for t in found}
+    kids: dict[str, list[dict]] = {}
+    roots = []
+    for t in found:
+        if t.get("parent_id") in ids:
+            kids.setdefault(t["parent_id"], []).append(t)
+        else:
+            roots.append(t)
+    out: list[tuple[dict, int]] = []
+
+    def walk(t: dict, depth: int) -> None:
+        out.append((t, depth))
+        for c in kids.get(t["id"], []):
+            walk(c, depth + 1)
+
+    for t in roots:
+        walk(t, 0)
+    return out
+
+
 def _who(a: str) -> str:
     return {"me": "the user", "amy": "Amy", "you": "the user", "": "nobody"}.get(a, a)
 
@@ -175,6 +199,8 @@ def tools(tracker: Tracker) -> list[McpTool]:
             reason = t.get("blocked_reason")
             since = blocked_for(t)
             extra.append(f"BLOCKED{since} ({reason})" if reason else f"BLOCKED{since}")
+        if t.get("parent_key"):
+            extra.append(f"under {t['parent_key']}")
         return " ".join(bits) + (f" — {', '.join(extra)}" if extra else "")
 
     def fields_of(args: dict) -> dict:
@@ -314,7 +340,23 @@ def tools(tracker: Tracker) -> list[McpTool]:
         if not found:
             return "No tasks match."
         more = " (first 200; narrow the filters to see the rest)" if len(found) == 200 else ""
-        return f"{len(found)} task(s){more}:\n" + "\n".join(f"- {line(t)}" for t in found)
+        rows = [f"{'  ' * depth}- {line(t)}" for t, depth in list_order(found)]
+        return f"{len(found)} task(s) in list order{more}, subtasks indented:\n" + "\n".join(rows)
+
+    async def reorder_task(args: dict) -> str:
+        position = str(args.get("position") or "").lower()
+        kw: dict = {"before": args.get("before") or None}
+        if "parent" in args:
+            kw["parent"] = args.get("parent") or None
+        t = run(tracker.reorder_task, str(args.get("task") or ""), args.get("after") or None,
+                position == "last", "amy", None, **kw)  # fmt: skip
+        siblings = run(tracker.list_tasks, project=t["project_key"], limit=2000)
+        mine = [x for x in siblings if x["parent_id"] == t["parent_id"] and not x["done_at"]]
+        where = f"under {t['parent_key']}" if t.get("parent_key") else "at the top level"
+        if not mine:
+            return f"Moved {t['key']} {where}."
+        order = ", ".join(f"{x['key']} {x['title']}" for x in mine[:12])
+        return f"Moved {t['key']} {where}. Open tasks there, in order: {order}"
 
     smart = tracker.smart
 
@@ -1147,6 +1189,18 @@ def tools(tracker: Tracker) -> list[McpTool]:
         McpTool("list_tasks", "Find tasks", "Find tasks by project, status, assignee, sprint, due date, "
                 "label, priority or words. Open tasks only unless include_done.", list_tasks,
                 task_filters, read_only=True),
+        McpTool("reorder_task", "Reorder a task in a list", "Move a task in the list order: "
+                "position first or last, or right after / before another task with the same "
+                "parent (e.g. 'put milk at the top of groceries', 'move the bill after the "
+                "plumber'). parent moves it under another task (or '' for the top level) in the "
+                "same change. Its status doesn't change.", reorder_task,
+                {"task": TASK, "position": {"type": "string", "enum": ["first", "last"]},
+                 "after": {"type": "string", "description": "Key of the task it goes right after"},
+                 "before": {"type": "string", "description": "Key of the task it goes right "
+                            "before"},
+                 "parent": {"type": "string", "description": "Key of the task to put it under, "
+                            "or '' for the top level; leave out to keep its parent"}},
+                ["task"]),
         McpTool("push_dependents", "Push what a task blocks", "After a task's dates move later, "
                 "move the open tasks it blocks (and theirs, down the chain) just far enough to "
                 "start the day after it ends, keeping their length. dry_run only lists the moves.",

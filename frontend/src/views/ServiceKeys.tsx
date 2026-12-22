@@ -1,3 +1,4 @@
+import { copyText } from "../components";
 import { useCallback, useEffect, useState } from "react";
 import type { Api, Project, ServiceKey } from "../api";
 import { Icon } from "@amy-workspaice/suite/icons";
@@ -91,7 +92,7 @@ export function ServiceKeys({ api }: { api: Api }) {
           <span>
             {shown.name}'s key (shown once; store it somewhere safe): <code>{shown.key}</code>
           </span>
-          <button className="link small" onClick={() => void navigator.clipboard?.writeText(shown.key)}>
+          <button className="link small" onClick={() => void copyText(shown.key)}>
             Copy
           </button>
           <button className="link small" onClick={() => setShown(null)}>

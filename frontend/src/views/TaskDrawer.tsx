@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent as PasteE
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
 import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type PushMove, type RelationKind, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
-import { LINK_ICONS, Markdown, PRIORITIES, PriorityMark, PushOffer, TypeMark } from "../components";
+import { CopyButton, LINK_ICONS, Markdown, PRIORITIES, PriorityMark, PushOffer, TypeMark, taskLink } from "../components";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { useFeature } from "@amy-workspaice/suite/theme";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
@@ -211,11 +211,8 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
           {readOnly && <span className="role-badge">View only</span>}
           <WatchButton api={api} target={task.key} watching={!!task.watching} onError={onError} />
           <ShareButton api={api} type="task" target={task.key} shared={task.shared} onError={onError} />
-          {navigator.clipboard && window.isSecureContext && (
-            <button className="link small" title="Copy a link to this task" aria-label="Copy link" onClick={() => void navigator.clipboard.writeText(`${location.origin}${location.pathname}?task=${task.key}`)}>
-              <Icon name="attach" size={16} />
-            </button>
-          )}
+          <CopyButton text={taskLink(task.key)} icon="link" title="Copy a link to this task" share={task.title} />
+          <CopyButton text={task.key} title={`Copy its key, ${task.key}`} />
         </>
       }
       readOnly={readOnly}

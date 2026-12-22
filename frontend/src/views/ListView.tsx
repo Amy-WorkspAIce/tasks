@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isMe, person, type Api, type Project, type Task } from "../api";
-import { Assignee, Due, Marks, PriorityMark, QuickAdd, TypeMark } from "../components";
+import { Assignee, Due, Marks, PriorityMark, QuickAdd, TypeMark, shareLink, taskLink } from "../components";
 import { useDrag, type DropTarget } from "@amy-workspaice/suite/drag";
 import { Icon } from "@amy-workspaice/suite/icons";
 
@@ -13,7 +13,8 @@ type Props = {
   reload: () => Promise<void>;
 };
 
-type Over = { key: string; after: boolean };
+type Over = { key: string; at: "before" | "after" | "into" };
+type Spot = { parent?: string | null; after?: string | null; before?: string | null; last?: boolean };
 
 const foldKey = (project: string) => `amy.tasks.listFolded.${project}`;
 
@@ -35,9 +36,23 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
   const [unchecking, setUnchecking] = useState(false);
   const [naming, setNaming] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const [menu, setMenu] = useState<string | null>(null);
   const isList = project.kind === "list";
   const byOther = (who: string | undefined | null) => !!who && who !== "you" && !isMe(who);
   useEffect(() => setLocal(tasks), [tasks]);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: Event) => {
+      if (!(e.target as HTMLElement).closest?.(".list-menu-wrap")) setMenu(null);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(null);
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [menu]);
 
   const doneIds = useMemo(() => new Set(project.statuses.filter((s) => s.category === "done").map((s) => s.id)), [project.statuses]);
   const statusOf = (t: Task) => project.statuses.find((s) => s.id === t.status);
@@ -65,6 +80,50 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
     const p = parentOf(t);
     const list = p ? (children.get(p) ?? []) : top;
     return list.filter((x) => !isDone(x));
+  }
+
+  function within(t: Task, ancestor: Task): boolean {
+    let p = parentOf(t);
+    for (let i = 0; p && i < 50; i++) {
+      if (p === ancestor.id) return true;
+      p = parentOf(local.find((x) => x.id === p)!);
+    }
+    return false;
+  }
+
+  /** Move ``t`` to a new place, maybe under a new parent, in one change (AMY-171). */
+  function move(t: Task, to: Spot) {
+    const parentId = to.parent === undefined ? t.parent_id : to.parent === null ? null : (local.find((x) => x.key === to.parent)?.id ?? t.parent_id);
+    const anchor = local.find((x) => x.key === (to.after ?? to.before));
+    const peers = local.filter((x) => x.parent_id === parentId && x.id !== t.id);
+    const rank = anchor ? anchor.rank + (to.after ? 0.5 : -0.5) : to.last ? Math.max(0, ...peers.map((x) => x.rank)) + 1 : Math.min(0, ...peers.map((x) => x.rank)) - 1;
+    if (to.parent && parentId && folded.has(parentId)) fold(parentId);
+    setLocal((ts) => ts.map((x) => (x.id === t.id ? { ...x, parent_id: parentId, rank } : x)));
+    void act(() => api.reorderTask(t.key, to.after ?? null, !!to.last, { ...(to.parent !== undefined ? { parent: to.parent } : {}), before: to.before ?? null }));
+  }
+
+  function aboveOf(t: Task): Task | null {
+    const sib = siblings(t);
+    const i = sib.findIndex((x) => x.id === t.id);
+    return i > 0 ? sib[i - 1] : null;
+  }
+
+  function indent(t: Task) {
+    const above = aboveOf(t);
+    if (above) move(t, { parent: above.key, last: true });
+  }
+
+  function outdent(t: Task) {
+    const p = parentOf(t);
+    const parent = p ? local.find((x) => x.id === p) : null;
+    if (!parent) return;
+    const grand = parentOf(parent);
+    move(t, { parent: grand ? local.find((x) => x.id === grand)!.key : null, after: parent.key });
+  }
+
+  async function copyLink(t: Task) {
+    const r = await shareLink(taskLink(t.key), t.title);
+    if (r !== "shared") setNote(r === "copied" ? `Copied a link to "${t.title}".` : "Couldn't copy the link.");
   }
 
   function fold(id: string) {
@@ -126,15 +185,16 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
   function spot(key: string, target: DropTarget | null): Over | null {
     const moving = local.find((t) => t.key === key);
     const there = target && local.find((t) => t.key === target.id);
-    if (!moving || !there || there.id === moving.id || parentOf(there) !== parentOf(moving)) return null;
+    if (!moving || !there || there.id === moving.id || within(there, moving)) return null;
     const r = target.el.getBoundingClientRect();
-    return { key: there.key, after: target.y > r.top + r.height / 2 };
+    const y = (target.y - r.top) / r.height;
+    return { key: there.key, at: y < 0.3 ? "before" : y > 0.7 ? "after" : "into" };
   }
 
   const drag = useDrag<string>({
     onMove: (key, target) => {
       const s = spot(key, target);
-      setOver((o) => (o?.key === s?.key && o?.after === s?.after ? o : s));
+      setOver((o) => (o?.key === s?.key && o?.at === s?.at ? o : s));
     },
     onDrop: (key, target) => {
       setOver(null);
@@ -142,9 +202,14 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
       const moving = local.find((t) => t.key === key);
       const there = s && local.find((t) => t.key === s.key);
       if (!moving || !there || !s) return;
+      if (s.at === "into") return move(moving, { parent: there.key, last: true });
+      if (parentOf(there) !== parentOf(moving)) {
+        const p = parentOf(there);
+        return move(moving, { parent: p ? local.find((x) => x.id === p)!.key : null, ...(s.at === "after" ? { after: there.key } : { before: there.key }) });
+      }
       const sib = siblings(moving).filter((x) => x.id !== moving.id);
       const i = sib.findIndex((x) => x.id === there.id);
-      place(moving, s.after ? there : (sib[i - 1] ?? null));
+      place(moving, s.at === "after" ? there : (sib[i - 1] ?? null));
     },
     onCancel: () => setOver(null),
   });
@@ -155,7 +220,8 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
     const shut = folded.has(t.id);
     const finished = isDone(t);
     const status = statusOf(t);
-    const mark = over?.key === t.key ? (over.after ? "drop-after" : "drop-before") : "";
+    const mark = over?.key === t.key ? `drop-${over.at}` : "";
+    const above = finished ? null : aboveOf(t);
     return (
       <li key={t.id} className="list-item">
         <div
@@ -165,9 +231,12 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
           {...(finished || editing === t.id ? {} : drag.source(t.key))}
           tabIndex={-1}
           onKeyDown={(e) => {
-            if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown") || finished) return;
+            if (!e.altKey || finished) return;
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") shift(t, e.key === "ArrowUp" ? -1 : 1);
+            else if (e.key === "ArrowRight") indent(t);
+            else if (e.key === "ArrowLeft") outdent(t);
+            else return;
             e.preventDefault();
-            shift(t, e.key === "ArrowUp" ? -1 : 1);
           }}
         >
           {kids.length > 0 ? (
@@ -189,6 +258,14 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
               onBlur={(e) => rename(t, e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Escape") setEditing(null);
+                if (e.key === "Tab" && !finished && (e.shiftKey ? parentOf(t) : above)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  rename(t, e.currentTarget.value);
+                  if (e.shiftKey) outdent(t);
+                  else indent(t);
+                  setEditing(t.id);
+                }
                 if (e.key === "Enter") {
                   e.preventDefault();
                   rename(t, e.currentTarget.value);
@@ -224,6 +301,38 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
             )}
             <Due due={t.due} done={finished} />
             <Assignee a={t.assignee} />
+          </span>
+          <span className="list-menu-wrap" data-no-drag>
+            <button className="list-more" aria-label={`More for ${t.title}`} aria-haspopup="menu" aria-expanded={menu === t.id} onClick={() => setMenu((m) => (m === t.id ? null : t.id))}>
+              <Icon name="more" size={14} />
+            </button>
+            {menu === t.id && (
+              <div
+                className="list-menu"
+                role="menu"
+                onClick={() => setMenu(null)}
+              >
+                {!finished && (
+                  <>
+                    <button role="menuitem" disabled={!above} onClick={() => shift(t, -1)}>
+                      <Icon name="up" size={14} /> Move up
+                    </button>
+                    <button role="menuitem" disabled={siblings(t).at(-1)?.id === t.id} onClick={() => shift(t, 1)}>
+                      <Icon name="down" size={14} /> Move down
+                    </button>
+                    <button role="menuitem" disabled={!above} onClick={() => indent(t)}>
+                      <Icon name="chevronRight" size={14} /> Make subtask of the one above
+                    </button>
+                    <button role="menuitem" disabled={!parentOf(t)} onClick={() => outdent(t)}>
+                      <Icon name="chevronLeft" size={14} /> Move out
+                    </button>
+                  </>
+                )}
+                <button role="menuitem" onClick={() => void copyLink(t)}>
+                  <Icon name="link" size={14} /> Copy link
+                </button>
+              </div>
+            )}
           </span>
           <button className="list-open" data-no-drag title={`Open ${t.key}`} aria-label={`Open ${t.title}`} onClick={() => openTask(t.key)}>
             {project.kind !== "list" && <span className="task-key">{t.key}</span>}
@@ -330,7 +439,9 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
           {showDone && <ul className="list-items">{done.map((t) => row(t, 0, false))}</ul>}
         </section>
       )}
-      <p className="muted small list-hint">Drag a task to move it (hold it first on a phone), or press Alt+↑ / Alt+↓ on it.</p>
+      <p className="muted small list-hint">
+        Drag a task to move it (hold it first on a phone); drop it on the middle of another to make it a subtask. While typing a title, Tab and Shift+Tab nest it; on a task, Alt+arrows move and nest it. The <Icon name="more" size={12} /> menu does the same.
+      </p>
     </div>
   );
 }

@@ -138,6 +138,7 @@ SCOPES = ScopeMap(
         ("flow_stats", "tasks:read"),
         ("save_baseline", "tasks:write"),
         ("push_dependents", "tasks:write"),
+        ("reorder_task", "tasks:write"),
         ("uncheck_list", "tasks:write"),
         ("save_list_template", "tasks:write"),
         ("sprint_report", "tasks:read"),

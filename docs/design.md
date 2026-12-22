@@ -148,8 +148,13 @@ it's free, open source, self-hostable and has phone apps; no account needed.
   one keeps the other in step.
 - `reorder` places a task among its siblings (same project and parent), whatever their status;
   `move` places it inside one status column. New tasks from the list's add box go last.
-- Subtasks are reordered only among themselves. Which tasks are folded is remembered per
-  browser (`amy.tasks.listFolded.<KEY>`).
+- `reorder` with `parent` moves a task under another one and places it in one change, so the
+  history shows one move. Changing the parent any other way (the panel, Amy's update_task)
+  puts the task last among its new siblings.
+- Tab and Shift+Tab nest only while a title is being typed: elsewhere Tab keeps moving the
+  focus, so keyboard users aren't trapped. On a task row Alt+arrows move and nest it, and the
+  ⋯ menu does the same for touch and screen readers (a long press already starts a drag).
+  Which tasks are folded is remembered per browser (`amy.tasks.listFolded.<KEY>`).
 
 ## Start dates, the timeline and history (app/timeline.py)
 
