@@ -109,6 +109,21 @@ class Notifier:
                         sent["digest"] = text
                     except NotifyError as exc:
                         log.warning("Digest push failed: %s", exc)
+        review = getattr(self.tracker, "review", None)
+        if review is not None and s.get("ntfy_url") and review.prefs()["remind"]:
+            from app.review import week_of
+
+            week = week_of(now.date())
+            if review.is_due(now) and s.get("review_sent") != week:
+                self.tracker.db.set_setting("review_sent", week)
+                base = (s.get("app_url") or "").rstrip("/")
+                line = review.summary_line() or "Inbox, overdue, the week ahead, Someday."
+                try:
+                    await self.push("Time for your weekly review", line, tags="spiral_notepad",
+                                    click=f"{base}/review" if base else "")  # fmt: skip
+                    sent["review"] = week
+                except NotifyError as exc:
+                    log.warning("Review reminder push failed: %s", exc)
         return sent
 
     def _mine(self, t: dict) -> bool:
@@ -129,7 +144,9 @@ class Notifier:
         """Overdue and due-today tasks for the user (or nobody), as short lines."""
         mine = [t for t in self.tracker.list_tasks(due="today", include_done=False, limit=200)
                 if self._mine(t)]  # fmt: skip
-        if not mine:
+        planner = getattr(self.tracker, "planner", None)
+        blocks = planner.blocks(today.isoformat()) if planner is not None else []
+        if not mine and not blocks:
             return ""
         late = [t for t in mine if t["due"] < today.isoformat()]
         now = [t for t in mine if t["due"] == today.isoformat()]
@@ -140,6 +157,9 @@ class Notifier:
         if now:
             lines.append(f"Due today ({len(now)}):")
             lines += [f"• {task_label(t, ' ')}" for t in now[:15]]
+        if blocks:
+            lines.append(f"Planned ({len(blocks)}):")
+            lines += [f"• {b['start']} {b['title']}" for b in blocks[:15]]
         return "\n".join(lines)
 
     async def run(self) -> None:

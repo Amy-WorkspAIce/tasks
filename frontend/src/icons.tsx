@@ -58,6 +58,7 @@ const PATHS = {
   down: "M12 5v14M5 12l7 7 7-7",
   chevronDown: "M6 9l6 6 6-6",
   chevronRight: "M9 6l6 6-6 6",
+  chevronLeft: "M15 6l-6 6 6 6",
   doc: "M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7",
   sheet: "M4 4h16v16H4zM4 9h16M4 14h16M10 4v16",
   history: "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4M12 8v4l3 2",

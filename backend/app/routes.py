@@ -5,6 +5,7 @@ import datetime as dt
 import json
 import time
 
+from amy_common.identity import SERVICE, use
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
@@ -16,7 +17,9 @@ from app.attachments import AttachmentError
 from app.github import GitHubError
 from app.jira_import import MAX_CSV_BYTES, JiraError
 from app.notify import NotifyError
+from app.planner import Planner
 from app.push import EVENT_TYPES, Push, PushError, clean_patterns, matches
+from app.review import Review, week_of
 from app.scopes import SCOPES
 from app.security import require_api_key
 from app.service import ALL, Tracker, TrackerError
@@ -1579,6 +1582,210 @@ async def my_progress(request: Request, days: int = 30) -> dict:
 async def switch_progress(request: Request, body: ProgressSwitch) -> dict:
     stats.set_enabled(_t(request), body.enabled)
     return stats.progress(_t(request))
+
+
+def _planner(request: Request) -> Planner:
+    return _t(request).planner
+
+
+def _review(request: Request) -> Review:
+    return _t(request).review
+
+
+async def _arun(coro):
+    try:
+        return await coro
+    except AccessError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    except TrackerError as exc:
+        status = 404 if str(exc).startswith("No ") else 400
+        raise HTTPException(status, str(exc)) from exc
+
+
+class BlockIn(BaseModel):
+    day: str | None = Field(default=None, max_length=20)
+    start: str | int | None = None
+    minutes: int | None = Field(default=None, ge=1, le=24 * 60)
+    task: str | None = Field(default=None, max_length=60)
+    title: str | None = Field(default=None, max_length=300)
+
+
+class PlanAccept(BaseModel):
+    day: str | None = Field(default=None, max_length=20)
+    blocks: list[BlockIn] = Field(default_factory=list, max_length=40)
+
+
+class PlannerPrefs(BaseModel):
+    work_start: str | int | None = None
+    work_end: str | int | None = None
+    estimate_hours: bool | None = None
+
+
+class CalendarIn(BaseModel):
+    url: str | None = Field(default=None, max_length=2000)
+    name: str | None = Field(default=None, max_length=80)
+    color: str | None = Field(default=None, max_length=20)
+
+
+@router.get("/planner")
+async def planner_day(request: Request, day: str | None = None) -> dict:
+    """A day's time blocks, calendar events, and (for today) the tasks not yet on the plan."""
+    return await _arun(_planner(request).day(day))
+
+
+@router.get("/planner/blocks")
+async def planner_blocks(request: Request, first: str, last: str | None = None) -> list[dict]:
+    return _run(_planner(request).blocks, first, last)
+
+
+@router.post("/planner/blocks", status_code=201)
+async def add_block(request: Request, body: BlockIn) -> dict:
+    return _run(_planner(request).add_block, body.model_dump(exclude_none=True))
+
+
+@router.patch("/planner/blocks/{bid}")
+async def update_block(request: Request, bid: str, body: BlockIn) -> dict:
+    return _run(_planner(request).update_block, bid, body.model_dump(exclude_none=True))
+
+
+@router.delete("/planner/blocks/{bid}", status_code=204)
+async def delete_block(request: Request, bid: str) -> Response:
+    _run(_planner(request).delete_block, bid)
+    return Response(status_code=204)
+
+
+@router.post("/planner/suggest")
+async def suggest_plan(request: Request, day: str | None = None) -> dict:
+    """Today's tasks fitted into the free time of the day. Nothing is saved until accepted."""
+    return await _arun(_planner(request).suggest(day))
+
+
+@router.post("/planner/accept", status_code=201)
+async def accept_plan(request: Request, body: PlanAccept) -> list[dict]:
+    blocks = [b.model_dump(exclude_none=True) for b in body.blocks]
+    return _run(_planner(request).accept, body.day, blocks)
+
+
+@router.get("/me/planner")
+async def planner_prefs(request: Request) -> dict:
+    p = _planner(request)
+    return p.prefs_view(p.prefs())
+
+
+@router.put("/me/planner")
+async def save_planner_prefs(request: Request, body: PlannerPrefs) -> dict:
+    return _run(_planner(request).save_prefs, body.model_dump(exclude_none=True))
+
+
+@router.get("/me/calendars")
+async def my_calendars(request: Request) -> list[dict]:
+    p = _planner(request)
+    return [p._source_view(s) for s in p.ics.mine(_t(request).me())]
+
+
+@router.post("/me/calendars", status_code=201)
+async def add_calendar(request: Request, body: CalendarIn) -> dict:
+    """Subscribe to a read-only calendar by its ICS address (fetched with network guards)."""
+    return await _arun(_planner(request).add_calendar(body.model_dump(exclude_none=True)))
+
+
+@router.patch("/me/calendars/{cid}")
+async def update_calendar(request: Request, cid: str, body: CalendarIn) -> dict:
+    return _run(_planner(request).update_calendar, cid, body.model_dump(exclude_none=True))
+
+
+@router.post("/me/calendars/{cid}/refresh")
+async def refresh_calendar(request: Request, cid: str) -> dict:
+    return await _arun(_planner(request).refresh_calendar(cid))
+
+
+@router.delete("/me/calendars/{cid}", status_code=204)
+async def delete_calendar(request: Request, cid: str) -> Response:
+    _run(_planner(request).delete_calendar, cid)
+    return Response(status_code=204)
+
+
+@router.get("/me/calendar-feed")
+async def calendar_feed(request: Request) -> dict:
+    return _planner(request).feed()
+
+
+@router.post("/me/calendar-feed")
+async def new_calendar_feed(request: Request) -> dict:
+    """Turn on your calendar feed with a new private address; the old one stops working."""
+    return _planner(request).new_feed()
+
+
+@router.delete("/me/calendar-feed", status_code=204)
+async def stop_calendar_feed(request: Request) -> Response:
+    _planner(request).stop_feed()
+    return Response(status_code=204)
+
+
+@public.get("/api/public/calendar/{token}")
+async def public_calendar_feed(request: Request, token: str) -> Response:
+    """Someone's calendar feed (ICS): their dated tasks and time blocks, by private address."""
+    planner = _planner(request)
+    username = planner.feed_owner(token)
+    if username is None:
+        raise HTTPException(404, "No such calendar.")
+    access = request.app.state.access
+    actor = SERVICE
+    if access.owner() and username.lower() != access.owner().lower():
+        actor = access.id.user(username) or None
+        if actor is None:
+            raise HTTPException(404, "No such calendar.")
+    previous = use(actor)
+    try:
+        body = planner.feed_ics(username)
+    finally:
+        previous.var.reset(previous)
+    return Response(body, media_type="text/calendar; charset=utf-8",
+                    headers={"Cache-Control": "private, max-age=300"})  # fmt: skip
+
+
+class ReviewStep(BaseModel):
+    done: bool = True
+
+
+class ReviewPrefs(BaseModel):
+    day: int | str | None = None
+    time: str | None = Field(default=None, max_length=5)
+    remind: bool | None = None
+
+
+@router.get("/review")
+async def weekly_review(request: Request) -> dict:
+    """This week's review: its steps (with the tasks to decide about) and the report."""
+    return _run(_review(request).current)
+
+
+@router.put("/review/steps/{step}")
+async def review_step(request: Request, step: str, body: ReviewStep) -> dict:
+    return _run(_review(request).mark, step, body.done)
+
+
+@router.post("/review/finish")
+async def finish_review(request: Request, body: ReviewStep) -> dict:
+    return _run(_review(request).finish, body.done)
+
+
+@router.put("/me/review")
+async def save_review_prefs(request: Request, body: ReviewPrefs) -> dict:
+    return _run(_review(request).save_prefs, body.model_dump(exclude_none=True))
+
+
+@router.get("/review/summary")
+async def review_summary(request: Request) -> dict:
+    """One line about your week (only when progress stats are on), and whether a review is due."""
+    r = _review(request)
+    return {"line": r.summary_line(), "due": r.is_due(), "week": week_of(dt.date.today())}
+
+
+@router.post("/ai/week-summary")
+async def ai_week_summary(request: Request) -> dict:
+    review = _run(_review(request).current)
+    return {"summary": await _assist(request, request.app.state.assistant.week_summary, review)}
 
 
 class AutomationIn(BaseModel):

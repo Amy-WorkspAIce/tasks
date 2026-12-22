@@ -31,6 +31,8 @@ class Settings(BaseSettings):
 
     trash_days: int = 30
 
+    calendar_allow_hosts: str = ""
+
     static_dir: Path = Path("/app/static")
 
 

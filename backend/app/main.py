@@ -26,7 +26,9 @@ from app.file_api import TasksFiles
 from app.github import GitHub
 from app.jira_import import Importer
 from app.notify import Notifier, NotifyError
+from app.planner import Planner
 from app.push import Push
+from app.review import Review
 from app.scopes import SCOPES
 from app.security import load_or_create_api_key, require_api_key
 from app.service import Events, Tracker
@@ -68,6 +70,10 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.templates = Templates(app.state.tracker.db, app.state.tracker)
     app.state.tracker.automations = Automations(app.state.tracker.db, app.state.tracker)
     app.state.tracker.smart = Smart(app.state.tracker.db, app.state.tracker)
+    allow = {h.strip() for h in settings.calendar_allow_hosts.split(",") if h.strip()}
+    app.state.tracker.planner = Planner(app.state.tracker.db, app.state.tracker,
+                                        lambda: app.state.http, allow)  # fmt: skip
+    app.state.tracker.review = Review(app.state.tracker.db, app.state.tracker)
     app.state.github = GitHub(settings.data_dir, app.state.http, settings.github_token)
     app.state.tracker.attachments = Attachments(
         app.state.tracker.db, settings.data_dir / "attachments", settings.max_upload_mb << 20

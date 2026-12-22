@@ -164,6 +164,27 @@ class Assistant:
         )
         return reply.strip()
 
+    async def week_summary(self, review: dict) -> str:
+        r = review["report"]
+        lines = [f"Week {review['week']}, finished in the last 7 days:"]
+        lines += [f"- {t['title']}" + (f" ({t['project']})" if t["project"] else "")
+                  for t in r["finished"][:60]]  # fmt: skip
+        if r["stats"]:
+            s = r["stats"]
+            lines.append(f"Count {s['finished']} (week before {s['week_before']}), "
+                         f"streak {s['streak']} days.")  # fmt: skip
+        for step in review["steps"]:
+            if step["items"]:
+                lines.append(f"{step['name']}: {len(step['items'])} open.")
+        reply = await self.ask(
+            "Write a short, warm weekly report in Markdown for the person whose week this is: "
+            "what got done (group related work, name the main themes), what's waiting for a "
+            "decision, and one suggestion for next week. No made-up facts. Under 150 words."
+            "\n\n" + "\n".join(lines),
+            max_tokens=600,
+        )
+        return reply.strip()
+
     async def note_tasks(self, note: dict, today: dt.date) -> list[dict]:
         reply = await self.ask(
             f"Today is {today.isoformat()}. Pull the action items out of this note as tasks. "

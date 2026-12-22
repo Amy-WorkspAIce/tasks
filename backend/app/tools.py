@@ -359,6 +359,95 @@ def tools(tracker: Tracker) -> list[McpTool]:
         part = "this evening" if t["plan"]["evening"] else t["plan"]["day"]
         return f"Planned {t['key']} ({t['title']}) for {part}."
 
+    planner = tracker.planner
+    review = tracker.review
+
+    async def arun(coro):
+        try:
+            return await coro
+        except TrackerError as exc:
+            raise ToolFailed(str(exc)) from exc
+
+    def block_line(b: dict) -> str:
+        what = f"{b['task']} {b['title']}" if b["task"] else b["title"]
+        done = " (done)" if b["done"] else ""
+        return f"- {b['start']}–{b['end']} {what}{done}"
+
+    async def plan_my_day(args: dict) -> str:
+        day = args.get("day")
+        s = await arun(planner.suggest(str(day) if day else None))
+        if not s["blocks"]:
+            return (f"Nothing to fit into {s['day']}: no open tasks for the day, or no free "
+                    "time in working hours.")  # fmt: skip
+        if args.get("accept"):
+            saved = run(planner.accept, s["day"], s["blocks"])
+            return f"Put {len(saved)} block(s) on {s['day']}:\n" + "\n".join(
+                block_line(b) for b in saved
+            )
+        out = [f"Suggested plan for {s['day']} (not saved; ask the user, then call again with "
+               "accept true, or add_block for single changes):"]  # fmt: skip
+        for b in s["blocks"]:
+            out.append(f"- {b['start']} for {b['minutes']} min: {b['task']} {b['title']}")
+        if s["left_over"]:
+            out.append("Didn't fit: " + ", ".join(t["key"] for t in s["left_over"]))
+        return "\n".join(out)
+
+    async def list_blocks(args: dict) -> str:
+        d = await arun(planner.day(str(args.get("day") or "") or None))
+        out = [f"{d['day']}, working hours {d['prefs']['work_start']}–{d['prefs']['work_end']}."]
+        if d["events"]:
+            out.append("Calendar:")
+            for e in d["events"]:
+                when = "all day" if e["all_day"] else f"{e['start'][11:]}–{e['end'][11:]}"
+                out.append(f"- {when} {e['title']} ({e['source_name']})")
+        out.append("Time blocks:" if d["blocks"] else "No time blocks yet.")
+        out += [block_line(b) for b in d["blocks"]]
+        if d["unscheduled"]:
+            out.append(
+                "Today's tasks not on the plan: "
+                + ", ".join(f"{t['key']} {t['title']}" for t in d["unscheduled"][:20])
+            )
+        return "\n".join(out)
+
+    async def add_block(args: dict) -> str:
+        body = {k: args[k] for k in ("day", "start", "minutes", "task", "title") if k in args}
+        b = run(planner.add_block, body)
+        return f"Added to {b['day']}: {block_line(b)[2:]}"
+
+    async def week_review(args: dict) -> str:
+        r = run(review.current)
+        out = [
+            f"Weekly review {r['week']}: {r['progress']['done']} of "
+            f"{r['progress']['total']} steps done" + (" (finished)." if r["finished"] else ".")
+        ]
+        for st in r["steps"]:
+            mark = "x" if st["done"] else " "
+            out.append(f"[{mark}] {st['name']}: {len(st['items'])}")
+            for it in st["items"][:10]:
+                label = it.get("key") or ""
+                name = it.get("title") or it.get("name") or ""
+                out.append(f"    - {label} {name}".rstrip())
+        rep = r["report"]
+        out.append(f"Finished since {rep['since']}: {len(rep['finished'])} task(s).")
+        if rep["stats"]:
+            st = rep["stats"]
+            out.append(f"Week before: {st['week_before']}. Streak: {st['streak']} day(s).")
+        return "\n".join(out)
+
+    async def my_progress(args: dict) -> str:
+        from app import stats
+
+        p = stats.progress(tracker, int(args.get("days") or 30))
+        if not p["enabled"]:
+            return ("The user hasn't turned on progress stats (Tasks → Progress). They're "
+                    "private and off by default; don't turn them on for them.")  # fmt: skip
+        t = p["totals"]
+        top = ", ".join(f"{x['name']} {x['count']}" for x in p["by_project"][:5])
+        return (f"Finished today {t['today']}, this week {t['this_week']} (last week "
+                f"{t['last_week']}), {t['period']} in {len(p['days'])} days "
+                f"({t['per_day']}/day). Streak {p['streak']['current']} days, best "
+                f"{p['streak']['best']}." + (f" By project: {top}." if top else ""))  # fmt: skip
+
     async def uncheck_list(args: dict) -> str:
         r = run(smart.uncheck_all, str(args.get("project") or ""), "amy")
         return f"Unchecked {r['reopened']} task(s) in {r['project']}."
@@ -926,6 +1015,28 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 "place in their own order of Today or This evening. Only their view changes.",
                 plan_task, {"task": TASK, "day": {"type": "string"}, "evening": {"type": "boolean"},
                             "after": {"type": "string"}}, ["task"]),
+        McpTool("plan_my_day", "Plan the user's day in time blocks", "Fit the user's Today "
+                "tasks (overdue first, then their own order) into the free time of a day: "
+                "working hours minus calendar events and blocks already there. Returns a "
+                "suggestion; only with accept true are the blocks saved. Ask first.",
+                plan_my_day, {"day": {"type": "string", "description": "today (default), "
+                                      "tomorrow or YYYY-MM-DD"},
+                              "accept": {"type": "boolean"}}),
+        McpTool("list_blocks", "Show a day's plan", "A day's calendar events, time blocks, "
+                "and Today's tasks not yet on the plan.", list_blocks,
+                {"day": {"type": "string"}}, read_only=True),
+        McpTool("add_block", "Add a time block", "Put a task (or a plain title) on the user's "
+                "day from a start time (HH:MM). minutes defaults to the task's estimate when "
+                "they count estimates in hours, else 30. Also plans the task for that day.",
+                add_block, {"day": {"type": "string"}, "start": {"type": "string"},
+                            "minutes": {"type": "integer"}, "task": TASK,
+                            "title": {"type": "string"}}, ["start"]),
+        McpTool("week_review", "The weekly review", "This week's review: each step (Inbox, "
+                "overdue, the week ahead, Someday, quiet lists and projects) with its tasks, "
+                "and what the user finished in the last 7 days.", week_review, read_only=True),
+        McpTool("my_progress", "How the user's week went", "The user's progress stats (done "
+                "per day and week, streak, by project), only if they turned them on.",
+                my_progress, {"days": {"type": "integer"}}, read_only=True),
         McpTool("uncheck_list", "Uncheck a whole list", "Reopen every finished task in a list "
                 "to use it again (groceries, packing).", uncheck_list, {"project": PROJECT},
                 ["project"]),

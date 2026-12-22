@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getPref, setPref, type Api, type AppSettings, type GitHubStatus, type SystemInfo } from "../api";
 import { SuiteThemeNote, useSuiteTheme } from "@amy-workspaice/suite/theme";
+import { CalendarSettings } from "./CalendarSettings";
 import { JiraImport } from "./JiraImport";
 import { PushSettings } from "./PushViews";
 import { ServiceKeys } from "./ServiceKeys";
@@ -41,6 +42,7 @@ export function SettingsView({ api, onSignOut }: { api: Api; onSignOut: () => vo
       </section>
 
       <Notifications api={api} info={info} />
+      <CalendarSettings api={api} />
       <AiSettings api={api} />
 
       <section className="card setting">

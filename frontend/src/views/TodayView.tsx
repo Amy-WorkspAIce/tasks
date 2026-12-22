@@ -1,9 +1,20 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type Api, type Project, type Task, type TodayGroup } from "../api";
 import { Markdown, QuickAdd, statusOf, TaskRow } from "../components";
 import { useDrag, type DropTarget } from "@amy-workspaice/suite/drag";
 import { Icon } from "../icons";
 import { useFeature } from "@amy-workspaice/suite/theme";
+import { DayPlanner, type PlannerHandle } from "./DayPlanner";
+
+const PLANNER_KEY = "amy.tasks.planner";
+
+function plannerShown(): boolean {
+  try {
+    return localStorage.getItem(PLANNER_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
 
 type Props = {
   api: Api;
@@ -24,6 +35,20 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
   const [plan, setPlan] = useState("");
   const [planning, setPlanning] = useState(false);
   const [groups, setGroups] = useState<TodayGroup[] | null>(null);
+  const [showPlanner, setShowPlanner] = useState(plannerShown);
+  const [planVersion, setPlanVersion] = useState(0);
+  const planner = useRef<PlannerHandle | null>(null);
+
+  function togglePlanner() {
+    setShowPlanner((on) => {
+      try {
+        localStorage.setItem(PLANNER_KEY, on ? "off" : "on");
+      } catch {
+        return !on;
+      }
+      return !on;
+    });
+  }
 
   const load = useCallback(async () => {
     try {
@@ -48,6 +73,7 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
     });
     try {
       await api.completeTask(t.key, done);
+      setPlanVersion((v) => v + 1);
     } catch (e) {
       onError(e);
       void load();
@@ -112,6 +138,10 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
     },
     onDrop: (key, target) => {
       setOver(null);
+      if (target?.id === "planner") {
+        planner.current?.drop(key, target.y);
+        return;
+      }
       const s = spot(key, target);
       const t = groups?.flatMap((g) => g.tasks).find((x) => x.key === key);
       const g = s && groups?.find((x) => x.id === s.group);
@@ -129,6 +159,7 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
   const dateText = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 
   return (
+    <div className={`today-split ${showPlanner && who === "me" ? "with-planner" : ""}`}>
     <div className="page">
       <div className="section-head">
         <div>
@@ -158,6 +189,11 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
               <Icon name="sparkle" /> {planning ? "Planning…" : "Plan my day"}
             </button>
         )}
+        {who === "me" && (
+          <button className={`secondary ${showPlanner ? "active" : ""}`} aria-pressed={showPlanner} onClick={togglePlanner} title="Plan the day in time blocks">
+            <Icon name="timer" /> Day plan
+          </button>
+        )}
         <div className="segmented" role="group" aria-label="Whose tasks">
           <button className={who === "me" ? "active" : ""} onClick={() => setWho("me")}>
             Mine
@@ -184,7 +220,10 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
       <QuickAdd
         api={api}
         onError={onError}
-        onAdded={() => void load()}
+        onAdded={() => {
+          void load();
+          setPlanVersion((v) => v + 1);
+        }}
         placeholder={who === "amy" ? "Give Amy a task: Summarize the Q3 notes friday @amy" : undefined}
       />
       {tasks === null ? (
@@ -221,7 +260,7 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
                         ? {
                             ...drag.source(t.key),
                             "data-drop": t.key,
-                            title: "Drag to reorder (or Alt+Up/Down)",
+                            title: "Drag to reorder, or onto the day plan (Alt+Up/Down reorders)",
                             onKeyDown: (e) => {
                               if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
                               e.preventDefault();
@@ -253,6 +292,10 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
             </section>
           ))
       )}
+    </div>
+    {showPlanner && who === "me" && (
+      <DayPlanner api={api} onError={onError} openTask={openTask} onChanged={() => void load()} version={version + planVersion} handle={planner} />
+    )}
     </div>
   );
 }

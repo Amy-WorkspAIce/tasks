@@ -12,6 +12,7 @@ import { TaskDrawer } from "./views/TaskDrawer";
 import { TodayView } from "./views/TodayView";
 import { FilterView, SmartListView } from "./views/SmartViews";
 import { ProgressView } from "./views/ProgressView";
+import { ReviewView } from "./views/ReviewView";
 import { ActivityView, NotificationBell } from "./views/PushViews";
 import { SharedView } from "./views/ShareViews";
 
@@ -26,6 +27,7 @@ export type Route =
   | { view: "trash" }
   | { view: "activity" }
   | { view: "progress" }
+  | { view: "review" }
   | { view: "shared" }
   | { view: "settings" };
 
@@ -42,6 +44,7 @@ function parse(path: string, search: string): Route {
   if (path.startsWith("/trash")) return { view: "trash" };
   if (path.startsWith("/activity")) return { view: "activity" };
   if (path.startsWith("/progress")) return { view: "progress" };
+  if (path.startsWith("/review")) return { view: "review" };
   if (path.startsWith("/shared")) return { view: "shared" };
   if (path.startsWith("/settings")) return { view: "settings" };
   return { view: "today" };
@@ -79,6 +82,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
   const [error, setError] = useState(signInError);
   const [toast, setToast] = useState("");
   const [version, setVersion] = useState(0);
+  const [reviewDue, setReviewDue] = useState(false);
   const [appVersion, setAppVersion] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -209,6 +213,14 @@ export function App({ signInError = "" }: { signInError?: string }) {
     );
   }
 
+  useEffect(() => {
+    if (!me) return;
+    api
+      .reviewSummary()
+      .then((r) => setReviewDue(r.due))
+      .catch(() => setReviewDue(false));
+  }, [api, me, version, route.view]);
+
   const navButton = (r: Route, icon: Parameters<typeof Icon>[0]["name"], label: string, active: boolean) => (
     <button className={active ? "active" : ""} onClick={() => go(r)}>
       <Icon name={icon} /> {label}
@@ -246,6 +258,9 @@ export function App({ signInError = "" }: { signInError?: string }) {
           {navButton({ view: "logbook" }, "book", "Logbook", route.view === "logbook")}
           {notesOn && navButton({ view: "notes" }, "note", "Notes", route.view === "notes")}
           {activityOn && navButton({ view: "activity" }, "pulse", "Activity", route.view === "activity")}
+          <button className={route.view === "review" ? "active" : ""} onClick={() => go({ view: "review" })} title={reviewDue ? "Your weekly review is due" : undefined}>
+            <Icon name="listTask" /> Weekly review {reviewDue && <span className="nav-dot" aria-label="due" />}
+          </button>
           {navButton({ view: "progress" }, "chart", "Progress", route.view === "progress")}
           {me?.accounts && !me.service && navButton({ view: "shared" }, "users", "Shared with me", route.view === "shared")}
         </nav>
@@ -377,6 +392,9 @@ export function App({ signInError = "" }: { signInError?: string }) {
             goNote={(id) => go({ view: "notes", id })}
             version={version}
           />
+        )}
+        {route.view === "review" && (
+          <ReviewView api={api} onError={onError} openTask={openTask} openProject={(k) => go({ view: "project", key: k })} openProgress={() => go({ view: "progress" })} version={version} />
         )}
         {route.view === "progress" && <ProgressView api={api} onError={onError} openProject={(k) => go({ view: "project", key: k })} />}
         {route.view === "activity" && <ActivityView api={api} projects={projects} openTask={openTask} onError={onError} version={version} />}

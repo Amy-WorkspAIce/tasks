@@ -241,6 +241,27 @@ export class Api {
   aiDescribe = (task: string) => this.send<{ description: string }>("POST", "/api/ai/describe", { task });
   aiSprintSummary = (sprint: string) => this.send<{ summary: string }>("POST", "/api/ai/sprint-summary", { sprint });
   aiPlanDay = () => this.send<{ plan: string }>("POST", "/api/ai/plan-day");
+  planner = (day: string) => this.request<DayPlan>(`/api/planner?day=${encodeURIComponent(day)}`);
+  addBlock = (body: BlockIn) => this.send<Block>("POST", "/api/planner/blocks", body);
+  updateBlock = (id: string, body: Partial<BlockIn>) => this.send<Block>("PATCH", `/api/planner/blocks/${id}`, body);
+  deleteBlock = (id: string) => this.request<void>(`/api/planner/blocks/${id}`, { method: "DELETE" });
+  suggestPlan = (day: string) => this.send<PlanSuggestion>("POST", `/api/planner/suggest?day=${encodeURIComponent(day)}`);
+  acceptPlan = (day: string, blocks: BlockIn[]) => this.send<Block[]>("POST", "/api/planner/accept", { day, blocks });
+  plannerPrefs = () => this.request<PlannerPrefs>("/api/me/planner");
+  setPlannerPrefs = (body: Partial<PlannerPrefs>) => this.send<PlannerPrefs>("PUT", "/api/me/planner", body);
+  calendars = () => this.request<CalendarSource[]>("/api/me/calendars");
+  addCalendar = (body: { url: string; name?: string; color?: string }) => this.send<CalendarSource>("POST", "/api/me/calendars", body);
+  refreshCalendar = (id: string) => this.send<CalendarSource>("POST", `/api/me/calendars/${id}/refresh`);
+  deleteCalendar = (id: string) => this.request<void>(`/api/me/calendars/${id}`, { method: "DELETE" });
+  calendarFeed = () => this.request<CalendarFeed>("/api/me/calendar-feed");
+  newCalendarFeed = () => this.send<CalendarFeed>("POST", "/api/me/calendar-feed");
+  stopCalendarFeed = () => this.request<void>("/api/me/calendar-feed", { method: "DELETE" });
+  review = () => this.request<WeeklyReview>("/api/review");
+  reviewStep = (step: string, done: boolean) => this.send<WeeklyReview>("PUT", `/api/review/steps/${step}`, { done });
+  finishReview = (done = true) => this.send<WeeklyReview>("POST", "/api/review/finish", { done });
+  reviewSummary = () => this.request<{ line: string | null; due: boolean; week: string }>("/api/review/summary");
+  setReviewPrefs = (body: Partial<ReviewPrefs>) => this.send<ReviewPrefs>("PUT", "/api/me/review", body);
+  aiWeekSummary = () => this.send<{ summary: string }>("POST", "/api/ai/week-summary");
   aiNoteTasks = (note: string) =>
     this.send<{ tasks: { title: string; due?: string; priority?: Priority; assignee?: string }[] }>("POST", "/api/ai/note-tasks", { note });
 
@@ -339,6 +360,73 @@ export type Delivery = {
 };
 
 /** Your progress stats (AMY-112); only the switch when they're off. */
+export type Block = {
+  id: string;
+  day: string;
+  start: string;
+  end: string;
+  minutes: number;
+  title: string;
+  task: string | null;
+  done: boolean;
+  project: string | null;
+};
+export type BlockIn = { day?: string; start?: string | number; minutes?: number; task?: string; title?: string };
+export type CalendarEvent = {
+  uid: string;
+  title: string;
+  start: string;
+  end: string;
+  all_day: boolean;
+  location: string;
+  source: string;
+  source_name: string;
+  color: string;
+};
+export type PlannerPrefs = { work_start: string; work_end: string; estimate_hours: boolean };
+export type CalendarSource = { id: string; name: string; color: string; fetched_at: number | null; error: string | null };
+export type PlanTask = { key: string; title: string; minutes: number; due: string | null; project: string | null };
+export type DayPlan = {
+  day: string;
+  blocks: Block[];
+  events: CalendarEvent[];
+  unscheduled: PlanTask[];
+  prefs: PlannerPrefs;
+  calendars: CalendarSource[];
+};
+export type PlanSuggestion = { day: string; blocks: { task: string; title: string; start: string; minutes: number }[]; left_over: PlanTask[] };
+export type CalendarFeed = { on: boolean; path: string | null; url: string | null };
+export type ReviewItem = {
+  key: string;
+  title?: string;
+  name?: string;
+  due?: string | null;
+  start?: string | null;
+  project?: string | null;
+  someday?: boolean;
+  kind?: string;
+  open?: number;
+  quiet_days?: number;
+};
+export type ReviewStep = { id: string; name: string; hint: string; items: ReviewItem[]; done: boolean };
+export type ReviewPrefs = { day: number; time: string; remind: boolean };
+export type WeeklyReview = {
+  week: string;
+  today: string;
+  steps: ReviewStep[];
+  progress: { done: number; total: number };
+  started: boolean;
+  finished: boolean;
+  due: boolean;
+  prefs: ReviewPrefs;
+  report: {
+    since: string;
+    finished: { key: string; title: string; project: string | null }[];
+    stats_on: boolean;
+    stats: { finished: number; week_before: number; streak: number; best_streak: number; by_project: { key: string; name: string; count: number }[] } | null;
+  };
+};
+
 export type Progress =
   | { enabled: false }
   | {

@@ -225,6 +225,35 @@ ok = hmac.compare_digest(expected, request.headers["X-Amy-Signature"])
 Webhook URLs may point at the local network on purpose (self-hosted automations), so there is
 no address filtering; only someone with the app's key can add one.
 
+## Day plan and calendars (app/planner.py)
+
+A time block is `(username, day, start minutes, minutes, task?, title)`: blocks are each
+person's own and never shared, and a block on a task the person can no longer see is hidden.
+Adding a block to a later day sets the task's plan date, so the day plan and Today agree.
+Suggest a plan is pure: it fits the day's tasks (Today's order for today; due, start or plan
+date for a later day) into working hours minus blocks and timed events, from now for today,
+and returns blocks; only `accept` writes.
+
+Calendar events come from `EventSource`s (`async events(username, first, last)`). The ICS
+source keeps each calendar's last body for 15 minutes and expands recurrences with
+`recurring-ical-events`. `safe_fetch` allows http(s) and webcal only, resolves the host and
+refuses any address that isn't global (loopback, private, link-local, metadata) unless the host
+is in `AMY_CALENDAR_ALLOW_HOSTS`, follows at most 3 redirects checking each hop, and stops at 2
+MB or 10 seconds. A future Calendar app is another `EventSource`; nothing else changes. Known
+gap: a DNS answer that changes between the check and the connect isn't caught.
+
+The feed out is a random token per person in `calendar_feeds`; the public route acts as that
+person, so the feed holds only what they can see. A new token replaces the old one.
+
+## Weekly review (app/review.py)
+
+`reviews(username, ISO week)` holds the steps marked done and when it was finished, so a review
+can be left and resumed. The steps' items are computed when asked (Inbox = the personal list's
+undated, unplanned top-level tasks; lists and projects with open tasks and no change in 14
+days). The report counts what the person finished; numbers and trends come only from the
+private progress stats, and only when those are on. The reminder rides the notify tick: once a
+week, on the chosen day and time, if the review isn't finished.
+
 ## Later
 
 - Task templates, reminders for others (needs accounts), calendar view.

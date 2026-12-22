@@ -6,6 +6,40 @@ notes. **Amy works in it too**: ask in chat ("what's due this week?", "break the
 tasks and put them in a sprint", "take notes from this meeting", "mark WEB-12 done") and Amy
 plans, updates and checks off your work. Everything Amy changes shows in the task's activity.
 
+## Plan the day, review the week (v0.30)
+
+One loop: plan the day in time blocks, do the work, then look back over the week.
+
+- **Day plan** (AMY-104): turn on **Day plan** on Today for an hour grid next to your list.
+  Drag a task onto an hour (on a phone, hold it first), press **Add**, or ask for **Suggest a
+  plan**: it fits the day's tasks into your working hours around your calendar and shows the
+  blocks to accept or discard. Move a block by dragging it, make it longer from its bottom edge,
+  or use the keyboard (Alt+Up/Down moves, Alt+Shift+Up/Down resizes, Delete removes). A block is
+  30 minutes, or the task's estimate if your estimates are hours (Settings). Putting a task on a
+  later day plans it for that day.
+- **Your calendars in the plan:** paste a calendar's private ICS address (Google, Outlook,
+  Apple, Nextcloud) in Settings → Calendars and day plan. Tasks only reads it, keeps a copy for
+  15 minutes, and fetches it safely: http(s) only, 2 MB and 10 seconds at most, redirects
+  checked, and never an address inside your network unless an admin lists the host in
+  `AMY_CALENDAR_ALLOW_HOSTS`. Each person's calendars are their own.
+- **Your tasks in your phone's calendar:** turn on the feed for a private address with your
+  dated tasks (all day) and time blocks. Anyone with the address can read it; make a new one to
+  cut off the old. Set the app's address (Settings → Reminders) for a full link.
+- **Weekly review** (AMY-106): five steps, each with what needs a decision and one-tap actions:
+  empty your Inbox, deal with what's overdue, look at the week ahead, go over Someday, and lists
+  and projects quiet for 14 days. Leave and come back where you were; a dot in the sidebar says
+  when it's due, and ntfy can remind you on the day and time you pick.
+- **Your week** (AMY-164): what you finished in the last 7 days; numbers (the week before,
+  your streak, by project) only when your private progress stats are on; and, with AI connected,
+  **Summarize my week** writes a short report.
+- **Amy** can `plan_my_day` (a suggestion first, saved only when you say so), `list_blocks`,
+  `add_block`, run through `week_review` and tell you `my_progress`. The morning ntfy list now
+  has the day's blocks, and Home's My day shows today's plan and your week in one line.
+- **Code in Markdown** (AMY-187): code blocks in descriptions, comments and notes are
+  highlighted, and `mermaid` blocks are drawn as diagrams.
+- **Ready for a Calendar app:** calendar events come through one small source interface
+  (`EventSource` in `planner.py`), so a future Amy Calendar can plug in beside the ICS feeds.
+
 ## Bots that work for someone (v0.28)
 
 - **No scopes, no access** (AMY-129): a hub service account may only do what its scopes list. A
@@ -258,6 +292,7 @@ Then connect it in the AI Platform: *Settings → Connected apps → Add*, URL
 | `AMY_MAX_UPLOAD_MB` | `25` | Largest file that can be attached to a task. |
 | `TZ` | UTC | Sets what "today" means for due dates, reminders and Amy's `my_day`. |
 | `AMY_AI_URL`, `AMY_AI_KEY` | | The AI Platform, for the AI helpers (the hub sets them). |
+| `AMY_CALENDAR_ALLOW_HOSTS` | *(none)* | Comma-separated hosts inside your network that calendar addresses may point at (for example a Nextcloud on your LAN). |
 
 ## API
 
@@ -339,6 +374,16 @@ only what they own or what was shared with them; the key sees everything:
 | GET/PATCH/DELETE | `/api/webhooks/{id}` | One webhook with its recent deliveries (`?reveal=true` shows the secret); change, switch on/off, `rotate_secret`; delete. |
 | POST | `/api/webhooks/{id}/test` | Send a `ping` now and return how it went. |
 | POST | `/api/deliveries/{id}/redeliver` | Send a delivery again. |
+| GET | `/api/planner?day=` | The day plan: `{day, blocks, events, unscheduled, prefs, calendars}` (`day` is `today`, `tomorrow` or a date). `GET /api/planner/blocks?first&last` lists blocks. |
+| POST/PATCH/DELETE | `/api/planner/blocks`, `/api/planner/blocks/{id}` | Add `{day, start, minutes?, task?, title?}` (`start` as `09:30` or minutes); move, resize or remove one. |
+| POST | `/api/planner/suggest?day=`, `/api/planner/accept` | A suggested plan `{blocks, left_over}` (nothing saved); save `{day, blocks}`. |
+| GET/PUT | `/api/me/planner` | Your working hours `{work_start, work_end}` and `estimate_hours`. |
+| GET/POST | `/api/me/calendars` | Your ICS calendars; add `{url, name?, color?}`. `PATCH`/`DELETE /api/me/calendars/{id}`; `POST .../{id}/refresh`. |
+| GET/POST/DELETE | `/api/me/calendar-feed` | Your private feed address; make a new one; turn it off. Sign-in only (no API keys). |
+| GET | `/api/public/calendar/{token}.ics` | The feed itself, no sign-in: dated tasks and time blocks as iCalendar. |
+| GET | `/api/review`, `/api/review/summary` | This week's review `{week, steps, progress, report, prefs, due}`; the one-line summary and whether it's due. |
+| PUT/POST | `/api/review/steps/{step}`, `/api/review/finish` | Mark a step `{done}`; finish (or reopen) the review. `PUT /api/me/review` sets the reminder `{day, time, remind}`. |
+| POST | `/api/ai/week-summary` | Amy's short report on your week (AI connected). |
 | POST | `/mcp` | MCP (Streamable HTTP, JSON responses). |
 
 ## Develop
