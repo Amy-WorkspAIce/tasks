@@ -311,6 +311,8 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 
 .board { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-6) var(--space-4); }
 .board-inner { display: flex; flex-direction: column; min-height: 100%; }
+.board-hidden-note { margin: var(--space-3) 0 0; }
+.board-empty { padding: var(--space-6) 0; }
 .board:not(.grouped) .board-inner { height: 100%; }
 .board-heads, .lane-row { display: grid; gap: var(--space-3); }
 .board-heads { position: sticky; top: 0; z-index: 2; background: var(--night-000); }

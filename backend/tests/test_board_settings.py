@@ -95,3 +95,18 @@ def test_blocked_by_a_reason_or_a_task(client):
     assert r.json()["effective"]["blocked_column"] is False
     r = c.put("/api/projects/BLK/board-settings", json={"settings": None}, headers=AUTH)
     assert r.json()["effective"]["blocked_column"] is True
+
+
+def test_empty_groups_are_hidden_by_default(client):
+    c = client
+    c.post("/api/projects", json={"key": "WEB", "name": "Web"}, headers=AUTH)
+    eff = c.get("/api/projects/WEB/board-settings", headers=AUTH).json()["effective"]
+    assert eff["hide_empty"] is True and eff["hide_empty_columns"] is False
+
+    r = c.put("/api/projects/WEB/board-settings",
+              json={"settings": {"group": "epic", "hidden": ["Done"], "hide_empty": False,
+                                 "hide_empty_columns": 1}}, headers=AUTH)  # fmt: skip
+    assert r.status_code == 200, r.text
+    eff = r.json()["effective"]
+    assert eff["hide_empty"] is False and eff["hide_empty_columns"] is True
+    assert eff["group"] == "epic" and eff["hidden"] == ["done"]

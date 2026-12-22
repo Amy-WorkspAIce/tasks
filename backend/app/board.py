@@ -4,6 +4,11 @@ A project has a default (set by its owner or a hub admin); each person can keep 
 which wins. Hidden columns only leave the board: their tasks stay in lists, search, Today and
 counts. Settings are partial: what a person leaves out comes from the default, and what the
 default leaves out from ``DEFAULTS``.
+
+Empty groups (AMY-192): a row (swimlane) with no card left once filters, hidden columns and
+the finished-task window are applied is hidden (``hide_empty``, on by default, like My day's
+empty sections); a column is hidden by the same rule only if asked (``hide_empty_columns``),
+because empty columns are still steps of the workflow and places to drop cards.
 """
 
 GROUPS = ("none", "epic", "assignee", "priority", "type", "label")
@@ -19,6 +24,8 @@ DEFAULTS = {
     "compact": False,
     "card_hide": [],
     "blocked_column": True,
+    "hide_empty": True,
+    "hide_empty_columns": False,
 }
 
 
@@ -68,8 +75,9 @@ def clean(settings: dict, statuses: list[dict]) -> dict:
         out["done_days"] = days
     if "compact" in settings:
         out["compact"] = bool(settings["compact"])
-    if "blocked_column" in settings:
-        out["blocked_column"] = bool(settings["blocked_column"])
+    for flag in ("blocked_column", "hide_empty", "hide_empty_columns"):
+        if flag in settings:
+            out[flag] = bool(settings[flag])
     if "card_hide" in settings:
         parts = list(dict.fromkeys(settings["card_hide"] or []))
         bad = [p for p in parts if p not in CARD_PARTS]

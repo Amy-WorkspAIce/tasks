@@ -174,6 +174,7 @@ export function ProjectView({ api, projectKey, tab: asked, noteId, go, onError, 
           tasks={active && sprintOnly ? filtered.filter((t) => t.sprint_id === active.id) : filtered}
           allTasks={tasks}
           settings={view.settings}
+          onSettings={(change) => void view.save(change)}
           sprint={active && sprintOnly ? active : undefined}
           onError={onError}
           openTask={openTask}

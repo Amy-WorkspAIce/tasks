@@ -79,6 +79,14 @@ One loop: plan the day in time blocks, do the work, then look back over the week
   and go back to the default later. A "N hidden" chip opens the menu, and a task moved into a
   hidden column says so, with **Undo**. Hidden columns only leave the board: their tasks stay
   in lists, search, Today and counts.
+- **Empty groups** (v0.33): on a grouped board, a row with no card left once filters, hidden
+  columns and the finished-task window are applied is hidden (on by default; **Hide empty
+  rows** in the gear), so grouping by epic with Done hidden shows only epics with work left.
+  **Hide empty columns** does the same for columns (off by default: an empty column is still a
+  step to drop cards into). A line under the board says how many are hidden, with **Show
+  them**. Row counts count only the cards you can see (the rest are "in hidden columns" on
+  hover). My day already hides its empty sections; search and saved views only make groups
+  that have tasks.
 - **Scopes for service accounts** (v0.16): every API route and Amy tool belongs to a scope
   (`tasks:read`, `tasks:write`, `notes:read`, `projects:admin`...; the list is in
   `amy-app.json` and `GET /api/scopes`). A service account only gets what its scopes allow, on
@@ -319,7 +327,7 @@ only what they own or what was shared with them; the key sees everything:
 | PUT/DELETE | `/api/service-keys/hub/{id}` | (The hub, with the API key) Add or update a hub service account `{name, key_hash, grants: {projects?, role?, scopes?}}`; remove it. Unknown scopes come back in `notes`. |
 | GET | `/api/scopes` | Everything a service account can be given. |
 | GET | `/api/service-accounts/me` | Who this key is, its `scopes` (null: not limited) and projects. |
-| GET/PUT | `/api/projects/{key}/board-settings` | The board's view: `default`, `mine`, `effective`. PUT `{settings, which: mine\|default}`; `settings: null` goes back to the default. Settings: `hidden` (columns), `group`, `sort`, `done_days`, `compact`, `card_hide`. |
+| GET/PUT | `/api/projects/{key}/board-settings` | The board's view: `default`, `mine`, `effective`. PUT `{settings, which: mine\|default}`; `settings: null` goes back to the default. Settings: `hidden` (columns), `group`, `sort`, `done_days`, `compact`, `card_hide`, `blocked_column`, `hide_empty` (rows, default true), `hide_empty_columns` (default false). |
 | GET | `/api/shared` | Projects, tasks and notes others shared with you. |
 | GET/PUT/DELETE | `/api/shares/{project\|task\|note}/{ref}` | Who has it; `{username or "everyone", role: viewer\|editor}` to share; `?username=` to stop. |
 | POST | `/api/shares/{project\|note}/{ref}/transfer` | `{username}`: give it away (you stay an editor). |

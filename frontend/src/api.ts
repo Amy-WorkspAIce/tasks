@@ -514,6 +514,8 @@ export type BoardSettings = {
   compact: boolean;
   card_hide: CardPart[];
   blocked_column: boolean;
+  hide_empty: boolean;
+  hide_empty_columns: boolean;
 };
 export type BoardView = {
   project: string;

@@ -1158,7 +1158,8 @@ def tools(tracker: Tracker) -> list[McpTool]:
         McpTool("update_project", "Change a project", "Rename a list or project, turn one into the "
                 "other (kind: list or project; nothing is lost), change its statuses, or "
                 "set its board's default view (board: {hidden: [column names], group, sort, "
-                "done_days, compact, card_hide, blocked_column}). Each person can still keep their own view.",
+                "done_days, compact, card_hide, blocked_column, hide_empty, hide_empty_columns}). "
+                "Each person can still keep their own view.",
                 update_project,
                 {"project": {"type": "string", "description": "Project key"},
                  "name": {"type": "string"}, "description": {"type": "string"},
@@ -1168,7 +1169,9 @@ def tools(tracker: Tracker) -> list[McpTool]:
                            "the board (e.g. [\"Done\"]); group: none/epic/assignee/priority/type/"
                            "label; sort: rank/priority/due/created/updated/title; done_days: "
                            "0-365; compact: true/false; card_hide: parts of cards to hide; "
-                           "blocked_column: true/false, a Blocked column for blocked tasks"}},
+                           "blocked_column: true/false, a Blocked column for blocked tasks; "
+                           "hide_empty: hide rows with no card left after filters (default "
+                           "true); hide_empty_columns: the same for columns (default false)"}},
                 ["project"]),
         McpTool("list_automations", "List automations", "A project's automations: when this "
                 "happens to a task, do that.", list_automations, {"project": PROJECT}, ["project"],

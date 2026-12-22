@@ -43,7 +43,7 @@ export const CARD_PARTS: [CardPart, string][] = [
   ["assignee", "Assignee"],
 ];
 
-const FALLBACK: BoardSettings = { hidden: [], group: "none", sort: "rank", done_days: 14, compact: false, card_hide: [], blocked_column: true };
+const FALLBACK: BoardSettings = { hidden: [], group: "none", sort: "rank", done_days: 14, compact: false, card_hide: [], blocked_column: true, hide_empty: true, hide_empty_columns: false };
 const BLOCKED: Column = { id: "__blocked", name: "Blocked", category: "blocked" };
 
 /** The board's settings for you, saved on the server (so every device shows the same board):
@@ -138,6 +138,13 @@ export function BoardMenu({ project, view, save }: { project: Project; view: Boa
             <input type="checkbox" checked={s.blocked_column} onChange={(e) => void save({ blocked_column: e.target.checked })} /> Blocked
           </label>
           <p className="muted small">Hidden columns only leave the board: their tasks still show in lists, search and Today.</p>
+          <strong className="small">Empty groups</strong>
+          <label className="toggle small" title="Rows (when the board is grouped) with no card left after filters and hidden columns">
+            <input type="checkbox" checked={s.hide_empty} onChange={(e) => void save({ hide_empty: e.target.checked })} /> Hide empty rows
+          </label>
+          <label className="toggle small" title="Columns with no card left after filters. Off by default: empty columns are still places to drop cards">
+            <input type="checkbox" checked={s.hide_empty_columns} onChange={(e) => void save({ hide_empty_columns: e.target.checked })} /> Hide empty columns
+          </label>
           <label className="small board-days">
             Show finished tasks for
             <input type="number" min={0} max={365} value={s.done_days} onChange={(e) => void save({ done_days: Math.max(0, Math.min(365, Number(e.target.value) || 0)) })} />
@@ -290,13 +297,14 @@ function laneFields(group: GroupBy, laneId: string): Partial<Task> | null {
   }
 }
 
-export function Board({ api, project, tasks, allTasks, sprint, settings, onError, openTask, reload }: {
+export function Board({ api, project, tasks, allTasks, sprint, settings, onError, openTask, reload, onSettings }: {
   api: Api;
   project: Project;
   tasks: Task[];
   allTasks: Task[];
   sprint?: Sprint;
   settings: BoardSettings;
+  onSettings?: (change: Partial<BoardSettings>) => void;
   onError: (e: unknown) => void;
   openTask: (key: string) => void;
   reload: () => Promise<void>;
@@ -308,7 +316,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
   const { group, sort, hidden, compact } = settings;
   const off = new Set(settings.card_hide);
   const blockedCol = settings.blocked_column !== false;
-  const statuses: Column[] = useMemo(() => {
+  const allColumns: Column[] = useMemo(() => {
     const shownCols: Column[] = project.statuses.filter((s) => !hidden.includes(s.id));
     if (!blockedCol) return shownCols;
     const at = shownCols.findIndex((s) => s.category === "done");
@@ -338,7 +346,7 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
   const doneIds = useMemo(() => new Set(project.statuses.filter((s) => s.category === "done").map((s) => s.id)), [project.statuses]);
   const cutoff = Date.now() / 1000 - settings.done_days * 86400;
   const shown = local.filter((t) => !doneIds.has(t.status) || sprint || (t.done_at ?? 0) > cutoff);
-  const lanes = lanesFor(group, shown, allTasks, doneIds);
+  const allLanes = lanesFor(group, shown, allTasks, doneIds);
   const byId = useMemo(() => new Map(allTasks.map((t) => [t.id, t])), [allTasks]);
   const cmp = compare(sort);
   const grouped = group !== "none";
@@ -356,6 +364,12 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
   const isBlocked = (t: Task) => blockedCol && t.blocked && !doneIds.has(t.status);
   const inCell = (lane: Lane, s: Column) =>
     (s.id === BLOCKED.id ? lane.tasks.filter(isBlocked) : lane.tasks.filter((t) => t.status === s.id && !isBlocked(t))).sort(cmp);
+  const visibleIn = (lane: Lane, cols: Column[]) => cols.reduce((n, s) => n + inCell(lane, s).length, 0);
+  const lanes = allLanes.filter((l) => !grouped || !settings.hide_empty || adding?.lane === l.id || visibleIn(l, allColumns) > 0);
+  const kept = allColumns.filter((s) => !settings.hide_empty_columns || adding?.status === s.id || lanes.some((l) => inCell(l, s).length > 0));
+  const statuses = kept.length ? kept : allColumns.slice(0, 1);
+  const emptyRows = allLanes.length - lanes.length;
+  const emptyCols = allColumns.length - statuses.length;
 
   function indexAt(lane: string, status: string, y: number): number {
     const cards = [...(cells.current[cellKey(lane, status)]?.querySelectorAll<HTMLElement>(".card-task:not(.dragging)") ?? [])];
@@ -623,7 +637,15 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
                     <Icon name={shut ? "chevronRight" : "chevronDown"} size={14} />
                     {lane.epic && <span className="task-key">{lane.epic.key}</span>}
                     <strong>{lane.title}</strong>
-                    <span className="muted small">{lane.tasks.length}</span>
+                    {(() => {
+                      const seen = visibleIn(lane, statuses);
+                      const away = lane.tasks.length - seen;
+                      return (
+                        <span className="muted small" title={away > 0 ? `${away} more in hidden columns` : undefined}>
+                          {seen}
+                        </span>
+                      );
+                    })()}
                   </button>
                   {lane.epic && kids.length > 0 && (
                     <span className="lane-progress" title={`${finished} of ${kids.length} done`}>
@@ -664,6 +686,20 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
             </section>
           );
         })}
+        {grouped && lanes.length === 0 && <p className="muted board-empty">No cards match on this board.</p>}
+        {(emptyRows > 0 || emptyCols > 0) && (
+          <p className="muted small board-hidden-note">
+            {[emptyRows > 0 && `${emptyRows} empty ${emptyRows === 1 ? "row" : "rows"}`, emptyCols > 0 && `${emptyCols} empty ${emptyCols === 1 ? "column" : "columns"}`].filter(Boolean).join(" and ")} hidden
+            {onSettings && (
+              <>
+                {" · "}
+                <button className="link small" onClick={() => onSettings({ ...(emptyRows > 0 ? { hide_empty: false } : {}), ...(emptyCols > 0 ? { hide_empty_columns: false } : {}) })}>
+                  Show them
+                </button>
+              </>
+            )}
+          </p>
+        )}
       </div>
     </div>
   );
