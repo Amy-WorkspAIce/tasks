@@ -127,6 +127,8 @@ export class Api {
   updateTemplate = (id: string, body: Partial<Template> & { new_link?: boolean }) => this.send<Template>("PATCH", `/api/templates/${id}`, body);
   deleteTemplate = (id: string) => this.send<void>("DELETE", `/api/templates/${id}`);
   taskFromTemplate = (id: string, fields: Partial<Task> = {}) => this.send<Task>("POST", `/api/templates/${id}/tasks`, { fields });
+  forms = () => this.request<FormSummary[]>("/api/forms");
+  formRequests = (id: string) => this.request<FormRequests>(`/api/forms/${id}/requests`);
   memberForm = (token: string) => this.request<FormDef>(`/api/forms/${token}`);
   answerMemberForm = (token: string, answers: Record<string, string>) => this.send<FormReceipt>("POST", `/api/forms/${token}`, { answers });
   githubStatus = () => this.request<GitHubStatus>("/api/github");
@@ -529,6 +531,24 @@ export type ShareRole = "viewer" | "editor";
 export type ShareType = "project" | "task" | "note";
 export type Share = { username: string; role: ShareRole; created_at: number; created_by: string };
 export type ShareInfo = { owner: string | null; role: Role | null; can_share: boolean; shares: Share[] };
+export type FormSummary = {
+  id: string;
+  name: string;
+  intro: string;
+  mode: FormMode;
+  project: string;
+  project_name: string;
+  link: string | null;
+  can_edit: boolean;
+  requests: number | null;
+  last_request_at: number | null;
+  files_under: string | null;
+};
+export type FormRequests = {
+  form: { id: string; name: string; project: string };
+  requests: { key: string | null; title: string | null; status: string | null; done: boolean; gone: boolean; by: string; at: number }[];
+};
+
 export type AdminProject = {
   key: string;
   name: string;
@@ -766,6 +786,7 @@ export type TaskDetail = Task & {
   watching?: boolean;
   role?: Role | null;
   shared?: boolean;
+  from_form?: { form: string; form_id: string; by: string; at: number } | null;
 };
 
 export type NoteSummary = {

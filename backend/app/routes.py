@@ -526,6 +526,7 @@ async def get_task(request: Request, ref: str) -> dict:
     out["watching"] = _me(request) in out["watchers"]
     out["role"] = _access(request).task_role(task, _actor(request))
     out["shared"] = bool(_access(request).shares("task", task["id"]))
+    out["from_form"] = _tpl(request).origins([task["id"]]).get(task["id"])
     out["links"] = await request.app.state.titles.enrich(out["links"])
     return out
 
@@ -762,6 +763,18 @@ async def delete_template(request: Request, tid: str) -> Response:
 async def task_from_template(request: Request, tid: str, body: FromTemplate) -> dict:
     """New from template: its defaults, optional answers to its questions, then overrides."""
     return _run(_tpl(request).make_task, tid, body.model_dump(), _by(request), _client(request))
+
+
+@router.get("/forms")
+async def every_form(request: Request) -> list[dict]:
+    """Every form you can find: ones you can answer, and every form in projects you see."""
+    return _run(_tpl(request).forms)
+
+
+@router.get("/forms/{tid}/requests")
+async def form_requests(request: Request, tid: str) -> dict:
+    """The tasks a form made, newest first (AMY-179)."""
+    return _run(_tpl(request).requests, tid)
 
 
 @router.get("/forms/{token}")

@@ -227,6 +227,13 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
           onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), e.currentTarget.blur())}
           onBlur={() => title.trim() && title !== task.title && void save({ title: title.trim() })}
         />
+        {task.from_form && (
+          <p className="from-form muted small">
+            <Icon name="inbox" size={12} /> From the form{" "}
+            <a href={`/forms?form=${task.from_form.form_id}`}>{task.from_form.form}</a>, sent by {task.from_form.by} on{" "}
+            {new Date(task.from_form.at * 1000).toLocaleDateString()}
+          </p>
+        )}
 
       <section className="drawer-section">
         <div className="section-head">

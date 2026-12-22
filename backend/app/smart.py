@@ -131,6 +131,7 @@ class Ctx:
     projects: dict
     plans: dict
     order: dict = field(default_factory=dict)
+    forms: dict = field(default_factory=dict)
 
 
 Pred = Callable[[dict, Ctx], bool]
@@ -224,6 +225,15 @@ def _atom(term: str, today: dt.date) -> tuple[Pred, str, bool]:
             return days is not None and days >= least
 
         return stuck, f"blocked {least}+ days", False
+    m = re.fullmatch(r"from:\s*form(?::\s*(.+))?", low)
+    if m:
+        name = (m[1] or "").strip().strip('"')
+
+        def from_form(t: dict, c: Ctx, name=name) -> bool:
+            form = c.forms.get(t["id"])
+            return form is not None and (not name or name in form.lower())
+
+        return from_form, f"from the form “{name}”" if name else "from a form", False
     if low in ("repeating", "repeats"):
         return lambda t, c: bool(t.get("repeat")), "repeating", False
     if low in ("available", "startable"):
@@ -439,7 +449,9 @@ class Smart:
                  for r in rows if not r["only_order"]}  # fmt: skip
         order = {r["task_id"]: r["ord"] for r in rows if r["ord"] is not None}
         projects = {p["id"]: p for p in self.t.projects()}
-        return Ctx(self._today(), me, projects, plans, order)
+        tpl = getattr(self.t, "templates", None)
+        forms = {k: v["form"] for k, v in tpl.origins().items()} if tpl else {}
+        return Ctx(self._today(), me, projects, plans, order, forms)
 
     def _pool(self, ctx: Ctx, done: bool | None = False) -> list[dict]:
         ts = self.t.list_tasks(include_done=done is not False, limit=20_000)

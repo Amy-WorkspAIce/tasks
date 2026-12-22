@@ -12,6 +12,7 @@ import { SettingsView } from "./views/SettingsView";
 import { TaskDrawer } from "./views/TaskDrawer";
 import { TodayView } from "./views/TodayView";
 import { FilterView, SmartListView } from "./views/SmartViews";
+import { FormsView } from "./views/FormsView";
 import { ProgressView } from "./views/ProgressView";
 import { ReviewView } from "./views/ReviewView";
 import { ActivityView, NotificationBell } from "./views/PushViews";
@@ -30,6 +31,7 @@ export type Route =
   | { view: "progress" }
   | { view: "review" }
   | { view: "shared" }
+  | { view: "forms" }
   | { view: "settings" };
 
 /** Routes are real paths (/p/WEB/backlog, /notes/<id>); an open task is ?task=WEB-12. */
@@ -47,6 +49,7 @@ function parse(path: string, search: string): Route {
   if (path.startsWith("/progress")) return { view: "progress" };
   if (path.startsWith("/review")) return { view: "review" };
   if (path.startsWith("/shared")) return { view: "shared" };
+  if (path.startsWith("/forms")) return { view: "forms" };
   if (path.startsWith("/settings")) return { view: "settings" };
   return { view: "today" };
 }
@@ -267,6 +270,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
             <Icon name="listTask" /> Weekly review {reviewDue && <span className="nav-dot" aria-label="due" />}
           </button>
           {navButton({ view: "progress" }, "chart", "Progress", route.view === "progress")}
+          {navButton({ view: "forms" }, "inbox", "Forms", route.view === "forms")}
           {me?.accounts && !me.service && navButton({ view: "shared" }, "users", "Shared with me", route.view === "shared")}
         </nav>
         <div className="side-head">
@@ -410,6 +414,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
         {route.view === "review" && (
           <ReviewView api={api} onError={onError} openTask={openTask} openProject={(k) => go({ view: "project", key: k })} openProgress={() => go({ view: "progress" })} version={version} />
         )}
+        {route.view === "forms" && <FormsView api={api} openTask={openTask} onError={onError} />}
         {route.view === "progress" && <ProgressView api={api} onError={onError} openProject={(k) => go({ view: "project", key: k })} />}
         {route.view === "activity" && <ActivityView api={api} projects={projects} openTask={openTask} onError={onError} version={version} />}
         {route.view === "settings" && <SettingsView api={api} onSignOut={logout} />}

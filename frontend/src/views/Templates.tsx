@@ -12,6 +12,7 @@ import {
   type Project,
   type Question,
   type QuestionKind,
+  type Task,
   type Template,
   Api as ApiClient,
 } from "../api";
@@ -158,6 +159,10 @@ function TemplateEditor({ api, project, template, onError, onClose, onSaved, onD
   const [labels, setLabels] = useState((template.defaults.labels ?? []).join(", "));
   const [checklist, setChecklist] = useState((template.defaults.checklist ?? []).map((c) => c.text).join("\n"));
   const [saved, setSaved] = useState(false);
+  const [epics, setEpics] = useState<Task[]>([]);
+  useEffect(() => {
+    api.tasks({ project: project.key, include_done: false }).then((ts) => setEpics(ts.filter((x) => x.type === "epic"))).catch(() => {});
+  }, [api, project.key]);
   const d = t.defaults;
   const setD = (patch: Partial<Template["defaults"]>) => setT((x) => ({ ...x, defaults: { ...x.defaults, ...patch } }));
   const setQ = (i: number, patch: Partial<Question>) => setT((x) => ({ ...x, questions: x.questions.map((q, j) => (j === i ? { ...q, ...patch } : q)) }));
@@ -227,6 +232,17 @@ function TemplateEditor({ api, project, template, onError, onClose, onSaved, onD
         <label className="field">
           <span className="field-label">Assignee</span>
           <input value={d.assignee ?? ""} placeholder="Nobody" onChange={(e) => setD({ assignee: e.target.value })} />
+        </label>
+        <label className="field">
+          <span className="field-label">Files under (epic)</span>
+          <select value={d.parent_id ?? ""} onChange={(e) => setD({ parent_id: e.target.value || null })}>
+            <option value="">No epic</option>
+            {epics.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.key} {x.title}
+              </option>
+            ))}
+          </select>
         </label>
         <label className="field">
           <span className="field-label">Labels</span>
@@ -311,6 +327,12 @@ function TemplateEditor({ api, project, template, onError, onClose, onSaved, onD
           ) : (
             <p className="muted small">Save to get the form's link.</p>
           )}
+          <p className="muted small">
+            Each request becomes a {d.type ?? "task"} in {project.key}
+            {d.parent_id ? ` under ${epics.find((x) => x.id === d.parent_id)?.key ?? "its epic"}` : ""}
+            {labels.trim() ? `, labelled ${labels}` : ""}
+            {d.assignee ? `, assigned to ${d.assignee}` : ""}. See them all on the <a href="/forms">Forms</a> page.
+          </p>
           {!t.questions.some((q) => q.to === "title") && <p className="muted small">Tip: make one question go to the title, or every task is called "{d.title || t.name}".</p>}
         </>
       )}

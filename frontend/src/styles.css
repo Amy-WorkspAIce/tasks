@@ -1168,3 +1168,35 @@ button.secondary.active { border-color: var(--cyan); color: var(--cyan); }
 .cfd-area.s7 { fill: var(--cfd-7); }
 .cfd-swatch.s8 { background: var(--cfd-8); }
 .cfd-area.s8 { fill: var(--cfd-8); }
+
+.forms-page .form-list,
+.forms-page .request-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.forms-page .request-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.forms-table tr.selected td {
+  background: var(--hover, rgba(127, 127, 127, 0.12));
+}
+.from-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 8px;
+}
+.every-project td,
+.forms-table td {
+  vertical-align: top;
+}
+.side-account.app-key {
+  flex-wrap: wrap;
+  font-size: 12px;
+}

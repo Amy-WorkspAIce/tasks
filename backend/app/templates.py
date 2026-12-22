@@ -310,6 +310,79 @@ class Templates:
             "project": p["name"],
         }  # fmt: skip
 
+    def _role(self, project: dict) -> str | None:
+        access = self.t.access
+        return "owner" if access is None else access.project_role(project, current())
+
+    def forms(self) -> list[dict]:
+        """Every form someone can find (AMY-179): forms they can answer (members and public),
+        and every form, off ones too, in projects they can see. Request counts only for those
+        who can see the project, since the requests are its tasks."""
+        rows = self.db.rows(
+            "SELECT t.*, p.key AS project_key, p.name AS project_name, p.id AS pid, "
+            "(SELECT COUNT(*) FROM submissions s WHERE s.template_id = t.id) AS requests, "
+            "(SELECT MAX(created_at) FROM submissions s WHERE s.template_id = t.id) AS last_at "
+            "FROM templates t JOIN projects p ON p.id = t.project_id "
+            "WHERE p.archived_at IS NULL ORDER BY t.name COLLATE NOCASE"
+        )
+        out = []
+        for r in rows:
+            p = self.db.project(r["pid"])
+            role = self._role(p)
+            sees = role in ("owner", "editor", "viewer")
+            if not sees and r["form"] == "off":
+                continue
+            parent = (
+                self.db.task(json.loads(r["defaults"]).get("parent_id") or "") if sees else None
+            )
+            out.append({
+                "id": r["id"], "name": r["name"], "intro": r["intro"], "mode": r["form"],
+                "project": r["project_key"], "project_name": r["project_name"],
+                "link": f"/f/{r['form_token']}" if r["form"] != "off" else None,
+                "can_edit": role in ("owner", "editor"),
+                "requests": r["requests"] if sees else None,
+                "last_request_at": r["last_at"] if sees else None,
+                "files_under": parent["key"] if parent else None,
+            })  # fmt: skip
+        return out
+
+    def requests(self, tid: str, limit: int = 200) -> dict:
+        """What a form has received, newest first: the tasks it made (AMY-179)."""
+        tpl = self.get(tid, "viewer")
+        p = self.db.project(tpl["project_id"])
+        rows = self.db.rows(
+            "SELECT s.submitter, s.created_at, s.task_id FROM submissions s "
+            "WHERE s.template_id = ? ORDER BY s.created_at DESC LIMIT ?",
+            (tid, limit),
+        )
+        names = {s["id"]: s["name"] for s in p["statuses"]}
+        out = []
+        for r in rows:
+            task = self.db.task(r["task_id"], deleted=True) if r["task_id"] else None
+            gone = task is None or bool(task.get("deleted_at"))
+            out.append({
+                "key": None if gone else task["key"], "title": None if gone else task["title"],
+                "status": None if gone else names.get(task["status"], task["status"]),
+                "done": bool(task and task.get("done_at")), "gone": gone,
+                "by": r["submitter"], "at": r["created_at"],
+            })  # fmt: skip
+        return {"form": {"id": tpl["id"], "name": tpl["name"], "project": p["key"]},
+                "requests": out}  # fmt: skip
+
+    def origins(self, task_ids: list[str] | None = None) -> dict[str, dict]:
+        """Which tasks a form made: task id -> {form, form_id, by, at}."""
+        sql = ("SELECT s.task_id, s.submitter, s.created_at, t.name, t.id FROM submissions s "
+               "JOIN templates t ON t.id = s.template_id WHERE s.task_id IS NOT NULL")  # fmt: skip
+        params: list = []
+        if task_ids is not None:
+            if not task_ids:
+                return {}
+            sql += f" AND s.task_id IN ({','.join('?' * len(task_ids))})"
+            params = list(task_ids)
+        rows = self.db.rows(sql, tuple(params))
+        return {r["task_id"]: {"form": r["name"], "form_id": r["id"], "by": r["submitter"],
+                               "at": r["created_at"]} for r in rows}  # fmt: skip
+
     @staticmethod
     def who() -> str:
         """Who is answering a form from inside the suite (a hub account, a bot or the key)."""

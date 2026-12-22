@@ -544,6 +544,36 @@ def tools(tracker: Tracker) -> list[McpTool]:
             out.append(slipped)
         return "\n".join(out)
 
+    async def list_forms(args: dict) -> str:
+        forms = run(tracker.templates.forms)
+        if not forms:
+            return "No forms you can see."
+        out = []
+        for f in forms:
+            who = {"members": "members", "public": "anyone with the link", "off": "off"}[f["mode"]]
+            line = f"{f['name']} ({f['project']}, {who}) id {f['id']}"
+            if f["link"]:
+                line += f", link {f['link']}"
+            if f["requests"] is not None:
+                line += f", {f['requests']} request(s)"
+            if f["files_under"]:
+                line += f", files under {f['files_under']}"
+            out.append(line)
+        return "\n".join(out)
+
+    async def form_requests(args: dict) -> str:
+        r = run(tracker.templates.requests, str(args.get("form") or ""))
+        if not r["requests"]:
+            return f"{r['form']['name']} has received nothing yet."
+        lines = [f"{r['form']['name']} ({r['form']['project']}), newest first:"]
+        for x in r["requests"]:
+            when = dt.datetime.fromtimestamp(x["at"]).strftime("%b %d")
+            lines.append(
+                f"- {when} from {x['by']}: "
+                + ("task deleted" if x["gone"] else f"{x['key']} {x['title']} [{x['status']}]")
+            )
+        return "\n".join(lines)
+
     async def flow_stats(args: dict) -> str:
         from app import flow
 
@@ -1208,6 +1238,13 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 "move the open tasks it blocks (and theirs, down the chain) just far enough to "
                 "start the day after it ends, keeping their length. dry_run only lists the moves.",
                 push_dependents, {"task": TASK, "dry_run": {"type": "boolean"}}, ["task"]),
+        McpTool("list_forms", "List intake forms", "Every intake form you can find: ones you can "
+                "answer and every form in your projects, with who can use it, its link, how many "
+                "requests it got and where its cards go. Use form_requests to see what one received.",
+                list_forms, read_only=True),
+        McpTool("form_requests", "A form's requests", "The tasks an intake form made, newest "
+                "first, with who sent each and its status. form: the id from list_forms.",
+                form_requests, {"form": {"type": "string"}}, ["form"], read_only=True),
         McpTool("flow_stats", "Flow stats", "How long work takes in a project: cycle time (started → "
                 "done) and lead time (created → done) as average, median and 85th percentile, by "
                 "type, where tasks spend their time, and how many finish each week. Filter by type "

@@ -68,6 +68,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
         app.state.http,
     )  # fmt: skip
     app.state.templates = Templates(app.state.tracker.db, app.state.tracker)
+    app.state.tracker.templates = app.state.templates
     app.state.tracker.automations = Automations(app.state.tracker.db, app.state.tracker)
     app.state.tracker.smart = Smart(app.state.tracker.db, app.state.tracker)
     allow = {h.strip() for h in settings.calendar_allow_hosts.split(",") if h.strip()}
