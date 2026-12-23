@@ -1335,6 +1335,17 @@ button.secondary.active { border-color: var(--cyan); color: var(--cyan); }
   display: grid;
   gap: 12px;
 }
+.overview > * {
+  min-width: 0;
+}
+.workload {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.overview .request-list .link {
+  overflow-wrap: anywhere;
+}
 .status-badge {
   display: inline-flex;
   align-items: center;

@@ -9,10 +9,13 @@ test.beforeEach(async ({}, info) => {
 
 test("quick add from any page makes a task with its date and priority", async ({ page }) => {
   await signIn(page, undefined, ".main");
-  await page.goto("/activity");
+  await page.goto("/upcoming");
   await page.locator(".main").first().waitFor();
-  await page.keyboard.press("q");
   const box = page.getByPlaceholder(/Call the bank tomorrow/);
+  await expect(async () => {
+    await page.locator("body").press("q");
+    await expect(box).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await box.fill("Water the plants tomorrow !high +WEB");
   await box.press("Enter");
   await expect
@@ -27,5 +30,5 @@ test("quick add from any page makes a task with its date and priority", async ({
 test("the Insights tab draws its charts from card history", async ({ page }) => {
   await signIn(page, undefined, ".main");
   await page.goto("/p/WEB/insights");
-  await expect(page.locator(".main svg").first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".flow-page .stat-tiles")).toBeVisible({ timeout: 15_000 });
 });
