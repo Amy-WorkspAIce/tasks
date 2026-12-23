@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent as PasteEvent, type DragEvent } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
-import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type PushMove, type RelationKind, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
+import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type PushMove, type Reminder, type RelationKind, reminderText, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
 import { CopyButton, LINK_ICONS, Markdown, PRIORITIES, PriorityMark, PushOffer, TypeMark, taskLink } from "../components";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { useFeature } from "@amy-workspaice/suite/theme";
@@ -20,7 +20,7 @@ type Props = {
 const FIELD_NAMES: Record<string, string> = {
   title: "title", description: "description", type: "type", status: "status", priority: "priority",
   assignee: "assignee", labels: "labels", due: "due date", estimate: "estimate", sprint_id: "sprint",
-  parent_id: "parent", checklist: "checklist", repeat: "repeat", remind_at: "reminder", custom: "fields",
+  parent_id: "parent", checklist: "checklist", repeat: "repeat", remind_at: "reminder", reminders: "reminders", custom: "fields",
   links: "links", relation: "link", attachment: "attachments",
 };
 
@@ -693,6 +693,40 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
               onChange={(e) => void save({ remind_at: e.target.value || null })}
             />
           </label>
+          <div className="prop reminders-prop">
+            <span className="prop-label">More reminders</span>
+            <span className="reminder-chips">
+              {(task.reminders ?? []).map((r, i) => (
+                <span key={i} className="chip small">
+                  <Icon name="bell" size={11} /> {reminderText(r)}
+                  <button
+                    className="link small"
+                    aria-label={`Remove the reminder ${reminderText(r)}`}
+                    onClick={() => void save({ reminders: (task.reminders ?? []).filter((_, j) => j !== i) })}
+                  >
+                    <Icon name="close" size={10} />
+                  </button>
+                </span>
+              ))}
+              <select
+                value=""
+                aria-label="Add a reminder"
+                onChange={(e) => {
+                  if (!e.target.value) return;
+                  const [of, before] = e.target.value.split(":");
+                  const r: Reminder = { of: of as "due" | "start", before: Number(before) };
+                  void save({ reminders: [...(task.reminders ?? []), r] });
+                }}
+              >
+                <option value="">Add…</option>
+                {([["due", 0], ["due", 60], ["due", 1440], ["due", 2880], ["due", 10080], ["start", 0], ["start", 1440]] as const).map(([of, before]) => (
+                  <option key={`${of}:${before}`} value={`${of}:${before}`} disabled={of === "due" ? !task.due : !task.start}>
+                    {reminderText({ of, before })}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </div>
           <label className="prop">
             <span className="prop-label">Repeat</span>
             <RepeatInput value={task.repeat_text} onChange={(v) => void save({ repeat: v as never })} />

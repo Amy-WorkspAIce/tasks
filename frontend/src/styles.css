@@ -1200,3 +1200,14 @@ button.secondary.active { border-color: var(--cyan); color: var(--cyan); }
   flex-wrap: wrap;
   font-size: 12px;
 }
+.reminder-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.reminder-chips .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}

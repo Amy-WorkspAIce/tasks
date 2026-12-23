@@ -131,6 +131,11 @@ CREATE TABLE IF NOT EXISTS task_aliases (
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS task_aliases_by_task ON task_aliases(task_id);
+CREATE TABLE IF NOT EXISTS reminders_sent (
+    task_id TEXT NOT NULL,
+    fire_at TEXT NOT NULL,
+    PRIMARY KEY (task_id, fire_at)
+);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -171,6 +176,7 @@ MIGRATIONS = [
     ("tasks", "start", "TEXT"),
     ("tasks", "someday", "INTEGER NOT NULL DEFAULT 0"),
     ("projects", "kind", "TEXT NOT NULL DEFAULT 'project'"),
+    ("tasks", "reminders", "TEXT NOT NULL DEFAULT '[]'"),
 ]
 AFTER_MIGRATION = {
     ("projects", "kind"): "UPDATE projects SET kind = 'list' "
@@ -178,7 +184,7 @@ AFTER_MIGRATION = {
 }
 
 JSON_FIELDS = ("statuses", "labels", "checklist", "repeat", "custom", "links", "fields", "github",
-               "board")  # fmt: skip
+               "board", "reminders")  # fmt: skip
 COALESCE_SECONDS = 10 * 60
 MAX_REVISIONS = 100
 

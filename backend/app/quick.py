@@ -115,6 +115,30 @@ REMIND = re.compile(
 )
 
 
+RELATIVE = re.compile(
+    r"\bremind(?: me)?\s+(?:(?P<n>\d{1,3})\s*(?P<u>m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?)"
+    r"\s+before(?:\s+(?:the\s+)?(?P<of>due|start)(?:\s+date)?)?|(?:at|on)\s+(?:the\s+)?start)\b",
+    re.I,
+)
+UNITS = {"m": 1, "h": 60, "d": 1440, "w": 10080}
+
+
+def parse_relative(text: str) -> tuple[list[dict], str]:
+    """("remind 1h before", "remind 2 days before start", "remind at start") as reminders
+    that move with the dates (AMY-105), and the text without them."""
+    found: list[dict] = []
+
+    def take(m: re.Match) -> str:
+        if m["n"]:
+            found.append({"before": int(m["n"]) * UNITS[m["u"][0].lower()],
+                          "of": (m["of"] or "due").lower()})  # fmt: skip
+        else:
+            found.append({"before": 0, "of": "start"})
+        return ""
+
+    return found, RELATIVE.sub(take, text)
+
+
 def parse_time(text: str) -> tuple[dt.time | None, str]:
     """("remind 9am" / "at 3pm" / "at 15:30" as a time, the text without it)."""
     m = REMIND.search(text)
@@ -171,6 +195,9 @@ def parse(text: str, today: dt.date | None = None, now: dt.datetime | None = Non
     take(r"(?<!\S)@([\w.-]{1,40})", who)
     take(r"(?<!\S)\+([A-Za-z][A-Za-z0-9]{0,9})\b", project)
     rule, rest = recur.parse(rest)
+    relative, rest = parse_relative(rest)
+    if relative:
+        out["reminders"] = relative
     at, rest = parse_time(rest)
     start, rest = parse_start(rest, today)
     if SOMEDAY.search(rest):

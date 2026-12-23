@@ -28,7 +28,7 @@ KINDS = ("list", "project")
 INBOX = "Where new to-dos land. Move them to a list or project when you're ready."
 EDITABLE = ("title", "description", "type", "status", "priority", "assignee", "labels", "due",
             "estimate", "sprint_id", "parent_id", "checklist", "repeat", "remind_at", "custom",
-            "links", "blocked_reason", "start", "someday")  # fmt: skip
+            "links", "blocked_reason", "start", "someday", "reminders")  # fmt: skip
 FIELD_TYPES = ("text", "number", "date", "select", "checkbox")
 RELATIONS = {
     "blocks": ("blocks", 1), "blocked_by": ("blocks", -1), "duplicates": ("duplicates", 1),
@@ -112,6 +112,68 @@ def _remind(v) -> str | None:
         return dt.datetime.fromisoformat(text[:16]).strftime("%Y-%m-%dT%H:%M")
     except ValueError as exc:
         raise TrackerError(f'"{v}" isn\'t a date and time; use YYYY-MM-DDTHH:MM.') from exc
+
+
+MAX_REMINDERS = 10
+DAY_TIME = dt.time(9, 0)
+
+
+def _reminders(v) -> list[dict]:
+    """Extra reminders (AMY-105): at a time ({"at": "YYYY-MM-DDTHH:MM"}), or a number of
+    minutes before the due or start date ({"before": 60, "of": "due"}; 0 is "at start")."""
+    if v in (None, ""):
+        return []
+    if not isinstance(v, list):
+        raise TrackerError("reminders is a list.")
+    out: list[dict] = []
+    for item in v[:MAX_REMINDERS]:
+        if not isinstance(item, dict):
+            raise TrackerError('Each reminder is {"at": ...} or {"before": minutes, "of": "due"}.')
+        if item.get("at"):
+            r = {"at": _remind(item["at"])}
+        else:
+            of = str(item.get("of") or "due")
+            if of not in ("due", "start"):
+                raise TrackerError('A reminder is before the "due" or "start" date.')
+            try:
+                before = int(item.get("before") or 0)
+            except (TypeError, ValueError) as exc:
+                raise TrackerError("before is a number of minutes.") from exc
+            if not 0 <= before <= 60 * 24 * 60:
+                raise TrackerError("A reminder is at most 60 days before.")
+            r = {"before": before, "of": of}
+        if r not in out:
+            out.append(r)
+    return out
+
+
+def reminder_times(t: dict, day_time: dt.time = DAY_TIME) -> list[tuple[str, dict]]:
+    """When a task's reminders go off (YYYY-MM-DDTHH:MM, the rule). Dates without a time
+    count from day_time (9:00), so "1 day before due" is the day before at 9:00."""
+    out = []
+    for r in t.get("reminders") or []:
+        if r.get("at"):
+            out.append((r["at"], r))
+            continue
+        anchor = t.get(r.get("of") or "due")
+        if not anchor:
+            continue
+        at = dt.datetime.combine(dt.date.fromisoformat(anchor[:10]), day_time)
+        out.append(((at - dt.timedelta(minutes=r["before"])).strftime("%Y-%m-%dT%H:%M"), r))
+    return sorted(out, key=lambda x: x[0])
+
+
+def reminder_text(r: dict) -> str:
+    if r.get("at"):
+        return f"at {r['at'].replace('T', ' ')}"
+    m, of = r["before"], r["of"]
+    if m == 0:
+        return f"on the {of} date"
+    for size, word in ((10080, "week"), (1440, "day"), (60, "hour"), (1, "minute")):
+        if m % size == 0:
+            n = m // size
+            return f"{n} {word}{'s' if n != 1 else ''} before {of}"
+    return f"{m} minutes before {of}"
 
 
 def link_kind(url: str) -> str:
@@ -671,6 +733,8 @@ class Tracker:
                     raise TrackerError(str(exc)) from exc
             elif k == "remind_at":
                 v = _remind(v)
+            elif k == "reminders":
+                v = _reminders(v)
             elif k == "custom":
                 v = self._custom(p, v or {}, (current or {}).get("custom"))
             elif k == "links":
@@ -796,6 +860,15 @@ class Tracker:
             at = dt.datetime.fromisoformat(t["remind_at"])
             shift = (next_due - due) if due else (next_due - at.date())
             fields["remind_at"] = (at + shift).strftime("%Y-%m-%dT%H:%M")
+        if t.get("reminders"):
+            moved = []
+            for r in t["reminders"]:
+                if r.get("at"):
+                    at = dt.datetime.fromisoformat(r["at"])
+                    shift = (next_due - due) if due else (next_due - at.date())
+                    r = {"at": (at + shift).strftime("%Y-%m-%dT%H:%M")}
+                moved.append(r)
+            fields["reminders"] = moved
         if t.get("start") and due:
             fields["start"] = (dt.date.fromisoformat(t["start"]) + (next_due - due)).isoformat()
         nxt = self.create_task(p["id"], fields, by)
@@ -1098,6 +1171,19 @@ class Tracker:
         )  # fmt: skip
         for t in found:
             self.db.update_task(t["id"], {"reminded": 1}, "you", [])
+        stamp = now.strftime("%Y-%m-%dT%H:%M")
+        since = (now - dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+        more = self.db.find_tasks(["t.reminders != '[]'", "t.done_at IS NULL"], [], "t.rank", 2000)
+        with self.db.connect() as conn:
+            for t in more:
+                for at, r in reminder_times(t):
+                    if not since < at <= stamp:
+                        continue
+                    if conn.execute("INSERT OR IGNORE INTO reminders_sent VALUES (?, ?)",
+                                    (t["id"], at)).rowcount:  # fmt: skip
+                        note = reminder_text(r)
+                        found.append({**t, "remind_note": f"Reminder: {note}" if "before" in r
+                                      else "Reminder"})  # fmt: skip
         return found
 
     def snooze(self, ref: str, minutes: int | None = None, until: str | None = None,

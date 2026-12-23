@@ -429,6 +429,7 @@ class TaskFields(BaseModel):
     checklist: list[dict | str] | None = None
     repeat: str | dict | None = None
     remind_at: str | None = None
+    reminders: list[dict] | None = Field(default=None, max_length=10)
     custom: dict | None = None
     links: list[dict | str] | None = None
     blocked_reason: str | None = Field(default=None, max_length=300)

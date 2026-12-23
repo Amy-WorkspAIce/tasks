@@ -72,6 +72,13 @@ FIELDS = {
         "the 1st, yearly, every 3 days after done; '' stops it. Finishing it creates the next one.",
     },
     "remind_at": {"type": "string", "description": "YYYY-MM-DDTHH:MM (local time), or '' to clear"},
+    "reminders": {
+        "type": "array",
+        "description": 'More reminders, replacing the list: {"at": "YYYY-MM-DDTHH:MM"} or '
+        '{"before": minutes, "of": "due"|"start"} (1440 = a day; 0 = on the date, at 9:00). '
+        "Relative ones move when the dates move. [] clears them.",
+        "items": {"type": "object"},
+    },
     "custom_fields": {
         "type": "object",
         "description": 'The project\'s custom fields by name, like {"Customer": "Acme"} (\'\' clears one)',
@@ -195,6 +202,10 @@ def tools(tracker: Tracker) -> list[McpTool]:
             extra.append(f"repeats {recur.describe(t['repeat'])}")
         if t.get("remind_at") and not t.get("reminded"):
             extra.append(f"reminder {t['remind_at'].replace('T', ' ')}")
+        if t.get("reminders"):
+            from app.service import reminder_text
+
+            extra.append("reminders " + ", ".join(reminder_text(r) for r in t["reminders"]))
         if t.get("blocked") and not t.get("done_at"):
             reason = t.get("blocked_reason")
             since = blocked_for(t)
@@ -211,7 +222,7 @@ def tools(tracker: Tracker) -> list[McpTool]:
             out["sprint_id"] = args["sprint"]
         if "parent" in args:
             out["parent_id"] = args["parent"]
-        for k in ("repeat", "remind_at", "links", "blocked_reason"):
+        for k in ("repeat", "remind_at", "reminders", "links", "blocked_reason"):
             if k in args:
                 out[k] = args[k]
         if "custom_fields" in args:

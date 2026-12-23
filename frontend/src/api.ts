@@ -534,6 +534,20 @@ export type ShareRole = "viewer" | "editor";
 export type ShareType = "project" | "task" | "note";
 export type Share = { username: string; role: ShareRole; created_at: number; created_by: string };
 export type ShareInfo = { owner: string | null; role: Role | null; can_share: boolean; shares: Share[] };
+export type Reminder = { at: string } | { before: number; of: "due" | "start" };
+
+export function reminderText(r: Reminder): string {
+  if ("at" in r) return r.at.replace("T", " ");
+  if (r.before === 0) return `on the ${r.of} date`;
+  for (const [size, word] of [[10080, "week"], [1440, "day"], [60, "hour"], [1, "minute"]] as const) {
+    if (r.before % size === 0) {
+      const n = r.before / size;
+      return `${n} ${word}${n === 1 ? "" : "s"} before ${r.of}`;
+    }
+  }
+  return `${r.before} minutes before ${r.of}`;
+}
+
 export type NotifyPrefs = { ntfy_url: string | null; ntfy_token_set: boolean; digest_enabled: boolean; digest_time: string };
 
 export type FormSummary = {
@@ -708,6 +722,7 @@ export type Task = {
   repeat: RepeatRule | null;
   series_id: string | null;
   remind_at: string | null;
+  reminders?: Reminder[];
   reminded: boolean;
   custom: Record<string, string | number | boolean>;
   links: Link[];
