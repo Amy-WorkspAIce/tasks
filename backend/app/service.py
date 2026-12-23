@@ -29,7 +29,7 @@ KINDS = ("list", "project")
 INBOX = "Where new to-dos land. Move them to a list or project when you're ready."
 EDITABLE = ("title", "description", "type", "status", "priority", "assignee", "labels", "due",
             "estimate", "sprint_id", "parent_id", "checklist", "repeat", "remind_at", "custom",
-            "links", "blocked_reason", "start", "someday", "reminders",
+            "links", "blocked_reason", "start", "someday", "reminders", "habit",
             "section_id")  # fmt: skip
 FIELD_TYPES = ("text", "number", "date", "select", "checkbox")
 RELATIONS = {
@@ -687,7 +687,7 @@ class Tracker:
                 v = _labels(v)
             elif k in ("due", "start"):
                 v = _date(v)
-            elif k == "someday":
+            elif k in ("someday", "habit"):
                 v = bool(v) and str(v).lower() not in ("0", "false", "no", "off")
             elif k == "estimate":
                 if v in (None, ""):
@@ -744,6 +744,8 @@ class Tracker:
             elif k == "section_id":
                 v = self.organize.find_section(p, v, create=True, by=self.me())
             out[k] = v
+        if out.get("habit") and not out.get("repeat", (current or {}).get("repeat")):
+            raise TrackerError("A habit repeats: say how often first (repeat: daily…).")
         start = out.get("start", (current or {}).get("start"))
         due = out.get("due", (current or {}).get("due"))
         if start and due and start > due and ("start" in out or "due" in out):
@@ -870,7 +872,7 @@ class Tracker:
         next_due = recur.next_due(t["repeat"], due, today, today)
         fields = {k: t[k] for k in ("title", "description", "type", "priority", "assignee",
                                      "labels", "estimate", "parent_id", "repeat", "custom",
-                                     "links")}  # fmt: skip
+                                     "links", "habit")}  # fmt: skip
         fields["checklist"] = [{**c, "done": False} for c in t["checklist"]]
         fields["due"] = next_due.isoformat()
         sprint = self.db.sprint(t["sprint_id"]) if t["sprint_id"] else None

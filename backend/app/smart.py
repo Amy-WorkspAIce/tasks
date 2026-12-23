@@ -502,11 +502,13 @@ class Smart:
 
     def _today_groups(self, pool: list[dict], ctx: Ctx) -> list[dict]:
         today = ctx.today.isoformat()
-        overdue, now, evening, blocked = [], [], [], []
+        overdue, now, evening, blocked, habits = [], [], [], [], []
         for t in pool:
             plan = t.get("plan")
             planned = plan and plan["day"] <= today
-            if plan and plan["evening"] and plan["day"] == today:
+            if t.get("habit") and (not t.get("due") or t["due"] <= today):
+                habits.append(t)
+            elif plan and plan["evening"] and plan["day"] == today:
                 evening.append(t)
             elif t.get("blocked") and not t.get("someday"):
                 blocked.append(t)
@@ -527,6 +529,7 @@ class Smart:
             {"id": "overdue", "name": "Overdue", "tasks": overdue},
             {"id": "today", "name": "Today", "tasks": now},
             {"id": "evening", "name": "This evening", "tasks": evening},
+            {"id": "habits", "name": "Habits", "tasks": habits},
             {"id": "blocked", "name": "Blocked",
              "tasks": sorted(blocked, key=lambda t: t.get("blocked_since") or 0)},
         ]  # fmt: skip

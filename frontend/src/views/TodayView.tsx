@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+<<<<<<< HEAD
 import { announce } from "../announce";
 import { type Api, type Project, type Task, type TodayGroup } from "../api";
+=======
+import { type Api, type Habit, type Project, type Task, type TodayGroup } from "../api";
+>>>>>>> e418e5d (Habits: streaks for repeating tasks, skip keeps it, miss ends it, a Habits part of Today, 12-week history (AMY-103); MCP test knows the new tools)
 import { Markdown, QuickAdd, statusOf, TaskRow } from "../components";
 import { useDrag, type DropTarget } from "@amy-workspaice/suite/drag";
 import { Icon } from "@amy-workspaice/suite/icons";
@@ -36,6 +40,7 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
   const [plan, setPlan] = useState("");
   const [planning, setPlanning] = useState(false);
   const [groups, setGroups] = useState<TodayGroup[] | null>(null);
+  const [habits, setHabits] = useState<Record<string, Habit>>({});
   const [showPlanner, setShowPlanner] = useState(plannerShown);
   const [planVersion, setPlanVersion] = useState(0);
   const planner = useRef<PlannerHandle | null>(null);
@@ -54,7 +59,13 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
   const load = useCallback(async () => {
     try {
       const v = await api.view("today", who);
-      if (v.view === "today") setGroups(v.groups);
+      if (v.view === "today") {
+        setGroups(v.groups);
+        if (v.groups.some((g) => g.id === "habits" && g.tasks.length)) {
+          const hs = await api.habits().catch(() => [] as Habit[]);
+          setHabits(Object.fromEntries(hs.map((h) => [h.key, h])));
+        }
+      }
     } catch (e) {
       onError(e);
     }
@@ -287,7 +298,30 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
                     statusName={statusOf(projects, t)?.category === "doing" ? statusOf(projects, t)?.name : undefined}
                     where={where(t)}
                     extra={
-                      who === "me" && g.id !== "blocked" && (
+                      g.id === "habits" ? (
+                        <span className="habit-acts">
+                          {habits[t.key] && (
+                            <span className={`habit-streak small ${habits[t.key].late ? "late" : ""}`} title={`Best ${habits[t.key].best} · done ${habits[t.key].done}, skipped ${habits[t.key].skipped}, missed ${habits[t.key].missed}`}>
+                              <Icon name="repeat" size={12} /> {habits[t.key].streak}
+                            </span>
+                          )}
+                          <button
+                            className="link small row-act"
+                            title="Skip today: the streak keeps going"
+                            aria-label={`Skip ${t.title} today`}
+                            onClick={async () => {
+                              try {
+                                await api.skipHabit(t.key);
+                                void load();
+                              } catch (e) {
+                                onError(e);
+                              }
+                            }}
+                          >
+                            Skip
+                          </button>
+                        </span>
+                      ) : who === "me" && g.id !== "blocked" && (
                         <button
                           className="link row-act"
                           title={g.id === "evening" ? "Back to the day" : "Move to This evening"}

@@ -131,6 +131,8 @@ export class Api {
   deleteTemplate = (id: string) => this.send<void>("DELETE", `/api/templates/${id}`);
   taskFromTemplate = (id: string, fields: Partial<Task> = {}) => this.send<Task>("POST", `/api/templates/${id}/tasks`, { fields });
   forms = () => this.request<FormSummary[]>("/api/forms");
+  habits = () => this.request<Habit[]>("/api/habits");
+  skipHabit = (key: string) => this.send<Habit>("POST", `/api/tasks/${key}/skip`);
   myNotify = () => this.request<NotifyPrefs>("/api/me/notify");
   saveMyNotify = (body: Partial<NotifyPrefs> & { ntfy_token?: string }) => this.send<NotifyPrefs>("PUT", "/api/me/notify", body);
   testMyNotify = () => this.send<{ sent: boolean }>("POST", "/api/me/notify/test");
@@ -482,7 +484,7 @@ export type Column = { id: string; name: string; category: Status["category"] | 
 
 export type ProjectKind = "list" | "project";
 export type TaskPlan = { day: string; evening: boolean } | null;
-export type TodayGroup = { id: "overdue" | "today" | "evening" | "blocked"; name: string; tasks: Task[] };
+export type TodayGroup = { id: "overdue" | "today" | "evening" | "habits" | "blocked"; name: string; tasks: Task[] };
 export type UpcomingItem = { task: Task; kind: "due" | "start" | "repeat" };
 export type SmartView =
   | { view: "today"; today: string; groups: TodayGroup[] }
@@ -576,6 +578,8 @@ export type ShareRole = "viewer" | "editor";
 export type ShareType = "project" | "task" | "note";
 export type Share = { username: string; role: ShareRole; created_at: number; created_by: string };
 export type ShareInfo = { owner: string | null; role: Role | null; can_share: boolean; shares: Share[] };
+export type Habit = { key: string; title: string; streak: number; best: number; done: number; skipped: number; missed: number; due: string | null; late: boolean; history: Record<string, "done" | "skipped" | "missed"> };
+
 export type Reminder = { at: string } | { before: number; of: "due" | "start" };
 
 export function reminderText(r: Reminder): string {
@@ -767,6 +771,7 @@ export type Task = {
   series_id: string | null;
   remind_at: string | null;
   reminders?: Reminder[];
+  habit?: boolean;
   reminded: boolean;
   custom: Record<string, string | number | boolean>;
   links: Link[];

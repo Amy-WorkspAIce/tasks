@@ -77,6 +77,7 @@ FIELDS = {
         "the 1st, yearly, every 3 days after done; '' stops it. Finishing it creates the next one.",
     },
     "remind_at": {"type": "string", "description": "YYYY-MM-DDTHH:MM (local time), or '' to clear"},
+    "habit": {"type": "boolean", "description": "A repeating task kept as a habit, with a streak"},
     "reminders": {
         "type": "array",
         "description": 'More reminders, replacing the list: {"at": "YYYY-MM-DDTHH:MM"} or '
@@ -229,7 +230,7 @@ def tools(tracker: Tracker) -> list[McpTool]:
             out["parent_id"] = args["parent"]
         if "section" in args:
             out["section_id"] = args["section"]
-        for k in ("repeat", "remind_at", "reminders", "links", "blocked_reason"):
+        for k in ("repeat", "remind_at", "reminders", "habit", "links", "blocked_reason"):
             if k in args:
                 out[k] = args[k]
         if "custom_fields" in args:
@@ -673,6 +674,22 @@ def tools(tracker: Tracker) -> list[McpTool]:
         if slipped:
             out.append(slipped)
         return "\n".join(out)
+
+    async def habits(args: dict) -> str:
+        hs = run(tracker.habits.all)
+        if not hs:
+            return "No habits yet. Make a repeating task a habit (habit: true) to keep a streak."
+        out = []
+        for h in hs:
+            state = " (missed: overdue)" if h["late"] else ""
+            out.append(f"{h['key']} {h['title']}: streak {h['streak']}{state}, best {h['best']}, "
+                       f"done {h['done']}, skipped {h['skipped']}, missed {h['missed']}"
+                       + (f", next {h['due']}" if h["due"] else ""))  # fmt: skip
+        return "\n".join(out)
+
+    async def skip_habit(args: dict) -> str:
+        h = run(tracker.habits.finish, str(args.get("task") or ""), "skipped", "amy")
+        return f"Skipped. {h['title']} streak stays {h['streak']}; next {h['due'] or 'not set'}."
 
     async def list_forms(args: dict) -> str:
         forms = run(tracker.templates.forms)
@@ -1410,6 +1427,12 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 "move the open tasks it blocks (and theirs, down the chain) just far enough to "
                 "start the day after it ends, keeping their length. dry_run only lists the moves.",
                 push_dependents, {"task": TASK, "dry_run": {"type": "boolean"}}, ["task"]),
+        McpTool("habits", "Habits and streaks", "The person's habits (repeating tasks kept as "
+                "habits): current and best streak, done, skipped and missed, and the next one.",
+                habits, read_only=True),
+        McpTool("skip_habit", "Skip a habit today", "Skip today's occurrence of a habit: the "
+                "streak keeps going and the next one is scheduled. To finish it, complete it.",
+                skip_habit, {"task": TASK}, ["task"]),
         McpTool("list_forms", "List intake forms", "Every intake form you can find: ones you can "
                 "answer and every form in your projects, with who can use it, its link, how many "
                 "requests it got and where its cards go. Use form_requests to see what one received.",

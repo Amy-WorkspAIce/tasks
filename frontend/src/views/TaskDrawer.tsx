@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent as PasteEvent, type DragEvent } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
+<<<<<<< HEAD
 import { Person } from "@amy-workspaice/suite/people";
 import { ago, hm, isMe, isMember, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type PushMove, type Section, type Reminder, type RelationKind, reminderText, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
+=======
+import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type Habit, type PushMove, type Reminder, type RelationKind, reminderText, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
+>>>>>>> e418e5d (Habits: streaks for repeating tasks, skip keeps it, miss ends it, a Habits part of Today, 12-week history (AMY-103); MCP test knows the new tools)
 import { CopyButton, LINK_ICONS, Markdown, PRIORITIES, PriorityMark, PushOffer, TypeMark, taskLink } from "../components";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { useFeature } from "@amy-workspaice/suite/theme";
@@ -783,6 +787,12 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
             <span className="prop-label">Repeat</span>
             <RepeatInput value={task.repeat_text} onChange={(v) => void save({ repeat: v as never })} />
           </label>
+          {task.habit && <HabitHistory api={api} taskKey={task.key} />}
+          {task.repeat && (
+            <label className="prop toggle small" title="Keep a streak: skipping keeps it, missing ends it. Habits get their own part of Today.">
+              <input type="checkbox" checked={!!task.habit} onChange={(e) => void save({ habit: e.target.checked })} /> Keep as a habit
+            </label>
+          )}
         </div>
 
         <div className="side-card">
@@ -1562,4 +1572,32 @@ function parseDuration(text: string): number | null {
   const m = /(\d+)\s*m/.exec(t);
   const total = (h ? Number(h[1]) * 60 : 0) + (m ? Number(m[1]) : 0);
   return total > 0 ? total : null;
+}
+
+/** A habit's last 12 weeks: done, skipped and missed days (AMY-103). */
+function HabitHistory({ api, taskKey }: { api: Api; taskKey: string }) {
+  const [h, setH] = useState<Habit | null>(null);
+  useEffect(() => {
+    api.habits().then((hs) => setH(hs.find((x) => x.key === taskKey) ?? null)).catch(() => {});
+  }, [api, taskKey]);
+  if (!h) return null;
+  const days: string[] = [];
+  const end = new Date();
+  for (let i = 83; i >= 0; i--) {
+    const d = new Date(end);
+    d.setDate(end.getDate() - i);
+    days.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+  }
+  return (
+    <div className="prop habit-history">
+      <span className="prop-label">
+        Streak {h.streak} · best {h.best}
+      </span>
+      <div className="habit-grid" role="img" aria-label={`Last 12 weeks: ${h.done} done, ${h.skipped} skipped, ${h.missed} missed`}>
+        {days.map((d) => (
+          <span key={d} className={`habit-day ${h.history[d] ?? ""}`} title={`${d}: ${h.history[d] ?? "nothing"}`} />
+        ))}
+      </div>
+    </div>
+  );
 }

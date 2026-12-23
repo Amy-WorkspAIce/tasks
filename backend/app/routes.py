@@ -554,6 +554,7 @@ async def update_sprint(request: Request, sid: str, body: SprintPatch) -> dict:
 
 
 class TaskFields(BaseModel):
+    habit: bool | None = None
     title: str | None = Field(default=None, max_length=300)
     description: str | None = Field(default=None, max_length=50_000)
     type: str | None = None
@@ -780,6 +781,24 @@ async def update_task(request: Request, ref: str, body: TaskPatch) -> dict:
 
 class PushDates(BaseModel):
     dry_run: bool = False
+
+
+@router.get("/habits")
+async def habits(request: Request) -> list[dict]:
+    """Your habits: streak, best streak and the last 12 weeks (AMY-103)."""
+    return _run(_t(request).habits.all)
+
+
+@router.post("/tasks/{ref}/skip")
+async def skip_habit(request: Request, ref: str) -> dict:
+    """Skip today's occurrence of a habit: the streak keeps going."""
+    return _run(_t(request).habits.finish, ref, "skipped", _by(request))
+
+
+@router.post("/tasks/{ref}/miss")
+async def miss_habit(request: Request, ref: str) -> dict:
+    """Mark today's occurrence of a habit missed: the streak starts over."""
+    return _run(_t(request).habits.finish, ref, "missed", _by(request))
 
 
 @router.post("/tasks/{ref}/push-dependents")

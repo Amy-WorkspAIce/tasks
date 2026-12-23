@@ -188,6 +188,9 @@ MIGRATIONS = [
     ("projects", "kind", "TEXT NOT NULL DEFAULT 'project'"),
     ("tasks", "reminders", "TEXT NOT NULL DEFAULT '[]'"),
     ("tasks", "section_id", "TEXT"),
+    ("tasks", "habit", "INTEGER NOT NULL DEFAULT 0"),
+    ("tasks", "skipped", "INTEGER NOT NULL DEFAULT 0"),
+    ("tasks", "missed", "INTEGER NOT NULL DEFAULT 0"),
 ]
 AFTER_MIGRATION = {
     ("projects", "kind"): "UPDATE projects SET kind = 'list' "
@@ -213,7 +216,7 @@ def _row(row: sqlite3.Row | None) -> dict | None:
             out[f] = json.loads(out[f])
     if "pinned" in out:
         out["pinned"] = bool(out["pinned"])
-    for f in ("reminded", "blocked", "someday"):
+    for f in ("reminded", "blocked", "someday", "habit", "skipped", "missed"):
         if f in out:
             out[f] = bool(out[f])
     return out
