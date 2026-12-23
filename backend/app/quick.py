@@ -3,11 +3,15 @@
     "Call the bank tomorrow !high #finance @me +HOME"
 
 ``!urgent|!high|!medium|!low`` sets the priority, ``#word`` adds a label, ``@name`` assigns,
-``+KEY`` picks the project, and a date anywhere sets the due date: today, tomorrow, a weekday
-(next friday), "in 3 days", "next week", "dec 5", "5 dec" or 2026-12-05. "every monday",
-"daily", "every 2 weeks", "every month on the 1st" make it repeat (see app.recur), and
-"remind 9am" / "at 3pm" sets a reminder. "start monday" (or "starts dec 5") sets the start
-date, and "someday" parks the task without a date. What's left is the title.
+``+KEY`` picks the project, ``/Name`` a section in it (AMY-92), and a date anywhere sets the
+due date: today, tomorrow, a weekday (next friday), "in 3 days", "next week", "dec 5",
+"5 dec" or 2026-12-05. "every monday", "daily", "every 2 weeks", "every month on the 1st"
+make it repeat (see app.recur), and "remind 9am" / "at 3pm" sets a reminder. "start monday"
+(or "starts dec 5") sets the start date, and "someday" parks the task without a date. What's
+left is the title.
+
+With ``with_tokens``, ``tokens`` lists each part that was understood, with the words it came
+from, so a live preview can show it as a chip and take it back out of the text (AMY-96).
 """
 
 import datetime as dt
@@ -156,20 +160,45 @@ def parse_time(text: str) -> tuple[dt.time | None, str]:
     return dt.time(hour, minute), text[: m.start()] + text[m.end() :]
 
 
-def parse(text: str, today: dt.date | None = None, now: dt.datetime | None = None) -> dict:
-    """The parts of a quick-add line: title, priority, labels, assignee, project, start, due."""
+def _cut(before: str, after: str) -> str:
+    """The words one parse step took out of ``before``."""
+    i = 0
+    while i < min(len(before), len(after)) and before[i] == after[i]:
+        i += 1
+    j = 0
+    while j < min(len(before), len(after)) - i and before[-1 - j] == after[-1 - j]:
+        j += 1
+    return before[i : len(before) - j].strip()
+
+
+def parse(
+    text: str,
+    today: dt.date | None = None,
+    now: dt.datetime | None = None,
+    with_tokens: bool = False,
+) -> dict:
+    """The parts of a quick-add line: title, priority, labels, assignee, project, section,
+    start, due, repeat, reminder, someday (and, ``with_tokens``, the words each came from)."""
     now = now or dt.datetime.now()
     today = today or now.date()
     out: dict = {"labels": []}
+    tokens: list[dict] = []
     rest = text
 
-    def take(pattern: str, handle) -> None:
+    def take(pattern: str, handle, field: str) -> None:
         nonlocal rest
 
         def sub(m: re.Match) -> str:
-            return "" if handle(m) else m[0]
+            if handle(m):
+                tokens.append({"field": field, "text": m[0].strip(), "value": m[1]})
+                return ""
+            return m[0]
 
         rest = re.sub(pattern, sub, rest)
+
+    def step(field: str, before: str, after: str, value) -> None:
+        if value is not None and value is not False:
+            tokens.append({"field": field, "text": _cut(before, after), "value": value})
 
     def prio(m: re.Match) -> bool:
         p = PRIORITIES.get(m[1].lower())
@@ -190,22 +219,38 @@ def parse(text: str, today: dt.date | None = None, now: dt.datetime | None = Non
         out["project"] = m[1].upper()
         return True
 
-    take(r"(?<!\S)!(\w+)", prio)
-    take(r"(?<!\S)#([\w-]{1,40})", label)
-    take(r"(?<!\S)@([\w.-]{1,40})", who)
-    take(r"(?<!\S)\+([A-Za-z][A-Za-z0-9]{0,9})\b", project)
+    def section(m: re.Match) -> bool:
+        out["section"] = m[1].replace("_", " ")
+        return True
+
+    take(r"(?<!\S)!(\w+)", prio, "priority")
+    take(r"(?<!\S)#([\w-]{1,40})", label, "label")
+    take(r"(?<!\S)@([\w.-]{1,40})", who, "assignee")
+    take(r"(?<!\S)\+([A-Za-z][A-Za-z0-9]{0,9})\b", project, "project")
+    take(r"(?<!\S)/([A-Za-z][\w-]{0,40})", section, "section")
+    before = rest
     rule, rest = recur.parse(rest)
+    step("repeat", before, rest, recur.describe(rule) if rule else None)
+    before = rest
     relative, rest = parse_relative(rest)
     if relative:
         out["reminders"] = relative
+    step("remind", before, rest, _cut(before, rest) if relative else None)
+    before = rest
     at, rest = parse_time(rest)
+    step("remind", before, rest, at.strftime("%H:%M") if at else None)
+    before = rest
     start, rest = parse_start(rest, today)
+    step("start", before, rest, start.isoformat() if start else None)
     if SOMEDAY.search(rest):
         out["someday"] = True
+        tokens.append({"field": "someday", "text": SOMEDAY.search(rest)[0], "value": True})
         rest = SOMEDAY.sub("", rest)
+    before = rest
     due, rest = parse_start(rest, today, DUE)
     if due is None:
         due, rest = parse_date(rest, today)
+    step("due", before, rest, due.isoformat() if due else None)
     if start and due and due < start and DUE_WEEKDAY.search(text):
         due += dt.timedelta(days=7 * -(-(start - due).days // 7))
     if rule:
@@ -221,4 +266,6 @@ def parse(text: str, today: dt.date | None = None, now: dt.datetime | None = Non
     if start:
         out["start"] = start.isoformat()
     out["title"] = re.sub(r"\s+", " ", rest).strip(" -,") or text.strip()
+    if with_tokens:
+        out["tokens"] = tokens
     return out

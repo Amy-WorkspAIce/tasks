@@ -3,6 +3,7 @@
 
 import asyncio
 import datetime as dt
+import json
 import re
 import time
 from collections import defaultdict
@@ -28,7 +29,8 @@ KINDS = ("list", "project")
 INBOX = "Where new to-dos land. Move them to a list or project when you're ready."
 EDITABLE = ("title", "description", "type", "status", "priority", "assignee", "labels", "due",
             "estimate", "sprint_id", "parent_id", "checklist", "repeat", "remind_at", "custom",
-            "links", "blocked_reason", "start", "someday", "reminders")  # fmt: skip
+            "links", "blocked_reason", "start", "someday", "reminders",
+            "section_id")  # fmt: skip
 FIELD_TYPES = ("text", "number", "date", "select", "checkbox")
 RELATIONS = {
     "blocks": ("blocks", 1), "blocked_by": ("blocks", -1), "duplicates": ("duplicates", 1),
@@ -739,6 +741,8 @@ class Tracker:
                 v = self._custom(p, v or {}, (current or {}).get("custom"))
             elif k == "links":
                 v = _links(v)
+            elif k == "section_id":
+                v = self.organize.find_section(p, v, create=True, by=self.me())
             out[k] = v
         start = out.get("start", (current or {}).get("start"))
         due = out.get("due", (current or {}).get("due"))
@@ -783,6 +787,8 @@ class Tracker:
         if "title" not in clean:
             raise TrackerError("A task needs a title.")
         clean.setdefault("status", p["statuses"][0]["id"])
+        if clean.get("parent_id") and "section_id" not in clean:
+            clean["section_id"] = (self.db.task(clean["parent_id"]) or {}).get("section_id")
         if clean.get("repeat") and not clean.get("due"):
             clean["due"] = recur.first_due(clean["repeat"], dt.date.today()).isoformat()
         if self.category(p, clean["status"]) == "done":
@@ -795,8 +801,16 @@ class Tracker:
         self, ref: str, fields: dict, by: str = "you", client: str | None = None
     ) -> dict:
         t = self.task(ref, "editor")
+        if fields.get("project"):
+            target = self.project(str(fields["project"]), "editor")
+            if target["id"] != t["project_id"]:
+                t = self.move_to_project(t["id"], target["id"], by, client,
+                                         section=fields.get("section_id"))  # fmt: skip
+                fields = {k: v for k, v in fields.items() if k != "section_id"}
         p = self.db.project(t["project_id"])
         clean = self._clean(p, fields, current=t)
+        if clean.get("parent_id") and "section_id" not in clean:
+            clean["section_id"] = (self.db.task(clean["parent_id"]) or {}).get("section_id")
         change = {k: v for k, v in clean.items() if t.get(k) != v}
         if not change:
             return t
@@ -811,6 +825,10 @@ class Tracker:
             elif k == "parent_id":
                 old = (self.db.task(old) or {}).get("key") if old else None
                 new = (self.db.task(new) or {}).get("key") if new else None
+            elif k == "section_id":
+                k = "section"
+                old = self._section_name(old)
+                new = self._section_name(new)
             log.append((k, _show(old), _show(new)))
         if "remind_at" in change:
             change["reminded"] = 0
@@ -833,6 +851,8 @@ class Tracker:
                 p["id"], change["parent_id"], None, t["id"], last=True
             )
         t = self.db.update_task(t["id"], change, by, log)
+        if "section_id" in change:
+            self._section_down(t["id"], change["section_id"])
         if finished and t.get("repeat") and not t.get("next_id"):
             nxt = self._next_occurrence(p, t, by)
             t = self.db.update_task(
@@ -891,10 +911,11 @@ class Tracker:
 
     def reorder_task(self, ref: str, after: str | None, last: bool = False, by: str = "you",
                      client: str | None = None, parent: str | None = ...,
-                     before: str | None = None) -> dict:  # fmt: skip
+                     before: str | None = None, section: str | None = ...) -> dict:  # fmt: skip
         """Put a task in the list order among the tasks that share its parent: right after
         ``after``, right before ``before``, last if ``last``, otherwise first. Passing ``parent``
         (a task key, or None for the top level) moves it under that parent in the same change.
+        Passing ``section`` (a name or id, or None for none) moves it into that section too.
         Its status stays; the board keeps the same order inside each column."""
         t = self.task(ref, "editor")
         p = self.db.project(t["project_id"])
@@ -923,9 +944,142 @@ class Tracker:
                 after_id = self.db.sibling_before(t["project_id"], parent_id, other["id"], t["id"])
         rank = self.db.sibling_rank(t["project_id"], parent_id, after_id, t["id"], last)
         change["rank"] = rank
+        if section is ...:
+            if "parent_id" in change and parent_id:
+                section_id = (self.db.task(parent_id) or {}).get("section_id")
+                if section_id != t.get("section_id"):
+                    change["section_id"] = section_id
+        else:
+            section_id = self._clean(p, {"section_id": section}, current=t)["section_id"]
+            if section_id != t.get("section_id"):
+                change["section_id"] = section_id
+                log.append(("section", _show(self._section_name(t.get("section_id"))),
+                            _show(self._section_name(section_id))))  # fmt: skip
         t = self.db.update_task(t["id"], change, by, log)
+        if "section_id" in change:
+            self._section_down(t["id"], change["section_id"])
         self._changed("task", "changed", t, by, client, types=["task.moved"], changes=log or None)
         return t
+
+    def _section_name(self, sid: str | None) -> str | None:
+        if not sid:
+            return None
+        row = self.db.one("SELECT name FROM sections WHERE id = ?", (sid,))
+        return row["name"] if row else None
+
+    def _section_down(self, tid: str, section_id: str | None) -> None:
+        """Subtasks sit in their parent's section."""
+        with self.db.connect() as db:
+            db.execute(
+                "WITH RECURSIVE down(id) AS (SELECT id FROM tasks WHERE parent_id = ? UNION "
+                "SELECT t.id FROM tasks t JOIN down d ON t.parent_id = d.id) "
+                "UPDATE tasks SET section_id = ? WHERE id IN (SELECT id FROM down)",
+                (tid, section_id),
+            )
+
+    def move_to_project(self, ref: str, project: str, by: str = "you", client: str | None = None,
+                        section: str | None = None, _top: bool = True) -> dict:  # fmt: skip
+        """Move a task, with its subtasks, to another list or project (AMY-100).
+
+        It keeps its comments, history, attachments, links, time and watchers; it gets the next
+        key there (WEB-12 becomes ME-40) and the old key still finds it, so links in notes and
+        chat keep working. Its status becomes the first one of the same kind there (to do,
+        doing, done). Its sprint, its parent (if the parent stays behind) and custom fields the
+        other project doesn't have are left behind."""
+        t = self.task(ref, "editor")
+        target = self.project(project, "editor")
+        if target["id"] == t["project_id"]:
+            return t
+        if target.get("archived_at"):
+            raise TrackerError(f"{target['name']} is archived.")
+        src = self.db.project(t["project_id"])
+        kind = self.category(src, t["status"])
+        status = next((x["id"] for x in target["statuses"] if x["category"] == kind),
+                      target["statuses"][0]["id"])  # fmt: skip
+        keep = {f["name"] for f in target.get("fields") or []}
+        custom = {k: v for k, v in (t.get("custom") or {}).items() if k in keep}
+        if _top:
+            parent_id = None
+            section_id = (self.organize.find_section(target, section, create=True, by=by)
+                          if section else None)  # fmt: skip
+        else:
+            parent_id = t["parent_id"]
+            section_id = (self.db.task(parent_id) or {}).get("section_id") if parent_id else None
+        old_key, now = t["key"], time.time()
+        with self.db.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            number = db.execute("SELECT next_number FROM projects WHERE id = ?",
+                                (target["id"],)).fetchone()[0]  # fmt: skip
+            db.execute("UPDATE projects SET next_number = next_number + 1 WHERE id = ?",
+                       (target["id"],))  # fmt: skip
+            top = db.execute("SELECT max(rank) FROM tasks WHERE project_id = ?",
+                             (target["id"],)).fetchone()[0]  # fmt: skip
+            db.execute(
+                "UPDATE tasks SET project_id = ?, number = ?, status = ?, sprint_id = NULL, "
+                "parent_id = ?, section_id = ?, custom = ?, rank = ?, updated_at = ?, "
+                "updated_by = ? WHERE id = ?",
+                (target["id"], number, status, parent_id, section_id, json.dumps(custom),
+                 (top or 0) + 1, now, by, t["id"]),
+            )  # fmt: skip
+            db.execute("INSERT OR REPLACE INTO task_aliases VALUES (?, ?, 'moved', ?)",
+                       (old_key, t["id"], now))  # fmt: skip
+            db.execute("INSERT INTO activity (task_id, author, field, old, new, at) "
+                       "VALUES (?, ?, 'project', ?, ?, ?)",
+                       (t["id"], by, old_key, f"{target['key']}-{number}", now))  # fmt: skip
+        for child in self.db.find_tasks(["t.parent_id = ?"], [t["id"]], "t.rank", 500):
+            self.move_to_project(child["id"], target["id"], by, client, _top=False)
+        moved = self.db.task(t["id"])
+        self._changed("task", "changed", moved, by, client,
+                      changes=[("project", old_key, moved["key"])],
+                      extra={"moved_from": old_key})  # fmt: skip
+        return moved
+
+    BULK = ("update", "move", "complete", "reopen", "delete", "restore")
+
+    def bulk(self, refs: list[str], action: str, fields: dict | None = None, by: str = "you",
+             client: str | None = None) -> dict:  # fmt: skip
+        """One change to many tasks (AMY-100): update fields (``project`` moves them), complete,
+        reopen, delete or restore. Each task is checked on its own; what failed is listed.
+        ``before`` holds each changed task's old values, enough to undo it."""
+        from app.access import AccessError
+
+        if action not in self.BULK:
+            raise TrackerError(f"action is one of: {', '.join(self.BULK)}.")
+        fields = dict(fields or {})
+        if action == "move":
+            if not fields.get("project"):
+                raise TrackerError("Say which list or project to move them to.")
+            action = "update"
+        if action == "update" and not fields:
+            raise TrackerError("Say what to change.")
+        done, failed, before = [], [], {}
+        for ref in list(dict.fromkeys(str(r) for r in refs))[:500]:
+            try:
+                if action == "restore":
+                    t = self.db.task(ref, deleted=True)
+                    if t is None or not self.restore_task(t["id"], by):
+                        raise TrackerError(f'No task "{ref}" in the trash.')
+                    t = self.db.task(t["id"])
+                else:
+                    old = self.task(ref, "editor")
+                    if action == "update":
+                        t = self.update_task(old["id"], fields, by, client)
+                        was = {k: old.get(k) for k in fields if k in EDITABLE}
+                        if "project" in fields:
+                            was["project"] = old["project_key"]
+                        if "section_id" in fields or "project" in fields:
+                            was["section_id"] = old.get("section_id")
+                    elif action in ("complete", "reopen"):
+                        t = self.complete(old["id"], action == "complete", by, client)
+                        was = {"status": old["status"]}
+                    else:
+                        t = self.delete_task(old["id"], by)
+                        was = {"deleted": False}
+                    before[t["key"]] = was
+                done.append({"key": t["key"], "id": t["id"], "title": t["title"]})
+            except (TrackerError, AccessError) as exc:
+                failed.append({"key": ref, "error": str(exc)})
+        return {"done": done, "failed": failed, "before": before}
 
     def complete(
         self, ref: str, done: bool = True, by: str = "you", client: str | None = None

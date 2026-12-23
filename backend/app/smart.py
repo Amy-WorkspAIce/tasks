@@ -372,8 +372,9 @@ def arrange(tasks: list[dict], sort: str) -> list[dict]:
     return tasks
 
 
-def group_by(tasks: list[dict], group: str) -> list[dict]:
-    """Filter results in groups: ``[{id, name, ids}]`` (empty when not grouped)."""
+def group_by(tasks: list[dict], group: str, order: dict[str, int] | None = None) -> list[dict]:
+    """Filter results in groups: ``[{id, name, ids}]`` (empty when not grouped). Lists and
+    projects come in the person's sidebar ``order`` (project id → place)."""
     if not group:
         return []
     out: dict[str, dict] = {}
@@ -397,6 +398,8 @@ def group_by(tasks: list[dict], group: str) -> list[dict]:
         groups.sort(key=lambda g: (not g["id"], g["id"]))
     elif group == "priority":
         groups.sort(key=lambda g: PRIORITIES.index(g["id"]) if g["id"] in PRIORITIES else 99)
+    elif group == "list" and order:
+        groups.sort(key=lambda g: order.get(g["id"], len(order)))
     return groups
 
 
@@ -438,6 +441,10 @@ class Smart:
 
     def _today(self) -> dt.date:
         return dt.date.today()
+
+    def _order(self) -> dict[str, int]:
+        o = getattr(self.t, "organize", None)
+        return {p["id"]: p["order"] for p in o.ordered(self.t.projects())} if o else {}
 
     def _ctx(self) -> Ctx:
         me = self.t.me()
@@ -629,8 +636,9 @@ class Smart:
             text += f" · sorted by {SORTS[sort]}"
         if group:
             text += f" · grouped by {GROUPS[group]}"
+        groups = group_by(tasks, group, self._order())
         return {"query": query, "description": text, "count": len(tasks), "tasks": tasks,
-                "sort": sort, "group": group, "groups": group_by(tasks, group)}  # fmt: skip
+                "sort": sort, "group": group, "groups": groups}  # fmt: skip
 
     def filters(self, counts: bool = True) -> list[dict]:
         rows = self.db.rows("SELECT * FROM filters WHERE owner = ? ORDER BY created_at",

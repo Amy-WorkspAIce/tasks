@@ -27,6 +27,7 @@ from app.file_api import TasksFiles
 from app.github import GitHub
 from app.jira_import import Importer
 from app.notify import Notifier, NotifyError
+from app.organize import Organize
 from app.planner import Planner
 from app.push import Push
 from app.review import Review
@@ -72,6 +73,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.tracker.templates = app.state.templates
     app.state.tracker.automations = Automations(app.state.tracker.db, app.state.tracker)
     app.state.tracker.smart = Smart(app.state.tracker.db, app.state.tracker)
+    app.state.tracker.organize = Organize(app.state.tracker.db, app.state.tracker)
     allow = {h.strip() for h in settings.calendar_allow_hosts.split(",") if h.strip()}
     app.state.tracker.planner = Planner(app.state.tracker.db, app.state.tracker,
                                         lambda: app.state.http, allow)  # fmt: skip

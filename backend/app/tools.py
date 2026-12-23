@@ -62,6 +62,11 @@ FIELDS = {
         "vendor'); '' unblocks it. For another task, use link_tasks with blocked_by instead.",
     },
     "sprint": {"type": "string", "description": "Sprint name or id, or 'backlog'"},
+    "section": {
+        "type": "string",
+        "description": "A section (heading) in the list or project, by name, like 'Dairy'; it's "
+        "made if it isn't there yet; '' takes the task out of its section",
+    },
     "parent": {
         "type": "string",
         "description": "Key of the task (or epic) this belongs under, or ''",
@@ -222,6 +227,8 @@ def tools(tracker: Tracker) -> list[McpTool]:
             out["sprint_id"] = args["sprint"]
         if "parent" in args:
             out["parent_id"] = args["parent"]
+        if "section" in args:
+            out["section_id"] = args["section"]
         for k in ("repeat", "remind_at", "reminders", "links", "blocked_reason"):
             if k in args:
                 out[k] = args[k]
@@ -273,9 +280,10 @@ def tools(tracker: Tracker) -> list[McpTool]:
         return "\n".join(out) if len(out) > 1 else out[0] + " nothing open."
 
     async def list_projects(args: dict) -> str:
-        ps = db.projects()
+        ps = tracker.organize.ordered(tracker.projects())
         if not ps:
             return "There are no projects."
+        areas = {a["id"]: a["name"] for a in tracker.organize.areas()}
         out = []
         for p in ps:
             open_count = len(tracker.list_tasks(project=p["id"], include_done=False, limit=5000))
@@ -287,6 +295,11 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 line_ = f"- {p['key']}: {p['name']} — {open_count} open; statuses {statuses}"
             if active:
                 line_ += f'; active sprint "{active["name"]}" (ends {active["end"] or "?"})'
+            if p.get("area") in areas:
+                line_ += f"; in the area {areas[p['area']]}"
+            sections = tracker.organize.sections(p["id"], archived=False)
+            if sections:
+                line_ += "; sections " + ", ".join(s["name"] for s in sections)
             if p.get("fields"):
                 line_ += "; custom fields " + ", ".join(
                     f"{f['name']} ({f['type']}"
@@ -359,6 +372,8 @@ def tools(tracker: Tracker) -> list[McpTool]:
         kw: dict = {"before": args.get("before") or None}
         if "parent" in args:
             kw["parent"] = args.get("parent") or None
+        if "section" in args:
+            kw["section"] = args.get("section") or None
         t = run(tracker.reorder_task, str(args.get("task") or ""), args.get("after") or None,
                 position == "last", "amy", None, **kw)  # fmt: skip
         siblings = run(tracker.list_tasks, project=t["project_key"], limit=2000)
@@ -368,6 +383,110 @@ def tools(tracker: Tracker) -> list[McpTool]:
             return f"Moved {t['key']} {where}."
         order = ", ".join(f"{x['key']} {x['title']}" for x in mine[:12])
         return f"Moved {t['key']} {where}. Open tasks there, in order: {order}"
+
+    async def update_tasks(args: dict) -> str:
+        keys = [str(k) for k in (args.get("tasks") or []) if str(k).strip()]
+        if not keys:
+            raise ToolFailed('Give the tasks as a list of keys: ["WEB-12", "WEB-14"].')
+        action = str(args.get("action") or "update")
+        if action not in ("update", "move", "complete", "reopen"):
+            raise ToolFailed("action is update, move, complete or reopen; delete_task deletes.")
+        fields = fields_of(args)
+        if args.get("project"):
+            fields["project"] = args["project"]
+        r = run(tracker.bulk, keys, action, fields, "amy", None)
+        verb = {"move": "Moved", "complete": "Completed", "reopen": "Reopened",
+                "delete": "Deleted"}.get(action, "Updated")  # fmt: skip
+        out = [f"{verb} {len(r['done'])} of {len(keys)} task(s)"]
+        for d in r["done"][:50]:
+            out.append(f"- {d['key']} {d['title']}")
+        for f in r["failed"]:
+            out.append(f"- {f['key']}: not changed — {f['error']}")
+        return "\n".join(out)
+
+    async def arrange_sidebar(args: dict) -> str:
+        o = tracker.organize
+        project = str(args.get("project") or "")
+        area = ...
+        if "area" in args:
+            name = str(args.get("area") or "").strip()
+            if name:
+                try:
+                    area = o.area(name)["id"]
+                except TrackerError:
+                    area = run(o.create_area, name)["id"]
+            else:
+                area = None
+        position = str(args.get("position") or "").lower() or None
+        run(o.move_project, project, args.get("after") or None, args.get("before") or None,
+            position if position in ("first", "last") else None, area)  # fmt: skip
+        names = {a["id"]: a["name"] for a in o.areas()}
+        groups: dict = {}
+        for p in o.ordered(tracker.projects()):
+            groups.setdefault(names.get(p["area"]) or "No area", []).append(p["name"])
+        return "Done. Your sidebar now:\n" + "\n".join(
+            f"- {g}: {', '.join(ns)}" for g, ns in groups.items()
+        )
+
+    async def list_sections(args: dict) -> str:
+        p = run(tracker.project, str(args.get("project") or ""))
+        rows = run(tracker.organize.sections, p["id"])
+        if not rows:
+            return f"{p['name']} has no sections."
+        return f"{p['name']}'s sections, in order:\n" + "\n".join(
+            f"- {s['name']} ({s['open']} open)" + (" — archived" if s["archived_at"] else "")
+            for s in rows
+        )
+
+    async def edit_sections(args: dict) -> str:
+        o = tracker.organize
+        p = run(tracker.project, str(args.get("project") or ""), "editor")
+        action = str(args.get("action") or "add")
+        name = str(args.get("name") or "")
+        if action == "add":
+            s = run(o.create_section, p["id"], name or str(args.get("section") or ""),
+                    args.get("after"), "amy")  # fmt: skip
+            return f'Added the section "{s["name"]}" to {p["name"]}.'
+        sid = run(o.find_section, p, args.get("section"))
+        if sid is None:
+            raise ToolFailed("Say which section (its name).")
+        if action == "rename":
+            s = run(o.update_section, sid, {"name": name}, "amy")
+            return f'Renamed it to "{s["name"]}".'
+        if action in ("archive", "unarchive"):
+            run(o.update_section, sid, {"archived": action == "archive"}, "amy")
+            return f"{action.title()}d it."
+        if action == "move":
+            fields = (
+                {"after": args.get("after") or ""}
+                if args.get("after")
+                else {"position": str(args.get("position") or "first")}
+            )
+            run(o.update_section, sid, fields, "amy")
+            return "Moved it: " + ", ".join(s["name"] for s in o.sections(p["id"], archived=False))
+        if action == "delete":
+            s = run(o.delete_section, sid, "amy")
+            return f'Removed the section "{s["name"]}"; its tasks stay in {p["name"]}.'
+        raise ToolFailed("action is add, rename, move, archive, unarchive or delete.")
+
+    async def triage_inbox(args: dict) -> str:
+        inbox = tracker.default_project()
+        ts = sorted(tracker.organize.waiting(), key=lambda x: x["rank"])[:50]
+        if not ts:
+            return "Nothing waits in the Inbox (tasks there with a date, someday or in Today count as sorted)."
+        hints = {
+            h["key"]: h["suggestions"] for h in tracker.organize.suggest([t["key"] for t in ts])
+        }
+        out = [f"{len(ts)} task(s) in the Inbox ({inbox}), with where similar tasks live. "
+               "Suggest a place for each and let the user agree before moving them "
+               "(update_task with project, and section)."]  # fmt: skip
+        for t in ts:
+            seen = hints.get(t["key"]) or []
+            like = "; ".join(
+                f"{h['project_name']}" + (f" › {h['section']}" if h["section"] else "")
+                for h in seen) or "nothing similar yet"  # fmt: skip
+            out.append(f"- {line(t)} — like: {like}")
+        return "\n".join(out)
 
     smart = tracker.smart
 
@@ -720,10 +839,15 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 checklist[n - 1] = {**checklist[n - 1], "done": False}
         if checklist != t["checklist"]:
             fields["checklist"] = checklist
+        if args.get("project"):
+            fields["project"] = args["project"]
         if not fields:
             raise ToolFailed("Say what to change (status, assignee, due, priority, checklist...).")
+        old_key = t["key"]
         t = run(tracker.update_task, t["id"], fields, by="amy")
         out = "Updated: " + line(t)
+        if t["key"] != old_key:
+            out += f"\nMoved from {old_key}; it's now {t['key']} (the old key still finds it)."
         if "start" in fields or "due" in fields:
             moves = run(timeline.push_dependents, tracker, t["id"], dry_run=True)["moves"]
             if moves:
@@ -1243,8 +1367,45 @@ def tools(tracker: Tracker) -> list[McpTool]:
                  "before": {"type": "string", "description": "Key of the task it goes right "
                             "before"},
                  "parent": {"type": "string", "description": "Key of the task to put it under, "
-                            "or '' for the top level; leave out to keep its parent"}},
+                            "or '' for the top level; leave out to keep its parent"},
+                 "section": {"type": "string", "description": "Section to put it in (its name; "
+                             "'' for none); leave out to keep it"}},
                 ["task"]),
+        McpTool("update_tasks", "Change many tasks", "One change to several tasks at once: "
+                "action update (any task fields; project moves them to another list or project, "
+                "keeping their history and comments, under new keys), move (to project), "
+                "complete or reopen. Each task is changed on its own; failures are listed.",
+                update_tasks,
+                {"tasks": {"type": "array", "items": TASK}, "project": PROJECT,
+                 "action": {"type": "string", "enum": ["update", "move", "complete", "reopen"]},
+                 **{k: v for k, v in FIELDS.items() if k != "title"}},
+                ["tasks"]),
+        McpTool("arrange_sidebar", "Arrange the sidebar", "Put one of the user's lists or projects "
+                "where they want it in their own sidebar (nobody else's changes): first or last, "
+                "right after / before another, or into an area like Work or Home (made if it "
+                "doesn't exist yet; '' takes it out of its area). E.g. 'put Groceries at the top'.",
+                arrange_sidebar,
+                {"project": PROJECT, "position": {"type": "string", "enum": ["first", "last"]},
+                 "after": PROJECT, "before": PROJECT,
+                 "area": {"type": "string", "description": "An area's name"}},
+                ["project"]),
+        McpTool("list_sections", "List sections", "A list's or project's sections (headings like "
+                "Dairy or Produce), in order, with open task counts.", list_sections,
+                {"project": PROJECT}, ["project"], read_only=True),
+        McpTool("edit_sections", "Change sections", "Add, rename, move, archive, unarchive or "
+                "delete a section (a heading) in a list or project. Deleting keeps its tasks. To "
+                "put a task in a section, use update_task with section.", edit_sections,
+                {"project": PROJECT,
+                 "action": {"type": "string", "enum": ["add", "rename", "move", "archive",
+                                                       "unarchive", "delete"]},
+                 "section": {"type": "string", "description": "The section's current name"},
+                 "name": {"type": "string", "description": "The new name (add, rename)"},
+                 "after": {"type": "string", "description": "Section it goes right after"},
+                 "position": {"type": "string", "enum": ["first", "last"]}},
+                ["project", "action"]),
+        McpTool("triage_inbox", "Triage the Inbox", "What's in the user's Inbox, and for each task "
+                "the lists, projects and sections where similar tasks already are, so you can "
+                "suggest where each belongs.", triage_inbox, {}, read_only=True),
         McpTool("push_dependents", "Push what a task blocks", "After a task's dates move later, "
                 "move the open tasks it blocks (and theirs, down the chain) just far enough to "
                 "start the day after it ends, keeping their length. dry_run only lists the moves.",
@@ -1281,8 +1442,10 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 ["tasks"]),
         McpTool("update_task", "Update a task", "Change a task's fields (status moves it on the board), "
                 "or its checklist: add_checklist_items, check_items / uncheck_items (1-based numbers "
-                "from get_task).", update_task,
-                {"task": TASK, **FIELDS,
+                "from get_task). project moves it, with its subtasks, to another list or project: "
+                "it keeps its comments and history and gets a new key there (the old one still "
+                "works).", update_task,
+                {"task": TASK, **FIELDS, "project": PROJECT,
                  "add_checklist_items": {"type": "array", "items": {"type": "string"}},
                  "check_items": {"type": "array", "items": {"type": "integer"}},
                  "uncheck_items": {"type": "array", "items": {"type": "integer"}}},

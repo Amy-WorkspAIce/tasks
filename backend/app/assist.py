@@ -211,3 +211,33 @@ class Assistant:
                 item["assignee"] = str(x["assignee"])[:60]
             out.append(item)
         return out
+
+    async def triage(self, tasks: list[dict], places: list[dict]) -> list[dict]:
+        """Where each Inbox task belongs (AMY-93), picked only from the person's own lists,
+        projects and sections. Suggestions only: nothing moves until the person agrees."""
+        menu = "\n".join(
+            f"- {p['key']}: {p['name']}"
+            + (f" (sections: {', '.join(p['sections'])})" if p.get("sections") else "")
+            for p in places[:80]
+        )
+        items = "\n".join(f"- {t['key']}: {t['title']}" for t in tasks[:40])
+        reply = await self.ask(
+            "Someone is emptying their inbox. For each task, pick the list or project it most "
+            "likely belongs in, from theirs only, and a section of it if one fits. If nothing "
+            "fits, use null.\n\n"
+            f"Their lists and projects:\n{menu}\n\nInbox:\n{items}\n\n"
+            'Answer as JSON: [{"key": "ME-3", "project": "GRO", "section": "Dairy", '
+            '"reason": "a few words"}]',
+            max_tokens=1500,
+        )
+        known = {p["key"].upper(): p for p in places}
+        out = []
+        for x in _json(reply, list):
+            if not isinstance(x, dict) or str(x.get("project") or "").upper() not in known:
+                continue
+            p = known[str(x["project"]).upper()]
+            section = x.get("section") if x.get("section") in p.get("sections", []) else None
+            out.append({"key": str(x.get("key") or ""), "project": p["key"],
+                        "project_name": p["name"], "section": section,
+                        "reason": str(x.get("reason") or "")[:200]})  # fmt: skip
+        return out

@@ -149,6 +149,16 @@ CREATE TABLE IF NOT EXISTS baselines (
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS baselines_by_project ON baselines(project_id, created_at);
+CREATE TABLE IF NOT EXISTS sections (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    rank REAL NOT NULL DEFAULT 0,
+    archived_at REAL,
+    created_by TEXT NOT NULL DEFAULT 'you',
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sections_by_project ON sections(project_id, rank);
 CREATE TABLE IF NOT EXISTS board_settings (
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     username TEXT NOT NULL COLLATE NOCASE,
@@ -177,6 +187,7 @@ MIGRATIONS = [
     ("tasks", "someday", "INTEGER NOT NULL DEFAULT 0"),
     ("projects", "kind", "TEXT NOT NULL DEFAULT 'project'"),
     ("tasks", "reminders", "TEXT NOT NULL DEFAULT '[]'"),
+    ("tasks", "section_id", "TEXT"),
 ]
 AFTER_MIGRATION = {
     ("projects", "kind"): "UPDATE projects SET kind = 'list' "
@@ -335,6 +346,7 @@ class Database:
         "p.key || '-' || t.number AS key, "
         "(SELECT p.key || '-' || x.number FROM tasks x WHERE x.id = t.parent_id) AS parent_key, "
         "(SELECT count(*) FROM tasks c WHERE c.parent_id = t.id AND c.deleted_at IS NULL) AS subtasks, "
+        "(SELECT s.name FROM sections s WHERE s.id = t.section_id) AS section, "
         "(SELECT count(*) FROM comments m WHERE m.task_id = t.id) AS comment_count, "
         "EXISTS (SELECT 1 FROM relations r JOIN tasks b ON b.id = r.task_id WHERE r.other_id = t.id "
         "AND r.kind = 'blocks' AND b.done_at IS NULL AND b.deleted_at IS NULL) "

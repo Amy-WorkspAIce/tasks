@@ -331,9 +331,150 @@ async def set_board_settings(request: Request, ref: str, body: BoardSettingsIn) 
 
 @router.get("/projects")
 async def projects(request: Request, archived: bool = False) -> list[dict]:
-    """The projects you can see, each with your role (owner, editor or viewer)."""
+    """The projects you can see, in your own sidebar order (``order``, ``area``: AMY-181),
+    each with your role (owner, editor or viewer)."""
     t, access, actor = _t(request), _access(request), _actor(request)
-    return [{**p, "role": access.project_role(p, actor)} for p in t.projects(archived)]
+    return [{**p, "role": access.project_role(p, actor)}
+            for p in t.organize.ordered(t.projects(archived))]  # fmt: skip
+
+
+@router.get("/sidebar")
+async def sidebar(request: Request) -> dict:
+    """Your areas and where each list and project sits: your own arrangement (AMY-97)."""
+    return _t(request).organize.sidebar()
+
+
+class ProjectOrder(BaseModel):
+    ids: list[str] = Field(max_length=2000)
+
+
+@router.put("/me/project-order")
+async def set_project_order(request: Request, body: ProjectOrder) -> dict:
+    """Your whole sidebar order at once (keys or ids); areas stay as they are."""
+    o = _t(request).organize
+    _run(o.set_order, body.ids)
+    return o.sidebar()
+
+
+class ProjectMove(BaseModel):
+    project: str = Field(max_length=80)
+    after: str | None = Field(default=None, max_length=80)
+    before: str | None = Field(default=None, max_length=80)
+    position: str | None = Field(default=None, pattern="^(first|last)$")
+    area: str | None = Field(default=None, max_length=80)
+
+
+@router.post("/me/project-order/move")
+async def move_project(request: Request, body: ProjectMove) -> dict:
+    """Put one list or project after / before another, first or last, or into an area
+    (``area``: its id or name, null for none; leave it out to keep it)."""
+    o = _t(request).organize
+    area = body.area if "area" in body.model_fields_set else ...
+    _run(o.move_project, body.project, body.after, body.before, body.position, area)
+    return o.sidebar()
+
+
+@router.delete("/me/project-order")
+async def reset_project_order(request: Request) -> dict:
+    """Back to A to Z (inside each area)."""
+    o = _t(request).organize
+    o.reset_order()
+    return o.sidebar()
+
+
+class AreaIn(BaseModel):
+    name: str | None = Field(default=None, max_length=60)
+    collapsed: bool | None = None
+    after: str | None = Field(default=None, max_length=80)
+    position: str | None = Field(default=None, pattern="^(first|last)$")
+
+
+@router.get("/areas")
+async def list_areas(request: Request) -> list[dict]:
+    return _t(request).organize.areas()
+
+
+@router.post("/areas", status_code=201)
+async def create_area(request: Request, body: AreaIn) -> dict:
+    return _run(_t(request).organize.create_area, body.name or "")
+
+
+class AreaOrder(BaseModel):
+    ids: list[str] = Field(max_length=200)
+
+
+@router.put("/areas/order")
+async def order_areas(request: Request, body: AreaOrder) -> list[dict]:
+    return _t(request).organize.order_areas(body.ids)
+
+
+@router.patch("/areas/{ref}")
+async def update_area(request: Request, ref: str, body: AreaIn) -> dict:
+    return _run(_t(request).organize.update_area, ref, body.model_dump(exclude_unset=True))
+
+
+@router.delete("/areas/{ref}", status_code=204)
+async def delete_area(request: Request, ref: str) -> None:
+    """The area goes; its lists and projects stay, outside any area."""
+    _run(_t(request).organize.delete_area, ref)
+
+
+@router.get("/counts")
+async def counts(request: Request) -> dict:
+    """The numbers next to Inbox and Today in the sidebar: what still waits in your Inbox (no
+    date, not someday, not in your Today), and what Today shows (overdue, today, this evening)."""
+    t = _t(request)
+    inbox = t.default_project()
+    n_inbox = len(_run(t.organize.waiting))
+    groups = t.smart.view("today")["groups"]
+    n_today = sum(len(g["tasks"]) for g in groups if g["id"] != "blocked")
+    return {"inbox": n_inbox, "inbox_key": inbox, "today": n_today}
+
+
+@router.get("/inbox/waiting")
+async def inbox_waiting(request: Request) -> list[dict]:
+    """The Inbox tasks still to triage, in list order: no date, not someday, not in your Today."""
+    return sorted(_run(_t(request).organize.waiting), key=lambda x: x["rank"])
+
+
+@router.get("/inbox/suggest")
+async def inbox_suggest(request: Request, keys: str = Query("", max_length=8000)) -> list[dict]:
+    """Where each of these tasks probably belongs (AMY-93): lists, projects and sections whose
+    tasks use the same words. For Amy's own reading, use POST /api/ai/triage."""
+    return _t(request).organize.suggest([k for k in keys.split(",") if k.strip()])
+
+
+class SectionIn(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    archived: bool | None = None
+    after: str | None = Field(default=None, max_length=80)
+    position: str | None = Field(default=None, pattern="^(first|last)$")
+
+
+@router.get("/projects/{ref}/sections")
+async def list_sections(request: Request, ref: str, archived: bool = True) -> list[dict]:
+    """A list's or project's sections (headings, AMY-92), in order, with their open tasks."""
+    return _run(_t(request).organize.sections, ref, archived)
+
+
+@router.post("/projects/{ref}/sections", status_code=201)
+async def create_section(request: Request, ref: str, body: SectionIn) -> dict:
+    """A new section, last (or right after ``after``; "" puts it first)."""
+    return _run(_t(request).organize.create_section, ref, body.name or "", body.after,
+                _by(request))  # fmt: skip
+
+
+@router.patch("/sections/{sid}")
+async def update_section(request: Request, sid: str, body: SectionIn) -> dict:
+    """Rename, archive (``archived``) or move (``after`` another section, or ``position``)."""
+    return _run(_t(request).organize.update_section, sid, body.model_dump(exclude_unset=True),
+                _by(request))  # fmt: skip
+
+
+@router.delete("/sections/{sid}", status_code=204)
+async def delete_section(request: Request, sid: str) -> None:
+    """The heading goes; its tasks stay, without a section."""
+    _run(_t(request).organize.delete_section, sid, _by(request))
 
 
 @router.get("/admin/projects")
@@ -433,11 +574,25 @@ class TaskFields(BaseModel):
     custom: dict | None = None
     links: list[dict | str] | None = None
     blocked_reason: str | None = Field(default=None, max_length=300)
+    section_id: str | None = Field(default=None, max_length=80)
+    section: str | None = Field(default=None, max_length=80)
+
+    def fields(self, unset: bool = False) -> dict:
+        """The fields to change; ``section`` (a name) is the same as ``section_id``."""
+        out = self.model_dump(exclude_unset=unset, exclude_none=not unset,
+                              exclude={"project"})  # fmt: skip
+        if "section" in out:
+            out["section_id"] = out.pop("section")
+        return out
 
 
 class NewTask(TaskFields):
     project: str
     title: str = Field(max_length=300)
+
+
+class TaskPatch(TaskFields):
+    project: str | None = Field(default=None, max_length=40)
 
 
 class Move(BaseModel):
@@ -450,12 +605,7 @@ class Reorder(BaseModel):
     before: str | None = None
     last: bool = False
     parent: str | None = None
-
-
-class Quick(BaseModel):
-    text: str = Field(max_length=1000)
-    project: str | None = None
-    client: str | None = None
+    section: str | None = Field(default=None, max_length=80)
 
 
 class NewComment(BaseModel):
@@ -492,22 +642,60 @@ async def list_tasks(
 
 @router.post("/tasks", status_code=201)
 async def create_task(request: Request, body: NewTask) -> dict:
-    fields = body.model_dump(exclude_none=True, exclude={"project"})
-    return _run(_t(request).create_task, body.project, fields, _by(request), _client(request))
+    return _run(_t(request).create_task, body.project, body.fields(), _by(request),
+                _client(request))  # fmt: skip
+
+
+class Quick(BaseModel):
+    text: str = Field(max_length=1000)
+    project: str | None = None
+    section: str | None = Field(default=None, max_length=80)
+    client: str | None = None
+
+
+def _quick_parts(t: Tracker, body: Quick) -> tuple[str, dict]:
+    parts = quick.parse(body.text)
+    project = parts.pop("project", None) or body.project or t.default_project()
+    section = parts.pop("section", None) or body.section
+    if section:
+        parts["section_id"] = section
+    parts.setdefault("assignee", "me")
+    if not parts["labels"]:
+        parts.pop("labels")
+    return project, parts
 
 
 @router.post("/quick", status_code=201)
 async def quick_add(request: Request, body: Quick) -> dict:
-    """One line like "Pay rent friday !high #home" becomes a task."""
+    """One line like "Pay rent friday !high #home +HOME /Bills" becomes a task (``/name`` puts
+    it in a section, made if it isn't there yet)."""
     t = _t(request)
-    parts = quick.parse(body.text)
-    project = parts.pop("project", None) or body.project
-    if not project:
-        project = t.default_project()
-    parts.setdefault("assignee", "me")
-    if not parts["labels"]:
-        parts.pop("labels")
+    project, parts = _quick_parts(t, body)
     return _run(t.create_task, project, parts, _by(request), body.client or _client(request))
+
+
+@router.post("/quick/preview")
+async def quick_preview(request: Request, body: Quick) -> dict:
+    """What a quick-add line would make, without making it (AMY-96): each part understood
+    (``tokens``: the field, the words it came from, what it means) and where it goes."""
+    t = _t(request)
+    parts = quick.parse(body.text, with_tokens=True)
+    tokens = parts.pop("tokens", [])
+    project = parts.get("project") or body.project or t.default_project()
+    out: dict = {"title": parts["title"], "tokens": tokens, "fields": parts, "project": None}
+    try:
+        p = t.project(project)
+        out["project"] = {"key": p["key"], "name": p["name"], "kind": p["kind"]}
+        section = parts.get("section") or body.section
+        if section:
+            try:
+                sid = t.organize.find_section(p, section)
+                out["section"] = {"name": t._section_name(sid), "new": False}
+            except TrackerError:
+                out["section"] = {"name": str(section).replace("_", " "), "new": True}
+    except (TrackerError, AccessError):
+        out["error"] = f'There\'s no list or project "{project}" you can add to.'
+    return out
 
 
 @router.get("/tasks/titles")
@@ -576,9 +764,13 @@ async def delete_baseline(request: Request, key: str, bid: str) -> None:
 
 
 @router.patch("/tasks/{ref}")
-async def update_task(request: Request, ref: str, body: TaskFields) -> dict:
+async def update_task(request: Request, ref: str, body: TaskPatch) -> dict:
+    """Change a task's fields. ``project`` moves it (with its subtasks) to another list or
+    project: it gets a new key there and the old one keeps finding it (AMY-100)."""
     t = _t(request)
-    fields = body.model_dump(exclude_unset=True)
+    fields = body.fields(unset=True)
+    if body.project:
+        fields["project"] = body.project
     out = t.detail(_run(t.update_task, ref, fields, _by(request), _client(request)))
     out["links"] = await request.app.state.titles.enrich(out["links"])
     if "start" in fields or "due" in fields:
@@ -609,8 +801,27 @@ async def reorder_task(request: Request, ref: str, body: Reorder) -> dict:
     first, or ``last``. ``parent`` (a task key, or null for the top level) moves it under another
     task in the same change; leave it out to keep the parent."""
     parent = body.parent if "parent" in body.model_fields_set else ...
+    section = body.section if "section" in body.model_fields_set else ...
     return _run(_t(request).reorder_task, ref, body.after, body.last, _by(request),
-                _client(request), parent, body.before)  # fmt: skip
+                _client(request), parent, body.before, section)  # fmt: skip
+
+
+class Bulk(BaseModel):
+    keys: list[str] = Field(min_length=1, max_length=500)
+    action: str
+    fields: TaskPatch | None = None
+
+
+@router.post("/tasks/bulk")
+async def bulk_tasks(request: Request, body: Bulk) -> dict:
+    """One change to many tasks (AMY-100): ``update`` (fields; ``project`` moves them),
+    ``move`` (to ``fields.project``), ``complete``, ``reopen``, ``delete`` or ``restore``. Each
+    task is checked on its own: ``done``, ``failed`` (with why) and ``before`` (each task's old
+    values, to undo)."""
+    fields = body.fields.fields(unset=True) if body.fields else {}
+    if body.fields and body.fields.project:
+        fields["project"] = body.fields.project
+    return _run(_t(request).bulk, body.keys, body.action, fields, _by(request), _client(request))
 
 
 class Plan(BaseModel):
@@ -1219,6 +1430,24 @@ async def ai_sprint_summary(request: Request, body: AiSprint) -> dict:
 @router.post("/ai/plan-day")
 async def ai_plan_day(request: Request) -> dict:
     return {"plan": await _assist(request, request.app.state.assistant.plan_day, dt.date.today())}
+
+
+class AiTriage(BaseModel):
+    keys: list[str] = Field(min_length=1, max_length=40)
+
+
+@router.post("/ai/triage")
+async def ai_triage(request: Request, body: AiTriage) -> dict:
+    """Amy reads Inbox tasks and suggests a list or project (and section) for each, from the
+    person's own (AMY-93). Nothing moves; the person picks."""
+    t = _t(request)
+    tasks = [_run(t.task, k) for k in body.keys]
+    inbox = t.default_project().upper()
+    places = [{"key": p["key"], "name": p["name"],
+               "sections": [s["name"] for s in t.organize.sections(p["id"], archived=False)]}
+              for p in t.organize.ordered(t.projects()) if p["key"].upper() != inbox]  # fmt: skip
+    return {"suggestions": await _assist(request, request.app.state.assistant.triage, tasks,
+                                         places)}  # fmt: skip
 
 
 @router.post("/ai/note-tasks")
