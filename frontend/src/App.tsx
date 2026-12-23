@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Api, AuthError, CLIENT, getApiKey, hm, isMe, person, setApiKey, setCurrentUser, type Me, type Project, type ListTemplate, type RunningTimer, type SavedFilter } from "./api";
 import { DialogHost } from "@amy-workspaice/suite/dialog";
+import { configurePeople } from "@amy-workspaice/suite/people";
 import { useFeature, useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { follow } from "./events";
 import { setTaskTitleSource } from "./components";
@@ -80,6 +81,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
   const [key, setKey] = useState(getApiKey);
   const [me, setMe] = useState<Me | null>(null);
   const api = useMemo(() => new Api(key), [key]);
+  useEffect(() => configurePeople((names) => api.people(names)), [api]);
   useEffect(() => {
     setTaskTitleSource((keys) => api.taskTitles(keys));
     return () => setTaskTitleSource(null);

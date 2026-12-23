@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent as PasteEvent, type DragEvent } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
-import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type PushMove, type Reminder, type RelationKind, reminderText, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
+import { Person } from "@amy-workspaice/suite/people";
+import { ago, hm, isMe, isMember, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type PushMove, type Reminder, type RelationKind, reminderText, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
 import { CopyButton, LINK_ICONS, Markdown, PRIORITIES, PriorityMark, PushOffer, TypeMark, taskLink } from "../components";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { useFeature } from "@amy-workspaice/suite/theme";
@@ -444,7 +445,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
           {task.comments.map((c) => (
             <li key={c.id} className={c.author === "amy" ? "by-amy" : ""}>
               <div className="comment-head">
-                <strong>{whoDid(c.author)}</strong>
+                <strong>{isMember(c.author) ? <Person username={c.author} size={18} /> : whoDid(c.author)}</strong>
                 <span className="muted small">{ago(c.created_at)}</span>
                 <button
                   className="link small"

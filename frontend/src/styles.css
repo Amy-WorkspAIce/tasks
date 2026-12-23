@@ -1211,3 +1211,4 @@ button.secondary.active { border-color: var(--cyan); color: var(--cyan); }
   align-items: center;
   gap: 3px;
 }
+.who-photo { display: inline-flex; flex-shrink: 0; }

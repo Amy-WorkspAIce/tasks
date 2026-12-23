@@ -1,3 +1,4 @@
+import { personName, type PersonInfo } from "@amy-workspaice/suite/people";
 
 const PREFIX = "amy.tasks.";
 
@@ -97,6 +98,8 @@ export class Api {
   everyProject = () => this.request<AdminProject[]>("/api/admin/projects");
   progress = (days = 30) => this.request<Progress>(`/api/me/progress?days=${days}`);
   setProgress = (enabled: boolean) => this.send<Progress>("PUT", "/api/me/progress", { enabled });
+  people = (names: string[]) =>
+    this.request<{ people: Record<string, PersonInfo> }>(`/api/people/cards?u=${encodeURIComponent(names.join(","))}`).then((r) => r.people);
   users = () => this.request<{ username: string; role: string; last_seen: number }[]>("/api/users");
   shared = () => this.request<SharedWithMe>("/api/shared");
   shares = (type: ShareType, ref: string) => this.request<ShareInfo>(`/api/shares/${type}/${encodeURIComponent(ref)}`);
@@ -843,11 +846,16 @@ export function hm(minutes: number): string {
 }
 
 export function whoDid(by: string): string {
-  return by === "amy" ? "Amy" : by === "you" || isMe(by) ? "You" : by;
+  return by === "amy" ? "Amy" : by === "you" || isMe(by) ? "You" : personName(by);
+}
+
+/** A real member (not Amy, "you" or the signed-in person), who has a Directory card to show. */
+export function isMember(name: string): boolean {
+  return !!name && name !== "amy" && name !== "you" && name !== "me" && !isMe(name);
 }
 
 export function person(a: string): string {
-  return isMe(a) ? "Me" : a === "amy" ? "Amy" : a;
+  return isMe(a) ? "Me" : a === "amy" ? "Amy" : personName(a);
 }
 
 export function ago(ts: number): string {

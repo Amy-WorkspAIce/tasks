@@ -141,6 +141,8 @@ One loop: plan the day in time blocks, do the work, then look back over the week
   subtasks, links and comments/history on the left; status, details (assignee, priority, type,
   epic, labels, custom fields), planning (sprint, due, estimate, reminder, repeat) and time on the
   right, with the epic in the breadcrumb.
+- **People from Directory.** With Directory installed, assignees and comment authors show the
+  name and photo from their own card there, and clicking a name opens the card.
 - **Accounts and sharing.** Open Tasks from the hub and you're signed in with your hub account
   (hub v0.6+). Everyone gets their own to-do list; projects, single tasks and notes belong to
   whoever made them and can be **shared** (the Share button) with other hub users, or everyone,

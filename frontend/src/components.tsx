@@ -1,6 +1,7 @@
 import { enhance } from "@amy-workspaice/suite/code";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { dueLabel, localToday, person, type Api, type Priority, type Project, type PushMove, type Task, type TaskTitle } from "./api";
+import { Avatar, personName } from "@amy-workspaice/suite/people";
+import { dueLabel, isMember, localToday, person, type Api, type Priority, type Project, type PushMove, type Task, type TaskTitle } from "./api";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { render } from "./markdown";
 
@@ -39,6 +40,12 @@ export function Due({ due, done }: { due: string | null; done?: boolean }) {
 
 export function Assignee({ a }: { a: string }) {
   if (!a) return null;
+  if (isMember(a))
+    return (
+      <span className="who-photo" title={`Assigned to ${personName(a)}`}>
+        <Avatar username={a} size={20} />
+      </span>
+    );
   return (
     <span className={`who ${a === "amy" ? "amy" : ""}`} title={`Assigned to ${person(a)}`}>
       {person(a).slice(0, 1).toUpperCase()}

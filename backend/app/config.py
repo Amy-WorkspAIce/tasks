@@ -20,6 +20,8 @@ class Settings(BaseSettings):
 
     docs_url: str | None = None
     docs_key: str | None = None
+    directory_url: str | None = None
+    directory_key: str | None = None
     sheets_url: str | None = None
     sheets_key: str | None = None
     slides_url: str | None = None
