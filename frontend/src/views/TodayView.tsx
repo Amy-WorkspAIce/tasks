@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-<<<<<<< HEAD
 import { announce } from "../announce";
-import { type Api, type Project, type Task, type TodayGroup } from "../api";
-=======
 import { type Api, type Habit, type Project, type Task, type TodayGroup } from "../api";
->>>>>>> e418e5d (Habits: streaks for repeating tasks, skip keeps it, miss ends it, a Habits part of Today, 12-week history (AMY-103); MCP test knows the new tools)
 import { Markdown, QuickAdd, statusOf, TaskRow } from "../components";
 import { useDrag, type DropTarget } from "@amy-workspaice/suite/drag";
 import { Icon } from "@amy-workspaice/suite/icons";

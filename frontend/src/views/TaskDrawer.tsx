@@ -1,12 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent as PasteEvent, type DragEvent } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
-<<<<<<< HEAD
 import { Person } from "@amy-workspaice/suite/people";
-import { ago, hm, isMe, isMember, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type PushMove, type Section, type Reminder, type RelationKind, reminderText, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
-=======
-import { ago, hm, isMe, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type Habit, type PushMove, type Reminder, type RelationKind, reminderText, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
->>>>>>> e418e5d (Habits: streaks for repeating tasks, skip keeps it, miss ends it, a Habits part of Today, 12-week history (AMY-103); MCP test knows the new tools)
+import { ago, hm, isMe, isMember, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type Habit, type PushMove, type Section, type Reminder, type RelationKind, reminderText, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
 import { CopyButton, LINK_ICONS, Markdown, PRIORITIES, PriorityMark, PushOffer, TypeMark, taskLink } from "../components";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { useFeature } from "@amy-workspaice/suite/theme";

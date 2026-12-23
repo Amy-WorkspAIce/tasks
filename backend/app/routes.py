@@ -1504,6 +1504,8 @@ async def ai_triage(request: Request, body: AiTriage) -> dict:
               for p in t.organize.ordered(t.projects()) if p["key"].upper() != inbox]  # fmt: skip
     return {"suggestions": await _assist(request, request.app.state.assistant.triage, tasks,
                                          places)}  # fmt: skip
+
+
 class Capture(BaseModel):
     title: str = Field(default="", max_length=500)
     text: str = Field(default="", max_length=5000)
