@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { suiteProjects } from "@amy-workspaice/suite/testing";
 
 export default defineConfig({
   testDir: "e2e",
@@ -7,10 +8,5 @@ export default defineConfig({
     baseURL: process.env.AMY_URL ?? "http://127.0.0.1:8530",
     channel: process.env.PW_CHANNEL || undefined,
   },
-  projects: [
-    { name: "360", use: { ...devices["Galaxy S9+"], viewport: { width: 360, height: 740 } } },
-    { name: "390", use: { ...devices["iPhone 13"], defaultBrowserType: "chromium" } },
-    { name: "430", use: { ...devices["iPhone 14 Pro Max"], defaultBrowserType: "chromium" } },
-    { name: "390-landscape", use: { ...devices["iPhone 13 landscape"], defaultBrowserType: "chromium" } },
-  ],
+  projects: suiteProjects(devices),
 });

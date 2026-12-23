@@ -30,3 +30,4 @@ work in (ADR-0012 in the strategy repo). Read `docs/design.md` first.
   CI enforces it: `python scripts/no_comments.py` (Python, YAML, TOML, shell, Dockerfiles) and
   `node ../scripts/no-comments.mjs` from `frontend/` (TS, JS, CSS, HTML).
 - Scripts print UTF-8 (AMY-186): every Python script's entry point calls `utf8_output()` first, which reconfigures stdout and stderr to UTF-8 with `errors="replace"` (copy it from `scripts/no_comments.py`), so non-ASCII text can't crash on a Windows console or a pipe. Node scripts already write UTF-8.
+- **Browser tests** (AMY-201): a new screen or flow ships with a Playwright spec in `frontend/e2e/`, using `@amy-workspaice/suite/testing` (`screenTests` for "opens cleanly and fits a phone", plus a flow test for what it does). CI runs them at desktop and phone sizes through common's shared `e2e.yml` workflow; screenshots are a CI artifact. Run them locally with the app on its port: `node e2e/seed.mjs && npx playwright test`.
