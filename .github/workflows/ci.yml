@@ -42,7 +42,7 @@ jobs:
       - run: npm run build
 
   browser:
-    uses: Amy-WorkspAIce/common/.github/workflows/e2e.yml@v0.22.0
+    uses: Amy-WorkspAIce/common/.github/workflows/e2e.yml@v0.22.1
     with:
       app: tasks
       port: 8530
