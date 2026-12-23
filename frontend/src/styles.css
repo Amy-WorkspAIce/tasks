@@ -1310,3 +1310,145 @@ button.secondary.active { border-color: var(--cyan); color: var(--cyan); }
 .habit-day.missed {
   background: var(--danger, #d9534f);
 }
+.dump-ideas {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.dump-ideas li {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  gap: 6px;
+  align-items: center;
+}
+.mic.recording {
+  color: var(--danger, #d9534f);
+}
+.bookmarklet {
+  padding: 2px 8px;
+  border: 1px dashed currentColor;
+  border-radius: 6px;
+  cursor: grab;
+}
+.overview {
+  display: grid;
+  gap: 12px;
+}
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid currentColor;
+}
+.status-badge.on_track {
+  color: var(--ok, #3fa66b);
+}
+.status-badge.at_risk {
+  color: var(--warn, #d99a2b);
+}
+.status-badge.off_track {
+  color: var(--danger, #d9534f);
+}
+.stat-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.stat-tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 90px;
+}
+.stat-value {
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.stat-label {
+  font-size: 12px;
+  opacity: 0.75;
+}
+.stat-tile.late .stat-value,
+.overview .late,
+.portfolio .late {
+  color: var(--danger, #d9534f);
+}
+.epic-progress,
+.milestone-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.epic-progress li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px auto;
+  gap: 8px;
+  align-items: center;
+}
+.progress-bar {
+  display: inline-block;
+  width: 100%;
+  min-width: 60px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border, rgba(127, 127, 127, 0.2));
+  overflow: hidden;
+  vertical-align: middle;
+}
+.portfolio-table .progress-bar {
+  width: 80px;
+}
+.progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent, #4c8bf5);
+}
+.load-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 50px;
+}
+.load-bar {
+  height: 8px;
+  border-radius: 2px;
+  background: var(--accent, #4c8bf5);
+}
+.workload td,
+.portfolio-table td {
+  font-variant-numeric: tabular-nums;
+}
+.automation-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 8px 0;
+}
+.automation-preview {
+  flex-basis: 100%;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 4px 0;
+}
+.workload th,
+.workload td,
+.portfolio-table th,
+.portfolio-table td {
+  padding: 4px 10px;
+  text-align: left;
+}
+.capture-page textarea,
+.capture-page input:not([type="checkbox"]) {
+  width: 100%;
+  box-sizing: border-box;
+}

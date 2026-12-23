@@ -14,13 +14,15 @@ import { SettingsView } from "./views/SettingsView";
 import { TaskDrawer } from "./views/TaskDrawer";
 import { TodayView } from "./views/TodayView";
 import { FilterView, SmartListView } from "./views/SmartViews";
+import { CaptureView } from "./views/CaptureView";
 import { FormsView } from "./views/FormsView";
+import { PortfolioView } from "./views/OverviewView";
 import { ProgressView } from "./views/ProgressView";
 import { ReviewView } from "./views/ReviewView";
 import { ActivityView, NotificationBell } from "./views/PushViews";
 import { SharedView } from "./views/ShareViews";
 
-type Tab = "board" | "list" | "backlog" | "calendar" | "timeline" | "insights" | "notes" | "settings";
+type Tab = "overview" | "board" | "list" | "backlog" | "calendar" | "timeline" | "insights" | "notes" | "settings";
 export type Route =
   | { view: "today" }
   | { view: "upcoming" | "anytime" | "someday" | "logbook" }
@@ -34,11 +36,13 @@ export type Route =
   | { view: "review" }
   | { view: "shared" }
   | { view: "forms" }
+  | { view: "capture" }
+  | { view: "portfolio" }
   | { view: "settings" };
 
 /** Routes are real paths (/p/WEB/backlog, /notes/<id>); an open task is ?task=WEB-12. */
 function parse(path: string, search: string): Route {
-  const p = /^\/p\/([A-Za-z0-9]+)(?:\/(board|list|backlog|calendar|timeline|insights|notes|settings))?(?:\/([\w-]+))?/.exec(path);
+  const p = /^\/p\/([A-Za-z0-9]+)(?:\/(overview|board|list|backlog|calendar|timeline|insights|notes|settings))?(?:\/([\w-]+))?/.exec(path);
   if (p) return { view: "project", key: p[1].toUpperCase(), tab: p[2] as Tab | undefined, note: p[3] };
   const n = /^\/notes(?:\/([\w-]+))?/.exec(path);
   if (n) return { view: "notes", id: n[1] };
@@ -52,6 +56,8 @@ function parse(path: string, search: string): Route {
   if (path.startsWith("/review")) return { view: "review" };
   if (path.startsWith("/shared")) return { view: "shared" };
   if (path.startsWith("/forms")) return { view: "forms" };
+  if (path.startsWith("/portfolio")) return { view: "portfolio" };
+  if (path.startsWith("/share") || path.startsWith("/capture")) return { view: "capture" };
   if (path.startsWith("/settings")) return { view: "settings" };
   return { view: "today" };
 }
@@ -369,7 +375,9 @@ export function App({ signInError = "" }: { signInError?: string }) {
             <Icon name="listTask" /> Weekly review {reviewDue && <span className="nav-dot" aria-label="due" />}
           </button>
           {navButton({ view: "progress" }, "chart", "Progress", route.view === "progress")}
+          {navButton({ view: "portfolio" }, "board", "Portfolio", route.view === "portfolio")}
           {navButton({ view: "forms" }, "doc", "Forms", route.view === "forms")}
+          {navButton({ view: "capture" }, "mic", "Capture", route.view === "capture")}
           {me?.accounts && !me.service && navButton({ view: "shared" }, "users", "Shared with me", route.view === "shared")}
         </nav>
         <nav className="side-foot">
@@ -477,6 +485,8 @@ export function App({ signInError = "" }: { signInError?: string }) {
         {route.view === "review" && (
           <ReviewView api={api} onError={onError} openTask={openTask} openProject={(k) => go({ view: "project", key: k })} openProgress={() => go({ view: "progress" })} version={version} />
         )}
+        {route.view === "capture" && <CaptureView api={api} projects={projects} openTask={openTask} onError={onError} />}
+        {route.view === "portfolio" && <PortfolioView api={api} openProject={(k) => go({ view: "project", key: k, tab: "overview" })} onError={onError} />}
         {route.view === "forms" && <FormsView api={api} openTask={openTask} onError={onError} />}
         {route.view === "progress" && <ProgressView api={api} onError={onError} openProject={(k) => go({ view: "project", key: k })} />}
         {route.view === "activity" && <ActivityView api={api} projects={projects} openTask={openTask} onError={onError} version={version} />}

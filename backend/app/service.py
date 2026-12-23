@@ -273,7 +273,7 @@ class Tracker:
                 event = self.push.record(event)
         rules = getattr(self, "automations", None)
         if rules is not None and kind == "task" and action in ("created", "changed"):
-            rules.on_change(action, item, changes or [], extra or {}, by, client)
+            rules.on_change(action, item, changes or [], extra or {}, by, client, types)
         self.events.publish({
             "kind": kind, "type": action, "id": item.get("id"),
             "project": item.get("project_id") or (item.get("id") if kind == "project" else None),

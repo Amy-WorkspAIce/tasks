@@ -3,6 +3,7 @@ import { AutomationsSettings } from "./Automations";
 import { FromTemplate, TemplatesSettings } from "./Templates";
 import { CalendarView } from "./Calendar";
 import { FlowView } from "./FlowView";
+import { OverviewView } from "./OverviewView";
 import { TimelineView } from "./Timeline";
 import { ListView } from "./ListView";
 import { WatchButton } from "./PushViews";
@@ -17,7 +18,7 @@ import { NotesView } from "./NotesView";
 import { useFeature } from "@amy-workspaice/suite/theme";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
-type Tab = "board" | "list" | "backlog" | "calendar" | "timeline" | "insights" | "notes" | "settings";
+type Tab = "overview" | "board" | "list" | "backlog" | "calendar" | "timeline" | "insights" | "notes" | "settings";
 
 type Props = {
   api: Api;
@@ -105,6 +106,7 @@ export function ProjectView({ api, projectKey, tab: asked, noteId, go, onError, 
             </>
           ) : (
             <>
+              {tabLink("overview", "home", "Overview")}
               {tabLink("board", "board", "Board")}
               {tabLink("list", "listBullet", "List")}
               {tabLink("backlog", "listTask", "Backlog")}
@@ -190,6 +192,7 @@ export function ProjectView({ api, projectKey, tab: asked, noteId, go, onError, 
       {tab === "timeline" && (
         <TimelineView api={api} project={project} tasks={filtered} onError={onError} openTask={openTask} version={version} />
       )}
+      {tab === "overview" && !isList && <OverviewView api={api} project={project} openTask={openTask} onError={onError} />}
       {tab === "insights" && !isList && <FlowView api={api} project={project} onError={onError} />}
       {tab === "backlog" && <Backlog api={api} project={project} tasks={filtered} onError={onError} openTask={openTask} reload={load} />}
       {tab === "notes" && (

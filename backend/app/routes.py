@@ -3,10 +3,12 @@
 import asyncio
 import datetime as dt
 import json
+import re
 import time
 
+import httpx
 from amy_common.identity import SERVICE, use
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -783,6 +785,41 @@ class PushDates(BaseModel):
     dry_run: bool = False
 
 
+@router.get("/projects/{key}/overview")
+async def project_overview(request: Request, key: str) -> dict:
+    """A project's home: progress by epic, milestones, activity, status and workload."""
+    return _run(_t(request).overview.overview, key)
+
+
+class StatusUpdate(BaseModel):
+    status: str
+    body: str = Field(default="", max_length=10_000)
+
+
+@router.get("/projects/{key}/updates")
+async def project_updates(request: Request, key: str) -> list[dict]:
+    return _run(_t(request).overview.updates, key)
+
+
+@router.post("/projects/{key}/updates", status_code=201)
+async def post_project_update(request: Request, key: str, body: StatusUpdate) -> dict:
+    """Post a status update: on_track, at_risk or off_track, with a note."""
+    return _run(_t(request).overview.post_update, key, body.status, body.body, _by(request))
+
+
+@router.post("/projects/{key}/updates/draft")
+async def draft_project_update(request: Request, key: str) -> dict:
+    """Amy drafts a status update from the project's overview, for the person to post."""
+    o = _run(_t(request).overview.overview, key)
+    return await _assist(request, request.app.state.assistant.status_update, o)
+
+
+@router.get("/portfolio")
+async def portfolio(request: Request) -> list[dict]:
+    """Every project you can see with its progress, latest status and next milestone."""
+    return _run(_t(request).overview.portfolio)
+
+
 @router.get("/habits")
 async def habits(request: Request) -> list[dict]:
     """Your habits: streak, best streak and the last 12 weeks (AMY-103)."""
@@ -1467,6 +1504,66 @@ async def ai_triage(request: Request, body: AiTriage) -> dict:
               for p in t.organize.ordered(t.projects()) if p["key"].upper() != inbox]  # fmt: skip
     return {"suggestions": await _assist(request, request.app.state.assistant.triage, tasks,
                                          places)}  # fmt: skip
+class Capture(BaseModel):
+    title: str = Field(default="", max_length=500)
+    text: str = Field(default="", max_length=5000)
+    url: str = Field(default="", max_length=2000)
+
+
+@router.post("/capture", status_code=201)
+async def capture(request: Request, body: Capture) -> dict:
+    """Something shared from a phone, a bookmarklet or another app lands in your Inbox
+    (AMY-107): the title (or the text's first line), the rest as notes, the address as a link."""
+    t = _t(request)
+    text = body.text.strip()
+    url = body.url.strip()
+    if not url and re.fullmatch(r"https?://\S+", text):
+        url, text = text, ""
+    title = body.title.strip() or (text.splitlines()[0] if text else "") or url
+    if not title:
+        raise HTTPException(400, "Nothing to add: share some text or a link.")
+    rest = text if body.title.strip() else "\n".join(text.splitlines()[1:])
+    fields: dict = {"title": title[:300], "description": rest.strip()[:50_000]}
+    if url.lower().startswith(("http://", "https://")):
+        fields["links"] = [url]
+    return _run(t.create_task, t.default_project(), fields, _by(request), "capture")
+
+
+class BrainDump(BaseModel):
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+@router.post("/ai/brain-dump")
+async def ai_brain_dump(request: Request, body: BrainDump) -> dict:
+    """Suggested tasks from a ramble, for the person to review before adding (AMY-107)."""
+    places = [p["key"] for p in _t(request).projects()]
+    found = await _assist(request, request.app.state.assistant.brain_dump, body.text,
+                          dt.date.today(), places)  # fmt: skip
+    return {"tasks": found}
+
+
+@router.post("/transcribe")
+async def transcribe(request: Request, file: UploadFile = File(...)) -> dict:
+    """Speech to text through the AI Platform, for dictating tasks and brain dumps."""
+    s = request.app.state.settings
+    if not s.ai_url:
+        raise HTTPException(400, "Dictation needs the AI Platform; install it from the hub.")
+    audio = await file.read((25 << 20) + 1)
+    if len(audio) > 25 << 20:
+        raise HTTPException(413, "That recording is too long (25 MB at most).")
+    files = {"file": (file.filename or "speech.webm", audio, file.content_type or "audio/webm")}
+    try:
+        resp = await request.app.state.http.post(
+            f"{s.ai_url.rstrip('/')}/v1/audio/transcriptions", files=files,
+            data={"model": "auto"}, headers={"Authorization": f"Bearer {s.ai_key or ''}"},
+            timeout=120)  # fmt: skip
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            502, f"Couldn't reach the AI Platform: {exc.__class__.__name__}"
+        ) from exc
+    if resp.status_code >= 400:
+        raise HTTPException(502, f"The AI Platform couldn't transcribe it: {resp.text[:200]}")
+    return {"text": (resp.json().get("text") or "").strip()}
 
 
 @router.post("/ai/note-tasks")
@@ -2157,6 +2254,18 @@ class AutomationIn(BaseModel):
 
 def _rules(request: Request):
     return _t(request).automations
+
+
+@router.get("/automation-presets")
+async def automation_presets(request: Request, project: str | None = None) -> list[dict]:
+    """Rules to start from (AMY-165); with a project, only those that fit it."""
+    return _run(_rules(request).presets, project)
+
+
+@router.post("/automations/{aid}/run")
+async def run_automation_now(request: Request, aid: str, dry_run: bool = False) -> dict:
+    """Run a rule on the tasks that already match it; dry_run only counts them."""
+    return _run(_rules(request).run_now, aid, dry_run)
 
 
 @router.get("/projects/{key}/automations")

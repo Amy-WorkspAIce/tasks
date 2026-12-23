@@ -339,6 +339,9 @@ def tools(tracker: Tracker) -> list[McpTool]:
     async def create_automation(args: dict) -> str:
         body = {k: args[k] for k in ("name", "trigger", "conditions", "actions") if k in args}
         r = run(tracker.automations.create, str(args.get("project") or ""), body, "amy")
+        if args.get("run_now"):
+            done = run(tracker.automations.run_now, r["id"])
+            return f'Created automation "{r["name"]}" (id {r["id"]}) and ran it on {done["count"]} task(s).'
         return f'Created automation "{r["name"]}" (id {r["id"]}).'
 
     async def update_project(args: dict) -> str:
@@ -673,6 +676,45 @@ def tools(tracker: Tracker) -> list[McpTool]:
         slipped = run(timeline.slipped_line, tracker, data["project"]["key"])
         if slipped:
             out.append(slipped)
+        return "\n".join(out)
+
+    async def project_overview(args: dict) -> str:
+        o = run(tracker.overview.overview, str(args.get("project") or ""))
+        c = o["counts"]
+        lines = [f"{o['project']['key']} {o['project']['name']}: {c['done']}/{c['total']} done, "
+                 f"{c['open']} open, {c['overdue']} overdue, {c['blocked']} blocked, "
+                 f"{c['unassigned']} unassigned."]  # fmt: skip
+        if o["status"]:
+            s = o["status"]
+            lines.append(f"Last status: {s['status'].replace('_', ' ')} by {s['author']}.")
+        for e in o["epics"][:20]:
+            lines.append(f"Epic {e['key']} {e['title']}: {e['done']}/{e['total']}"
+                         + (" (late)" if e["late"] else ""))  # fmt: skip
+        for m in [m for m in o["milestones"] if not m["done"]][:10]:
+            lines.append(f"Milestone {m['key']} {m['title']} due {m['due'] or '?'}"
+                         + (" (late)" if m["late"] else ""))  # fmt: skip
+        w = o["workload"]
+        for r in w["people"][:15]:
+            lines.append(f"{r['who'] or 'Unassigned'}: {r['open']} open, {r['overdue']} overdue, "
+                         f"by week {'/'.join(map(str, r['weeks']))}, {r['undated']} undated")  # fmt: skip
+        return "\n".join(lines)
+
+    async def post_status_update(args: dict) -> str:
+        u = run(tracker.overview.post_update, str(args.get("project") or ""),
+                str(args.get("status") or ""), str(args.get("body") or ""), "amy")  # fmt: skip
+        return f"Posted: {u['status'].replace('_', ' ')}."
+
+    async def portfolio(args: dict) -> str:
+        rows = run(tracker.overview.portfolio)
+        if not rows:
+            return "No projects."
+        out = []
+        for r in rows:
+            s = (r["status"] or "no status").replace("_", " ")
+            nxt = r["next_milestone"]
+            out.append(f"{r['key']} {r['name']}: {r['done']}/{r['total']} done, {r['overdue']} "
+                       f"overdue, {r['blocked']} blocked, {s}"
+                       + (f", next milestone {nxt['title']} {nxt['due']}" if nxt else ""))  # fmt: skip
         return "\n".join(out)
 
     async def habits(args: dict) -> str:
@@ -1362,10 +1404,15 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 "and admins). Automations never trigger each other.", create_automation,
                 {"project": PROJECT, "name": {"type": "string", "description": "Optional"},
                  "trigger": {"type": "object", "description": "{on: status|created|completed|"
-                             "overdue, status: <name> (for status), from_form: true (only "
-                             "tasks from a form)}"},
+                             "overdue|due_soon|assigned|unassigned|commented|labeled|"
+                             "subtasks_done, status: <name> (for status), from_form: true (only "
+                             "tasks from a form), days: N (due_soon), to: <name> (assigned), "
+                             "label: <label> (labeled); subtasks_done runs on the parent}"},
                  "conditions": {"type": "object", "description": "Optional: {label, type, "
-                                "priority, title_has}"},
+                                "priority, title_has, assignee ('' = nobody), field: <custom "
+                                "field name>, field_value}"},
+                 "run_now": {"type": "boolean", "description": "Also run it on tasks that "
+                             "already match"},
                  "actions": {"type": "array", "items": {"type": "object"}, "description":
                              "1-5 of {do: assign|label|move|priority|comment|follow_up, value}; "
                              "assign 'me' means whoever made the rule, follow_up value is the "
@@ -1427,6 +1474,17 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 "move the open tasks it blocks (and theirs, down the chain) just far enough to "
                 "start the day after it ends, keeping their length. dry_run only lists the moves.",
                 push_dependents, {"task": TASK, "dry_run": {"type": "boolean"}}, ["task"]),
+        McpTool("project_overview", "Project overview", "A project's home: progress, epics, "
+                "milestones, the latest status and open work per person by week.",
+                project_overview, {"project": PROJECT}, ["project"], read_only=True),
+        McpTool("post_status_update", "Post a project status update", "Post on_track, at_risk "
+                "or off_track with a short Markdown note. Check project_overview first and "
+                "confirm the wording with the person before posting.", post_status_update,
+                {"project": PROJECT, "status": {"type": "string",
+                 "enum": ["on_track", "at_risk", "off_track"]}, "body": {"type": "string"}},
+                ["project", "status"]),  # fmt: skip
+        McpTool("portfolio", "Portfolio", "Every project with its progress, overdue and blocked "
+                "counts, latest status and next milestone.", portfolio, read_only=True),
         McpTool("habits", "Habits and streaks", "The person's habits (repeating tasks kept as "
                 "habits): current and best streak, done, skipped and missed, and the next one.",
                 habits, read_only=True),

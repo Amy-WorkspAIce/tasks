@@ -185,6 +185,64 @@ class Assistant:
         )
         return reply.strip()
 
+    async def status_update(self, o: dict) -> dict:
+        """A draft status update for a project from its overview (AMY-110)."""
+        c = o["counts"]
+        epics = "; ".join(f"{e['key']} {e['title']} {e['done']}/{e['total']}"
+                          + (" LATE" if e["late"] else "") for e in o["epics"][:15])  # fmt: skip
+        miles = "; ".join(f"{m['title']} due {m['due']}" + (" LATE" if m["late"] else "")
+                          for m in o["milestones"] if not m["done"])[:1500]  # fmt: skip
+        recent = "; ".join(f"{r['key']} {r['field']} → {r['new']}" for r in o["recent"][:10])
+        reply = await self.ask(
+            f"Write a short status update for the project {o['project']['name']}. Facts: "
+            f"{c['done']} of {c['total']} tasks done, {c['open']} open, {c['overdue']} overdue, "
+            f"{c['blocked']} blocked. Epics: {epics or 'none'}. Open milestones: "
+            f"{miles or 'none'}. Recent changes: {recent or 'none'}.\n"
+            "Pick on_track, at_risk or off_track from the facts (late milestones or many "
+            "overdue/blocked tasks mean at risk or off track). Write 3-6 plain sentences in "
+            "Markdown: what moved, what's at risk, what's next. Don't invent facts.\n"
+            'Answer as JSON: {"status": "on_track", "body": "..."}',
+            max_tokens=800,
+        )
+        got = _json(reply, dict)
+        status = (
+            got.get("status")
+            if got.get("status") in ("on_track", "at_risk", "off_track")
+            else "on_track"
+        )
+        return {"status": status, "body": str(got.get("body") or "").strip()[:5000]}
+
+    async def brain_dump(self, text: str, today: dt.date, places: list[str]) -> list[dict]:
+        """A ramble (typed or said) as suggested tasks for review (AMY-107)."""
+        where = ", ".join(places[:40]) or "none"
+        reply = await self.ask(
+            f"Today is {today.isoformat()} ({today:%A}). Someone dumped what's on their mind. "
+            "Turn every distinct thing they need or want to do into a task. For each: a short "
+            "imperative title, a due date (YYYY-MM-DD) only if they say when, priority "
+            "(urgent/high/medium/low/none) only if it's clear, and the list or project it "
+            f"belongs in, picked only from these keys if one clearly fits: {where}. Leave out "
+            "feelings, facts and things already done.\n\n"
+            f"{text[:12000]}\n\n"
+            'Answer as JSON: [{"title": "...", "due": null, "priority": "none", "project": null}]',
+            max_tokens=1500,
+        )
+        keys = {p.upper() for p in places}
+        out = []
+        for x in _json(reply, list)[:40]:
+            if not isinstance(x, dict) or not str(x.get("title") or "").strip():
+                continue
+            item = {"title": str(x["title"]).strip()[:300]}
+            due = str(x.get("due") or "")
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", due):
+                item["due"] = due
+            if x.get("priority") in ("urgent", "high", "medium", "low"):
+                item["priority"] = x["priority"]
+            proj = str(x.get("project") or "").upper()
+            if proj in keys:
+                item["project"] = proj
+            out.append(item)
+        return out
+
     async def note_tasks(self, note: dict, today: dt.date) -> list[dict]:
         reply = await self.ask(
             f"Today is {today.isoformat()}. Pull the action items out of this note as tasks. "

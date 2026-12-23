@@ -125,12 +125,25 @@ export class Api {
   createAutomation = (key: string, body: AutomationInput) => this.send<Automation>("POST", `/api/projects/${key}/automations`, body);
   updateAutomation = (id: string, body: Partial<AutomationInput>) => this.send<Automation>("PATCH", `/api/automations/${id}`, body);
   deleteAutomation = (id: string) => this.send<void>("DELETE", `/api/automations/${id}`);
+  automationPresets = (key: string) => this.request<AutomationPreset[]>(`/api/automation-presets?project=${encodeURIComponent(key)}`);
+  runAutomation = (id: string, dryRun: boolean) => this.send<{ count: number; keys: string[]; ran: boolean }>("POST", `/api/automations/${id}/run${dryRun ? "?dry_run=true" : ""}`);
   automationRuns = (id: string) => this.request<AutomationRun[]>(`/api/automations/${id}/runs`);
   createTemplate = (key: string, body: Partial<Template>) => this.send<Template>("POST", `/api/projects/${key}/templates`, body);
   updateTemplate = (id: string, body: Partial<Template> & { new_link?: boolean }) => this.send<Template>("PATCH", `/api/templates/${id}`, body);
   deleteTemplate = (id: string) => this.send<void>("DELETE", `/api/templates/${id}`);
   taskFromTemplate = (id: string, fields: Partial<Task> = {}) => this.send<Task>("POST", `/api/templates/${id}/tasks`, { fields });
   forms = () => this.request<FormSummary[]>("/api/forms");
+  overview = (key: string) => this.request<ProjectOverview>(`/api/projects/${key}/overview`);
+  postUpdate = (key: string, status: StatusKind, body: string) => this.send<unknown>("POST", `/api/projects/${key}/updates`, { status, body });
+  draftUpdate = (key: string) => this.send<{ status: StatusKind; body: string }>("POST", `/api/projects/${key}/updates/draft`);
+  portfolio = () => this.request<PortfolioRow[]>("/api/portfolio");
+  capture = (body: { title?: string; text?: string; url?: string }) => this.send<Task>("POST", "/api/capture", body);
+  brainDump = (text: string) => this.send<{ tasks: { title: string; due?: string; priority?: string; project?: string }[] }>("POST", "/api/ai/brain-dump", { text });
+  transcribe = async (audio: Blob) => {
+    const form = new FormData();
+    form.append("file", audio, "speech.webm");
+    return (await (await this.raw("/api/transcribe", { method: "POST", body: form })).json()) as { text: string };
+  };
   habits = () => this.request<Habit[]>("/api/habits");
   skipHabit = (key: string) => this.send<Habit>("POST", `/api/tasks/${key}/skip`);
   myNotify = () => this.request<NotifyPrefs>("/api/me/notify");
@@ -578,6 +591,29 @@ export type ShareRole = "viewer" | "editor";
 export type ShareType = "project" | "task" | "note";
 export type Share = { username: string; role: ShareRole; created_at: number; created_by: string };
 export type ShareInfo = { owner: string | null; role: Role | null; can_share: boolean; shares: Share[] };
+export type StatusKind = "on_track" | "at_risk" | "off_track";
+export type ProjectOverview = {
+  project: { key: string; name: string; description?: string };
+  counts: { open: number; done: number; total: number; overdue: number; blocked: number; unassigned: number };
+  epics: { key: string; title: string; done: number; total: number; closed: boolean; due: string | null; late: boolean }[];
+  milestones: { key: string; title: string; due: string | null; done: boolean; late: boolean }[];
+  recent: { key: string; title: string; author: string; field: string; old: string | null; new: string | null; at: number }[];
+  status: { status: StatusKind; body: string; author: string; created_at: number } | null;
+  workload: { weeks: string[]; people: { who: string; overdue: number; later: number; undated: number; weeks: number[]; estimate: number; open: number }[] };
+};
+export type PortfolioRow = {
+  key: string;
+  name: string;
+  owner: string | null;
+  done: number;
+  total: number;
+  overdue: number;
+  blocked: number;
+  status: StatusKind | null;
+  status_at: number | null;
+  next_milestone: { key: string; title: string; due: string } | null;
+};
+
 export type Habit = { key: string; title: string; streak: number; best: number; done: number; skipped: number; missed: number; due: string | null; late: boolean; history: Record<string, "done" | "skipped" | "missed"> };
 
 export type Reminder = { at: string } | { before: number; of: "due" | "start" };
@@ -650,13 +686,21 @@ export type Sprint = {
 };
 
 /** A project's "when this, then that" rule (AMY-111). */
-export type AutomationTrigger = { on: "status" | "created" | "completed" | "overdue"; status?: string; from_form?: boolean };
+export type AutomationTrigger = {
+  on: "status" | "created" | "completed" | "overdue" | "due_soon" | "assigned" | "unassigned" | "commented" | "labeled" | "subtasks_done";
+  status?: string;
+  from_form?: boolean;
+  days?: number;
+  to?: string;
+  label?: string;
+};
+export type AutomationPreset = { id: string; name: string; trigger: AutomationTrigger; conditions?: AutomationInput["conditions"]; actions: AutomationAction[] };
 export type AutomationAction = { do: "assign" | "label" | "move" | "priority" | "comment" | "follow_up"; value: string };
 export type AutomationInput = {
   name?: string;
   enabled?: boolean;
   trigger: AutomationTrigger;
-  conditions?: { label?: string; type?: TaskType; priority?: Priority; title_has?: string };
+  conditions?: { label?: string; type?: TaskType; priority?: Priority; title_has?: string; assignee?: string; field?: string; field_value?: string };
   actions: AutomationAction[];
 };
 export type Automation = AutomationInput & { id: string; name: string; enabled: boolean; runs: number; last_run_at: number | null; created_by: string };

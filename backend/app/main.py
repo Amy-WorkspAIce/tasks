@@ -29,6 +29,7 @@ from app.habits import Habits
 from app.jira_import import Importer
 from app.notify import Notifier, NotifyError
 from app.organize import Organize
+from app.overview import Overview
 from app.planner import Planner
 from app.push import Push
 from app.review import Review
@@ -80,6 +81,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
                                         lambda: app.state.http, allow)  # fmt: skip
     app.state.tracker.review = Review(app.state.tracker.db, app.state.tracker)
     app.state.tracker.habits = Habits(app.state.tracker)
+    app.state.tracker.overview = Overview(app.state.tracker.db, app.state.tracker)
     app.state.github = GitHub(settings.data_dir, app.state.http, settings.github_token)
     app.state.tracker.attachments = Attachments(
         app.state.tracker.db, settings.data_dir / "attachments", settings.max_upload_mb << 20
