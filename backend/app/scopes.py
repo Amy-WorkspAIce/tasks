@@ -51,6 +51,7 @@ SCOPES = ScopeMap(
         ("POST /api/projects/*/baselines", "tasks:write"),
         ("GET /api/planner*", "tasks:read"),
         ("* /api/planner*", "tasks:write"),
+        ("GET /api/me/calendar-items", "tasks:read"),
         ("* /api/me/calendar-feed", NEVER),
         ("GET /api/me/calendars", "tasks:read"),
         ("* /api/me/calendars*", "tasks:write"),

@@ -399,6 +399,7 @@ only what they own or what was shared with them; the key sees everything:
 | POST | `/api/planner/suggest?day=`, `/api/planner/accept` | A suggested plan `{blocks, left_over}` (nothing saved); save `{day, blocks}`. |
 | GET/PUT | `/api/me/planner` | Your working hours `{work_start, work_end}` and `estimate_hours`. |
 | GET/POST | `/api/me/calendars` | Your ICS calendars; add `{url, name?, color?}`. `PATCH`/`DELETE /api/me/calendars/{id}`; `POST .../{id}/refresh`. |
+| GET | `/api/me/calendar-items?start=&end=&show=assigned,watching,projects` | Your Tasks for a calendar, live: dated tasks `{key, title, start, end, status, done, overdue, blocked, progress, milestone, why, path}` and your time blocks. Calendar reads it for each person with Tasks' key and `X-Amy-As: <username>` (an app key narrowed to one person); Home's My day can too. |
 | GET/POST/DELETE | `/api/me/calendar-feed` | Your private feed address; make a new one; turn it off. Sign-in only (no API keys). |
 | GET | `/api/public/calendar/{token}.ics` | The feed itself, no sign-in: dated tasks and time blocks as iCalendar. |
 | GET | `/api/review`, `/api/review/summary` | This week's review `{week, steps, progress, report, prefs, due}`; the one-line summary and whether it's due. |

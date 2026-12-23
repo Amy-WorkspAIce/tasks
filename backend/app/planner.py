@@ -34,8 +34,10 @@ import httpx
 import icalendar
 import recurring_ical_events
 
+from app.access import current
 from app.db import Database, new_id
 from app.service import Tracker, TrackerError
+from app.smart import _status_cat
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS time_blocks (
@@ -74,6 +76,7 @@ FRESH_SECONDS = 15 * 60
 MAX_SOURCES = 10
 STEP = 15
 DEFAULT_MINUTES = 30
+CALENDAR_SHOW = ("assigned", "watching", "projects")
 PREFS = "planner:{user}"
 DEFAULT_PREFS = {"work_start": 9 * 60, "work_end": 17 * 60, "estimate_hours": False}
 COLORS = ("", "magenta", "cyan", "violet", "amber", "green", "red")
@@ -617,21 +620,19 @@ class Planner:
             (today - dt.timedelta(days=30)).isoformat(),
             (today + dt.timedelta(days=180)).isoformat(),
         )
-        smart = self.t.smart
-        ctx = smart._ctx()
-        for t in smart._pool(ctx):
-            if not smart._yours(t, ctx, "me") or not t.get("due") or not first <= t["due"] <= last:
+        for t in self.calendar_items(first, last)["items"]:
+            if t["done"] or t["starts_only"] or not first <= t["end"] <= last:
                 continue
             ev = icalendar.Event()
             ev.add("uid", f"task-{t['id']}@amy-tasks")
             ev.add("summary", t["title"])
-            day = dt.date.fromisoformat(t["due"])
+            day = dt.date.fromisoformat(t["end"])
             ev.add("dtstart", day)
             ev.add("dtend", day + dt.timedelta(days=1))
             ev.add("dtstamp", stamp)
             if base:
                 ev.add("url", f"{base}/?task={t['key']}")
-            ev.add("description", f"{t['key']} in {t.get('project_name') or ''}".strip())
+            ev.add("description", f"{t['key']} in {t['project']}".strip())
             cal.add_component(ev)
         week_ago = (today - dt.timedelta(days=7)).isoformat()
         for b in self.blocks(week_ago, last, username):
@@ -648,9 +649,97 @@ class Planner:
             cal.add_component(ev)
         return cal.to_ical().decode()
 
+    def calendar_items(self, first: str, last: str, show: list[str] | None = None) -> dict:
+        """The person's Tasks as calendar items for ``[first, last]`` (dates), read live by the
+        Calendar app and Home, never copied: dated tasks with their progress, and time blocks.
+        ``show``: ``assigned`` (yours, and everything in your lists), ``watching`` (tasks and
+        projects you watch) and ``projects`` (every dated task in projects you can see)."""
+        try:
+            a, b = dt.date.fromisoformat(first), dt.date.fromisoformat(last)
+        except (TypeError, ValueError) as exc:
+            raise TrackerError("start and end are dates (YYYY-MM-DD).") from exc
+        if b < a or (b - a).days > 400:
+            raise TrackerError("Ask for at most 400 days, end on or after start.")
+        want = {s for s in (show or ["assigned"]) if s in CALENDAR_SHOW} or {"assigned"}
+        smart = self.t.smart
+        ctx = smart._ctx()
+        today = ctx.today.isoformat()
+        me = self.t.me()
+        service = current().service
+        watched: set[str] = set()
+        if "watching" in want:
+            for w in self.t.db.rows(
+                "SELECT target_type, target_id FROM watches WHERE lower(watcher) IN (?, 'me')",
+                (me.lower(),),
+            ):
+                watched.add(f"{w['target_type']}:{w['target_id']}")
+        picked = []
+        for t in smart._pool(ctx, None):
+            begin, due = t.get("start"), t.get("due")
+            if not begin and not due:
+                continue
+            lo, hi = begin or due, due or begin
+            if hi < lo:
+                lo = hi
+            if hi < first or lo > last:
+                continue
+            p = ctx.projects.get(t["project_id"]) or {}
+            yours = smart._yours(t, ctx, "me")
+            if (
+                yours
+                and p.get("kind") == "list"
+                and service
+                and p.get("owner")
+                and not _same(p["owner"], me)
+            ):
+                yours = (t.get("assignee") or "").lower() in ("me", me.lower())
+            why = (
+                "assigned" if yours and "assigned" in want
+                else "watching" if {f"task:{t['id']}", f"project:{t['project_id']}"} & watched
+                else "projects" if "projects" in want and p.get("kind") != "list"
+                else None
+            )  # fmt: skip
+            if why:
+                picked.append((t, lo, hi, why))
+        ids = [t["id"] for t, *_ in picked]
+        progress: dict[str, dict] = {}
+        for i in range(0, len(ids), 500):
+            part = ids[i : i + 500]
+            marks = ",".join("?" * len(part))
+            sql = (
+                "SELECT parent_id, count(*) AS total, sum(done_at IS NOT NULL) AS done FROM tasks "  # noqa: S608
+                f"WHERE parent_id IN ({marks}) AND deleted_at IS NULL GROUP BY parent_id"
+            )
+            for r in self.t.db.rows(sql, part):
+                progress[r["parent_id"]] = {"done": r["done"] or 0, "total": r["total"]}
+        items = []
+        for t, lo, hi, why in picked:
+            done = bool(t.get("done_at"))
+            items.append({
+                "id": t["id"], "key": t["key"], "title": t["title"],
+                "type": t.get("type") or "task",
+                "project": t.get("project_name") or "", "project_key": t.get("project_key") or "",
+                "list": t.get("project_kind") == "list", "start": lo, "end": hi,
+                "starts_only": not t.get("due"), "status": _status_cat(t, ctx) or t["status"],
+                "done": done, "overdue": bool(not done and t.get("due") and t["due"] < today),
+                "blocked": bool(t.get("blocked")) and not done, "assignee": t.get("assignee"),
+                "progress": progress.get(t["id"]), "milestone": t.get("type") == "milestone",
+                "why": why, "path": f"/?task={t['key']}",
+            })  # fmt: skip
+        blocks = [
+            b | {"path": f"/?task={b['task']}" if b["task"] else "/?view=today"}
+            for b in self.blocks(first, last)
+        ]
+        return {"start": first, "end": last, "show": sorted(want), "items": items,
+                "blocks": blocks}  # fmt: skip
+
     def summary(self, day: str) -> dict:
         """Today's blocks (no events: those need a fetch) for digests and tools."""
         return {"day": day, "blocks": self.blocks(day)}
+
+
+def _same(a: str | None, b: str | None) -> bool:
+    return bool(a and b and a.lower() == b.lower())
 
 
 def _calendar_name(text: str) -> str:

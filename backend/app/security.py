@@ -4,6 +4,10 @@ On first start, if no ``AMY_API_KEY`` is configured, a key is generated, stored 
 ``<data_dir>/secrets/api_key`` and printed once to the logs. Every request to ``/api``
 must send it as ``Authorization: Bearer <key>``, or a session token from signing in through
 the hub (see app.access).
+
+With the main key, an app on the suite network (Calendar, which shows each person's Tasks) may
+add ``X-Amy-As: <username>`` to work as that person: the key already reaches everything, so
+this only narrows it to what they could see.
 """
 
 import logging
@@ -14,13 +18,15 @@ from pathlib import Path
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.access import Actor, use
+from app.access import USERNAME, Actor, use
 from app.config import Settings
 from app.scopes import SCOPES
 
 log = logging.getLogger(__name__)
 
 _bearer = HTTPBearer(auto_error=False)
+
+AS_HEADER = "X-Amy-As"
 
 
 def load_or_create_api_key(settings: Settings) -> str:
@@ -64,8 +70,23 @@ async def require_api_key(
             detail="Missing or invalid API key, or your sign-in expired: open Tasks from the hub.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    acting = request.headers.get(AS_HEADER, "").strip()
+    if acting and actor.service:
+        actor = _acting(request, acting, actor)
     request.state.actor = actor
     request.state.scopes = actor.scopes
     SCOPES.check(request)
     use(actor)
     return actor
+
+
+def _acting(request: Request, username: str, service: Actor) -> Actor:
+    """The person the main key works as. The install's owner is the service itself; anyone
+    else is who Tasks knows them as, or a member who has never opened Tasks."""
+    if not USERNAME.match(username):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Bad {AS_HEADER} username")
+    access = request.app.state.access
+    owner = access.owner()
+    if not owner or owner.lower() == username.lower():
+        return service
+    return access.id.user(username) or Actor(username, "member")

@@ -2163,6 +2163,13 @@ async def delete_calendar(request: Request, cid: str) -> Response:
     return Response(status_code=204)
 
 
+@router.get("/me/calendar-items")
+async def calendar_items(request: Request, start: str, end: str, show: str = "assigned") -> dict:
+    """Your Tasks for a calendar, live: dated tasks with their progress and your time blocks.
+    The Calendar app reads this for each person (with Tasks' key and ``X-Amy-As``)."""
+    return _run(_planner(request).calendar_items, start, end, show.split(","))
+
+
 @router.get("/me/calendar-feed")
 async def calendar_feed(request: Request) -> dict:
     return _planner(request).feed()
