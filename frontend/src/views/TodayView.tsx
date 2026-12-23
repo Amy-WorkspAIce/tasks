@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { announce } from "../announce";
 import { type Api, type Project, type Task, type TodayGroup } from "../api";
 import { Markdown, QuickAdd, statusOf, TaskRow } from "../components";
 import { useDrag, type DropTarget } from "@amy-workspaice/suite/drag";
@@ -74,6 +75,15 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
     try {
       await api.completeTask(t.key, done);
       setPlanVersion((v) => v + 1);
+      announce(`${done ? "Completed" : "Reopened"} "${t.title}"`, async () => {
+        await api.completeTask(t.key, !done);
+        setDoneNow((s) => {
+          const n = new Set(s);
+          if (done) n.delete(t.id);
+          else n.add(t.id);
+          return n;
+        });
+      });
     } catch (e) {
       onError(e);
       void load();

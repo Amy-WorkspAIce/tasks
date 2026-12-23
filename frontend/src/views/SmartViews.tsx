@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { announce } from "../announce";
 import { FILTER_COLORS, FILTER_GROUPS, FILTER_SORTS, localToday, type Api, type FilterGroup, type FilterSort, type FindResult, type Project, type SavedFilter, type SmartView, type Task, type UpcomingItem } from "../api";
 import { statusOf, TaskRow } from "../components";
 import { useDrag } from "@amy-workspaice/suite/drag";
@@ -39,6 +40,11 @@ function useRows(api: Api, projects: Project[], onError: (e: unknown) => void, r
     setDoneNow((m) => new Map(m).set(t.id, done));
     try {
       await api.completeTask(t.key, done);
+      announce(`${done ? "Completed" : "Reopened"} "${t.title}"`, async () => {
+        await api.completeTask(t.key, !done);
+        setDoneNow((m) => new Map(m).set(t.id, !done));
+        reload();
+      });
     } catch (e) {
       onError(e);
     }

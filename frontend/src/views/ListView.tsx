@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isMe, person, type Api, type Project, type Task } from "../api";
+import { isMe, person, type Api, type Project, type Section, type Task } from "../api";
+import { announce } from "../announce";
 import { Assignee, Due, Marks, PriorityMark, QuickAdd, TypeMark, shareLink, taskLink } from "../components";
 import { useDrag, type DropTarget } from "@amy-workspaice/suite/drag";
 import { Icon } from "@amy-workspaice/suite/icons";
@@ -17,6 +18,7 @@ type Over = { key: string; at: "before" | "after" | "into" };
 type Spot = { parent?: string | null; after?: string | null; before?: string | null; last?: boolean };
 
 const foldKey = (project: string) => `amy.tasks.listFolded.${project}`;
+const shutKey = (project: string) => `amy.tasks.sectionsShut.${project}`;
 
 /** A to-do list of a project (AMY-91): checkboxes, add as you type, edit titles in place, drag to
  * reorder, subtasks under their parent, and finished tasks folded at the bottom. */
@@ -38,6 +40,21 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
   const [note, setNote] = useState("");
   const [menu, setMenu] = useState<string | null>(null);
   const isList = project.kind === "list";
+  const [sections, setSections] = useState<Section[]>([]);
+  const [shutSecs, setShutSecs] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(shutKey(project.key)) ?? "[]"));
+    } catch {
+      return new Set();
+    }
+  });
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [newSection, setNewSection] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const [secMenu, setSecMenu] = useState<string | null>(null);
+  useEffect(() => {
+    api.sections(project.key).then(setSections).catch(() => setSections([]));
+  }, [api, project.key, tasks]);
   const byOther = (who: string | undefined | null) => !!who && who !== "you" && !isMe(who);
   useEffect(() => setLocal(tasks), [tasks]);
   useEffect(() => {
@@ -73,7 +90,10 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
     return { top, children };
   }, [local]);
   const parentOf = (t: Task) => (t.parent_id && local.some((x) => x.id === t.parent_id) ? t.parent_id : null);
-  const open = top.filter((t) => !isDone(t));
+  const live = sections.filter((x) => !x.archived_at);
+  const archivedIds = new Set(sections.filter((x) => x.archived_at).map((x) => x.id));
+  const secOf = (t: Task) => (t.section_id && sections.some((x) => x.id === t.section_id) ? t.section_id : null);
+  const open = top.filter((t) => !isDone(t) && !archivedIds.has(secOf(t) ?? ""));
   const done = top.filter(isDone);
 
   function siblings(t: Task): Task[] {
@@ -146,11 +166,41 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
   }
 
   function toggle(t: Task) {
-    const target = isDone(t)
+    const was = isDone(t);
+    const target = was
       ? (project.statuses.find((s) => s.category === "todo") ?? project.statuses[0])
       : project.statuses.find((s) => s.category === "done");
     if (target) setLocal((ts) => ts.map((x) => (x.id === t.id ? { ...x, status: target.id } : x)));
-    void act(() => api.completeTask(t.key, !isDone(t)));
+    void act(async () => {
+      await api.completeTask(t.key, !was);
+      announce(`${was ? "Reopened" : "Completed"} "${t.title}"`, () => api.completeTask(t.key, was));
+    });
+  }
+
+  function shutSection(id: string) {
+    setShutSecs((f) => {
+      const next = new Set(f);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      localStorage.setItem(shutKey(project.key), JSON.stringify([...next]));
+      return next;
+    });
+  }
+
+  async function sectionAct(f: () => Promise<unknown>) {
+    try {
+      await f();
+      setSections(await api.sections(project.key));
+    } catch (e) {
+      onError(e);
+    }
+    await reload();
+  }
+
+  /** Into a section (last there), or out of one with null (AMY-92). */
+  function intoSection(t: Task, section: string | null) {
+    setLocal((ts) => ts.map((x) => (x.id === t.id ? { ...x, section_id: section, parent_id: null, rank: Math.max(0, ...ts.map((y) => y.rank)) + 1 } : x)));
+    void act(() => api.reorderTask(t.key, null, true, { section, parent: null }));
   }
 
   function rename(t: Task, title: string) {
@@ -183,6 +233,7 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
   }
 
   function spot(key: string, target: DropTarget | null): Over | null {
+    if (target?.id.startsWith("section:")) return { key: target.id, at: "into" };
     const moving = local.find((t) => t.key === key);
     const there = target && local.find((t) => t.key === target.id);
     if (!moving || !there || there.id === moving.id || within(there, moving)) return null;
@@ -200,9 +251,17 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
       setOver(null);
       const s = spot(key, target);
       const moving = local.find((t) => t.key === key);
+      if (moving && s?.key.startsWith("section:")) return intoSection(moving, s.key.slice(8) || null);
       const there = s && local.find((t) => t.key === s.key);
       if (!moving || !there || !s) return;
       if (s.at === "into") return move(moving, { parent: there.key, last: true });
+      if (secOf(there) !== secOf(moving)) {
+        const p = parentOf(there);
+        const parentKey = p ? local.find((x) => x.id === p)!.key : null;
+        setLocal((ts) => ts.map((x) => (x.id === moving.id ? { ...x, section_id: secOf(there), parent_id: p, rank: there.rank + (s.at === "after" ? 0.001 : -0.001) } : x)));
+        void act(() => api.reorderTask(moving.key, s.at === "after" ? there.key : null, false, { before: s.at === "before" ? there.key : null, section: secOf(there), parent: parentKey }));
+        return;
+      }
       if (parentOf(there) !== parentOf(moving)) {
         const p = parentOf(there);
         return move(moving, { parent: p ? local.find((x) => x.id === p)!.key : null, ...(s.at === "after" ? { after: there.key } : { before: there.key }) });
@@ -225,6 +284,9 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
     return (
       <li key={t.id} className="list-item">
         <div
+          data-task-key={t.key}
+          data-task-id={t.id}
+          data-task-done={finished ? "1" : "0"}
           className={`list-row ${finished ? "done" : ""} ${mark} ${drag.dragging === t.key ? "dragging" : ""}`}
           style={{ paddingLeft: `calc(var(--space-2) + ${depth * 28}px)` }}
           data-drop={finished ? undefined : t.key}
@@ -418,12 +480,143 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
       )}
       {open.length === 0 && done.length === 0 && <p className="muted">Nothing here yet. Add the first task below.</p>}
       {open.length === 0 && done.length > 0 && <p className="muted">All done.</p>}
-      <ul className="list-items">{open.map((t, i) => row(t, 0, i === open.length - 1))}</ul>
+      <ul className="list-items">{open.filter((t) => !secOf(t)).map((t, i, all) => row(t, 0, i === all.length - 1 && !live.length))}</ul>
+      {live.map((sec, n) => {
+        const items = open.filter((t) => secOf(t) === sec.id);
+        const shut = shutSecs.has(sec.id);
+        return (
+          <section key={sec.id} className="list-section">
+            <div className={`section-row ${over?.key === `section:${sec.id}` ? "drop-into" : ""}`} data-drop={`section:${sec.id}`}>
+              <button className="list-fold" aria-expanded={!shut} aria-label={shut ? `Show ${sec.name}` : `Hide ${sec.name}`} onClick={() => shutSection(sec.id)}>
+                <Icon name={shut ? "chevronRight" : "chevronDown"} size={14} />
+              </button>
+              {renaming === sec.id ? (
+                <input
+                  className="list-edit"
+                  defaultValue={sec.name}
+                  autoFocus
+                  aria-label="Section name"
+                  onBlur={(e) => {
+                    setRenaming(null);
+                    const name = e.target.value.trim();
+                    if (name && name !== sec.name) void sectionAct(() => api.updateSection(sec.id, { name }));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    if (e.key === "Escape") setRenaming(null);
+                  }}
+                />
+              ) : (
+                <button className="section-name" title="Click to rename" onClick={() => setRenaming(sec.id)}>
+                  {sec.name}
+                </button>
+              )}
+              <span className="muted small">{items.length || ""}</span>
+              <span className="list-menu-wrap">
+                <button className="list-more" aria-label={`More for ${sec.name}`} aria-expanded={secMenu === sec.id} onClick={() => setSecMenu((m) => (m === sec.id ? null : sec.id))}>
+                  <Icon name="more" size={14} />
+                </button>
+                {secMenu === sec.id && (
+                  <div className="list-menu" role="menu" onClick={() => setSecMenu(null)}>
+                    <button role="menuitem" onClick={() => setRenaming(sec.id)}>
+                      <Icon name="edit" size={14} /> Rename
+                    </button>
+                    <button role="menuitem" disabled={n === 0} onClick={() => void sectionAct(() => api.updateSection(sec.id, n > 1 ? { after: live[n - 2].id } : { position: "first" }))}>
+                      <Icon name="up" size={14} /> Move up
+                    </button>
+                    <button role="menuitem" disabled={n === live.length - 1} onClick={() => void sectionAct(() => api.updateSection(sec.id, { after: live[n + 1].id }))}>
+                      <Icon name="down" size={14} /> Move down
+                    </button>
+                    <button role="menuitem" onClick={() => void sectionAct(() => api.updateSection(sec.id, { archived: true }))}>
+                      <Icon name="archive" size={14} /> Archive (hide it and its tasks)
+                    </button>
+                    <button
+                      role="menuitem"
+                      onClick={() =>
+                        void sectionAct(async () => {
+                          await api.deleteSection(sec.id);
+                          announce(`Removed the section "${sec.name}"; its tasks stay in the list.`);
+                        })
+                      }
+                    >
+                      <Icon name="trash" size={14} /> Remove the heading (keeps its tasks)
+                    </button>
+                  </div>
+                )}
+              </span>
+            </div>
+            {!shut && (
+              <>
+                <ul className="list-items">{items.map((t) => row(t, 0, false))}</ul>
+                <div className="list-add section-add">
+                  <QuickAdd
+                    api={api}
+                    project={project.key}
+                    section={sec.id}
+                    placeholder={`Add to ${sec.name}`}
+                    onError={onError}
+                    onAdded={(t) => {
+                      setLocal((ts) => [...ts, { ...t, rank: Math.max(0, ...ts.map((x) => x.rank)) + 1 }]);
+                      void act(() => (t.project_key === project.key ? api.reorderTask(t.key, null, true) : Promise.resolve()));
+                    }}
+                  />
+                </div>
+              </>
+            )}
+          </section>
+        );
+      })}
+      {live.length > 0 && drag.dragging && (
+        <p className={`muted small section-row drop-zone ${over?.key === "section:" ? "drop-into" : ""}`} data-drop="section:">
+          Drop here for no section
+        </p>
+      )}
+      {newSection === null ? (
+        <button className="link small add-section" onClick={() => setNewSection("")}>
+          <Icon name="plus" size={14} /> Add a section
+        </button>
+      ) : (
+        <form
+          className="inline-form add-section"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const name = (newSection ?? "").trim();
+            setNewSection(null);
+            if (name) void sectionAct(() => api.createSection(project.key, name));
+          }}
+        >
+          <input value={newSection} onChange={(e) => setNewSection(e.target.value)} placeholder="Dairy, This week, Ideas…" aria-label="Section name" autoFocus maxLength={80} />
+          <button className="secondary small" type="submit">
+            Add section
+          </button>
+          <button className="link small" type="button" onClick={() => setNewSection(null)}>
+            Cancel
+          </button>
+        </form>
+      )}
+      {sections.some((x) => x.archived_at) && (
+        <section className="list-done">
+          <button className="link small" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}>
+            <Icon name={showArchived ? "chevronDown" : "chevronRight"} size={14} /> {sections.filter((x) => x.archived_at).length} archived section(s)
+          </button>
+          {showArchived &&
+            sections
+              .filter((x) => x.archived_at)
+              .map((x) => (
+                <p key={x.id} className="small">
+                  {x.name} <span className="muted">({x.open} open)</span>{" "}
+                  <button className="link small" onClick={() => void sectionAct(() => api.updateSection(x.id, { archived: false }))}>
+                    Bring back
+                  </button>
+                </p>
+              ))}
+        </section>
+      )}
       <div ref={addBox} className="list-add">
         <QuickAdd
           api={api}
           project={project.key}
-          placeholder="Add a task, then Enter to add the next one"
+          placeholder={live.length ? "Add a task without a section (or end it with /Section)" : "Add a task, then Enter to add the next one"}
           onError={onError}
           onAdded={(t) => {
             setLocal((ts) => [...ts, { ...t, rank: Math.max(0, ...ts.map((x) => x.rank)) + 1 }]);
@@ -440,7 +633,7 @@ export function ListView({ api, project, tasks, onError, openTask, reload }: Pro
         </section>
       )}
       <p className="muted small list-hint">
-        Drag a task to move it (hold it first on a phone); drop it on the middle of another to make it a subtask. While typing a title, Tab and Shift+Tab nest it; on a task, Alt+arrows move and nest it. The <Icon name="more" size={12} /> menu does the same.
+        Drag a task to move it (hold it first on a phone); drop it on the middle of another to make it a subtask, or on a section's heading to put it there. While typing a title, Tab and Shift+Tab nest it; on a task, Alt+arrows move and nest it. The <Icon name="more" size={12} /> menu does the same.
       </p>
     </div>
   );

@@ -472,6 +472,9 @@ export function Board({ api, project, tasks, allTasks, sprint, settings, onError
     const epic = group !== "epic" ? epicOf(t, byId) : undefined;
     return (
       <button
+        data-task-key={t.key}
+        data-task-id={t.id}
+        data-task-done={done ? "1" : "0"}
         className={`card-task ${dragging?.key === t.key ? "dragging" : ""}`}
         {...drag.source({ key: t.key, lane: lane.id })}
         onClick={() => openTask(t.key)}

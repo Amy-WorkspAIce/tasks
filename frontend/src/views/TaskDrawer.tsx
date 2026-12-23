@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent as PasteE
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
 import { Person } from "@amy-workspaice/suite/people";
-import { ago, hm, isMe, isMember, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type PushMove, type Reminder, type RelationKind, reminderText, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
+import { ago, hm, isMe, isMember, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type PushMove, type Section, type Reminder, type RelationKind, reminderText, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
 import { CopyButton, LINK_ICONS, Markdown, PRIORITIES, PriorityMark, PushOffer, TypeMark, taskLink } from "../components";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { useFeature } from "@amy-workspaice/suite/theme";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
+import { announce } from "../announce";
 
 type Props = {
   api: Api;
@@ -40,6 +41,11 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
   const aiOn = useFeature("ai");
   const [task, setTask] = useState<TaskDetail | null>(null);
   const [pushOffer, setPushOffer] = useState<{ key: string; moves: PushMove[] } | null>(null);
+  const [sections, setSections] = useState<Section[]>([]);
+  const projectKey = task?.project_key;
+  useEffect(() => {
+    if (projectKey) api.sections(projectKey).then(setSections).catch(() => setSections([]));
+  }, [api, projectKey]);
   const [sprints, setSprints] = useState<Sprint[]>([]);
   const [editingDesc, setEditingDesc] = useState(false);
   const editing = useRef(false);
@@ -149,6 +155,20 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
     } catch (e) {
       onError(e);
       void load();
+    }
+  }
+
+  async function moveTo(target: string) {
+    if (!task || target === task.project_key) return;
+    const from = task.key;
+    try {
+      const moved = await api.moveToProject(from, target);
+      announce(`Moved ${from} to ${moved.project_name ?? target}; it's now ${moved.key}.`, async () => {
+        await api.moveToProject(moved.key, task.project_key, task.section_id);
+      });
+      openTask(moved.key);
+    } catch (e) {
+      onError(e);
     }
   }
 
@@ -625,6 +645,37 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
 
         <div className="side-card">
           <h3 className="label">Planning</h3>
+          {!task.parent_id && (
+            <label className="prop">
+              <span className="prop-label">In</span>
+              <select value={task.project_key} onChange={(e) => void moveTo(e.target.value)} title="Move it to another list or project; the old key still finds it">
+                {!projects.some((p) => p.key === task.project_key) && <option value={task.project_key}>{task.project_name ?? task.project_key}</option>}
+                {projects
+                  .filter((p) => !p.archived_at)
+                  .map((p) => (
+                    <option key={p.id} value={p.key}>
+                      {p.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+          {(sections.length > 0 || task.section_id) && !task.parent_id && (
+            <label className="prop">
+              <span className="prop-label">Section</span>
+              <select value={task.section_id ?? ""} onChange={(e) => void save({ section_id: e.target.value || null })}>
+                <option value="">No section</option>
+                {sections
+                  .filter((x) => !x.archived_at || x.id === task.section_id)
+                  .map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                      {x.archived_at ? " (archived)" : ""}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
           {!isList && (
           <label className="prop">
             <span className="prop-label">Sprint</span>
@@ -748,6 +799,8 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
             onClick={async () => {
               try {
                 await api.deleteTask(task.key);
+                const { id, key, title } = task;
+                announce(`Deleted ${key} "${title}"`, () => api.restoreTask(id));
                 onClose();
               } catch (e) {
                 onError(e);

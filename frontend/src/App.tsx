@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Api, AuthError, CLIENT, getApiKey, hm, isMe, person, setApiKey, setCurrentUser, type Me, type Project, type ListTemplate, type RunningTimer, type SavedFilter } from "./api";
+import { Api, AuthError, CLIENT, getApiKey, hm, isMe, person, setApiKey, setCurrentUser, type Area, type Counts, type Me, type Project, type ListTemplate, type RunningTimer, type SavedFilter } from "./api";
+import { Announcements, QuickAddDialog, SidebarProjects, Triage, useTaskKeys } from "./organize";
 import { DialogHost } from "@amy-workspaice/suite/dialog";
 import { configurePeople } from "@amy-workspaice/suite/people";
 import { useFeature, useSuiteTheme } from "@amy-workspaice/suite/theme";
@@ -99,6 +100,11 @@ export function App({ signInError = "" }: { signInError?: string }) {
   const [creating, setCreating] = useState(false);
   const [filters, setFilters] = useState<SavedFilter[]>([]);
   const [reminders, setReminders] = useState<{ key: string; title: string; due?: string | null }[]>([]);
+  const [areas, setAreas] = useState<Area[]>([]);
+  const [counts, setCounts] = useState<Counts | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [triaging, setTriaging] = useState(false);
+  const [sideMenu, setSideMenu] = useState(false);
 
   useEffect(() => {
     const jira = browseKey();
@@ -131,8 +137,16 @@ export function App({ signInError = "" }: { signInError?: string }) {
   );
 
   const loadProjects = useCallback(() => {
-    if (key) api.projects().then(setProjects).catch(onError);
+    if (!key) return;
+    api.projects().then(setProjects).catch(onError);
+    api
+      .sidebar()
+      .then((s) => setAreas(s.areas))
+      .catch(() => setAreas([]));
   }, [api, key, onError]);
+  useEffect(() => {
+    if (key) api.counts().then(setCounts).catch(() => setCounts(null));
+  }, [api, key, version]);
   useEffect(loadProjects, [loadProjects]);
   const loadFilters = useCallback(() => {
     if (key) api.filters().then(setFilters).catch(onError);
@@ -210,6 +224,10 @@ export function App({ signInError = "" }: { signInError?: string }) {
     setTask(k);
   }, []);
 
+  const keys = useTaskKeys({ api, projects, openTask, onError, quickAdd: () => setAdding(true), enabled: !!key && !!me });
+  const clearSelection = keys.clear;
+  useEffect(() => clearSelection(), [route, clearSelection]);
+
   useEffect(() => {
     if (!me) return;
     api
@@ -231,11 +249,14 @@ export function App({ signInError = "" }: { signInError?: string }) {
     );
   }
 
-  const navButton = (r: Route, icon: Parameters<typeof Icon>[0]["name"], label: string, active: boolean) => (
+  const navButton = (r: Route, icon: Parameters<typeof Icon>[0]["name"], label: string, active: boolean, count?: number) => (
     <button className={active ? "active" : ""} onClick={() => go(r)}>
       <Icon name={icon} /> {label}
+      {!!count && <span className="muted small count">{count}</span>}
     </button>
   );
+  const inboxKey = counts?.inbox_key ?? me?.personal_project ?? null;
+  const inInbox = route.view === "project" && !!inboxKey && route.key === inboxKey;
 
   return (
     <div className="shell">
@@ -261,19 +282,12 @@ export function App({ signInError = "" }: { signInError?: string }) {
         </form>
         <SidebarTimer api={api} version={version} openTask={(k) => openTask(k)} onError={onError} />
         <nav>
-          {navButton({ view: "today" }, "sun", "Today", route.view === "today")}
+          {inboxKey && navButton({ view: "project", key: inboxKey }, "inbox", "Inbox", inInbox, counts?.inbox)}
+          {navButton({ view: "today" }, "sun", "Today", route.view === "today", counts?.today)}
           {navButton({ view: "upcoming" }, "calendar", "Upcoming", route.view === "upcoming")}
           {navButton({ view: "anytime" }, "listTask", "Anytime", route.view === "anytime")}
           {navButton({ view: "someday" }, "orbit", "Someday", route.view === "someday")}
           {navButton({ view: "logbook" }, "book", "Logbook", route.view === "logbook")}
-          {notesOn && navButton({ view: "notes" }, "note", "Notes", route.view === "notes")}
-          {activityOn && navButton({ view: "activity" }, "pulse", "Activity", route.view === "activity")}
-          <button className={route.view === "review" ? "active" : ""} onClick={() => go({ view: "review" })} title={reviewDue ? "Your weekly review is due" : undefined}>
-            <Icon name="listTask" /> Weekly review {reviewDue && <span className="nav-dot" aria-label="due" />}
-          </button>
-          {navButton({ view: "progress" }, "chart", "Progress", route.view === "progress")}
-          {navButton({ view: "forms" }, "inbox", "Forms", route.view === "forms")}
-          {me?.accounts && !me.service && navButton({ view: "shared" }, "users", "Shared with me", route.view === "shared")}
         </nav>
         <div className="side-head">
           <span className="label">Filters</span>
@@ -298,28 +312,65 @@ export function App({ signInError = "" }: { signInError?: string }) {
         </nav>
         <div className="side-head">
           <span className="label">Lists and projects</span>
+          <span className="list-menu-wrap">
+            <button className="link small" aria-label="Arrange lists and projects" title="Areas and order" aria-expanded={sideMenu} onClick={() => setSideMenu((m) => !m)}>
+              <Icon name="more" size={14} />
+            </button>
+            {sideMenu && (
+              <div className="list-menu" role="menu" onClick={() => setSideMenu(false)}>
+                <button
+                  role="menuitem"
+                  onClick={async () => {
+                    try {
+                      await api.createArea(areas.some((a) => a.name === "New area") ? `Area ${areas.length + 1}` : "New area");
+                      loadProjects();
+                    } catch (e) {
+                      onError(e);
+                    }
+                  }}
+                >
+                  <Icon name="folder" size={14} /> New area (Work, Home…)
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={async () => {
+                    try {
+                      await api.resetProjectOrder();
+                      loadProjects();
+                    } catch (e) {
+                      onError(e);
+                    }
+                  }}
+                >
+                  <Icon name="restart" size={14} /> Sort A to Z again
+                </button>
+              </div>
+            )}
+          </span>
           <button className="link small" aria-label="New list or project" title="New list or project" onClick={() => setCreating(true)}>
             <Icon name="plus" size={14} />
           </button>
         </div>
-        <nav className="project-nav">
-          {projects.map((p) => (
-            <button key={p.id} className={route.view === "project" && route.key === p.key ? "active" : ""} onClick={() => go({ view: "project", key: p.key })}>
-              {p.kind === "list" ? (
-                <span className="project-key small list-mark" title="A list">
-                  <Icon name="listBullet" size={12} />
-                </span>
-              ) : (
-                <span className="project-key small">{p.key}</span>
-              )}{" "}
-              {p.name}
-              {p.role && p.role !== "owner" && (
-                <span className="shared-mark" title={`${person(p.owner ?? "")}'s project: you're ${p.role === "editor" ? "an editor" : "a viewer"}`}>
-                  <Icon name="users" size={12} />
-                </span>
-              )}
-            </button>
-          ))}
+        <SidebarProjects
+          api={api}
+          projects={projects}
+          areas={areas}
+          activeKey={route.view === "project" ? route.key : null}
+          open={(k) => go({ view: "project", key: k })}
+          reload={loadProjects}
+          onError={onError}
+          hide={inboxKey}
+          person={person}
+        />
+        <nav className="side-more">
+          {notesOn && navButton({ view: "notes" }, "note", "Notes", route.view === "notes")}
+          {activityOn && navButton({ view: "activity" }, "pulse", "Activity", route.view === "activity")}
+          <button className={route.view === "review" ? "active" : ""} onClick={() => go({ view: "review" })} title={reviewDue ? "Your weekly review is due" : undefined}>
+            <Icon name="listTask" /> Weekly review {reviewDue && <span className="nav-dot" aria-label="due" />}
+          </button>
+          {navButton({ view: "progress" }, "chart", "Progress", route.view === "progress")}
+          {navButton({ view: "forms" }, "doc", "Forms", route.view === "forms")}
+          {me?.accounts && !me.service && navButton({ view: "shared" }, "users", "Shared with me", route.view === "shared")}
         </nav>
         <nav className="side-foot">
           {navButton({ view: "trash" }, "trash", "Trash", route.view === "trash")}
@@ -386,6 +437,16 @@ export function App({ signInError = "" }: { signInError?: string }) {
             }}
           />
         )}
+        {inInbox && (counts?.inbox ?? 0) > 0 && (
+          <div className="inbox-bar">
+            <span>
+              {counts!.inbox} in your Inbox. Give each a place, a date, or let it go.
+            </span>
+            <button className="primary small" onClick={() => setTriaging(true)}>
+              <Icon name="inbox" size={14} /> Triage
+            </button>
+          </div>
+        )}
         {route.view === "project" && (
           <ProjectView
             key={route.key}
@@ -440,6 +501,45 @@ export function App({ signInError = "" }: { signInError?: string }) {
         <div className="toast" role="status">
           {toast}
         </div>
+      )}
+      <Announcements onError={onError} />
+      {keys.layer}
+      <button className="quick-fab" aria-label="Add a task (Q)" title="Add a task (Q)" onClick={() => setAdding(true)}>
+        <Icon name="plus" size={22} />
+      </button>
+      <nav className="bottom-bar" aria-label="Main">
+        {inboxKey && (
+          <button className={inInbox ? "active" : ""} onClick={() => go({ view: "project", key: inboxKey })}>
+            <Icon name="inbox" />
+            <span>Inbox{counts?.inbox ? ` ${counts.inbox}` : ""}</span>
+          </button>
+        )}
+        <button className={route.view === "today" ? "active" : ""} onClick={() => go({ view: "today" })}>
+          <Icon name="sun" />
+          <span>Today{counts?.today ? ` ${counts.today}` : ""}</span>
+        </button>
+        <button className={route.view === "upcoming" ? "active" : ""} onClick={() => go({ view: "upcoming" })}>
+          <Icon name="calendar" />
+          <span>Upcoming</span>
+        </button>
+        <button onClick={() => setMenuOpen(true)}>
+          <Icon name="menu" />
+          <span>More</span>
+        </button>
+      </nav>
+      {adding && <QuickAddDialog api={api} onClose={() => setAdding(false)} onError={onError} project={route.view === "project" && !inInbox ? route.key : undefined} />}
+      {triaging && inboxKey && (
+        <Triage
+          api={api}
+          inbox={inboxKey}
+          projects={projects}
+          onError={onError}
+          openTask={openTask}
+          onClose={() => {
+            setTriaging(false);
+            setVersion((v) => v + 1);
+          }}
+        />
       )}
       {reminders.length > 0 && (
         <div className="reminders" role="alert">

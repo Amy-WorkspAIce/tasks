@@ -1,7 +1,7 @@
 import { enhance } from "@amy-workspaice/suite/code";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, personName } from "@amy-workspaice/suite/people";
-import { dueLabel, isMember, localToday, person, type Api, type Priority, type Project, type PushMove, type Task, type TaskTitle } from "./api";
+import { dueLabel, isMember, localToday, person, type Api, type Priority, type Project, type PushMove, type QuickPreview, type QuickToken, type Task, type TaskTitle } from "./api";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { render } from "./markdown";
 
@@ -77,7 +77,7 @@ export function TaskRow({
 }) {
   const checks = task.checklist.length;
   return (
-    <li className={`task-row ${done ? "done" : ""} ${className}`} {...rowProps}>
+    <li className={`task-row ${done ? "done" : ""} ${className}`} data-task-key={task.key} data-task-id={task.id} data-task-done={done ? "1" : "0"} {...rowProps}>
       <button className={`check ${done ? "on" : ""}`} aria-label={done ? `Reopen ${task.key}` : `Complete ${task.key}`} onClick={onToggle}>
         {done && <Icon name="check" size={12} />}
       </button>
@@ -114,44 +114,148 @@ export function TaskRow({
   );
 }
 
-/** "Call the bank tomorrow !high #finance @amy +HOME" → a task. */
-export function QuickAdd({ api, project, onAdded, onError, placeholder }: {
+const CHIP: Record<QuickToken["field"], (v: string) => string> = {
+  priority: (v) => `!${v}`,
+  label: (v) => `#${v}`,
+  assignee: (v) => `@${v}`,
+  project: (v) => `+${v}`,
+  section: (v) => `In ${v}`,
+  repeat: (v) => `Repeats ${v}`,
+  remind: (v) => `Reminder ${v}`,
+  start: (v) => `Starts ${shortDay(v)}`,
+  due: (v) => `Due ${shortDay(v)}`,
+  someday: () => "Someday",
+};
+
+function shortDay(iso: string) {
+  const d = new Date(`${iso}T00:00`);
+  return isNaN(+d) ? iso : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+}
+
+/** "Call the bank tomorrow !high #finance @amy +HOME /Bills" → a task. While typing, what's
+ * understood shows as chips that can be clicked away (AMY-96); pasting several lines offers
+ * one task per line. */
+export function QuickAdd({ api, project, section, onAdded, onError, placeholder, autoFocus, preview = true }: {
   api: Api;
   project?: string;
+  section?: string;
   onAdded: (t: Task) => void;
   onError: (e: unknown) => void;
   placeholder?: string;
+  autoFocus?: boolean;
+  preview?: boolean;
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [seen, setSeen] = useState<QuickPreview | null>(null);
+  const [lines, setLines] = useState<string[] | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!preview || !text.trim()) {
+      setSeen(null);
+      return;
+    }
+    let live = true;
+    const timer = setTimeout(() => {
+      api
+        .quickPreview(text, project, section)
+        .then((p) => live && setSeen(p))
+        .catch(() => live && setSeen(null));
+    }, 200);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [api, text, project, section, preview]);
+
+  async function add(lineList: string[]) {
+    setBusy(true);
+    try {
+      for (const line of lineList) onAdded(await api.quickAdd(line, project, section));
+      setText("");
+      setLines(null);
+    } catch (err) {
+      onError(err);
+    } finally {
+      setBusy(false);
+      input.current?.focus();
+    }
+  }
+
+  function drop(tok: QuickToken) {
+    const i = text.toLowerCase().indexOf(tok.text.toLowerCase());
+    if (i < 0) return;
+    setText((text.slice(0, i) + text.slice(i + tok.text.length)).replace(/\s{2,}/g, " ").trim() + " ");
+    input.current?.focus();
+  }
+
+  const elsewhere = seen?.project && seen.project.key !== project;
   return (
     <form
       className="quick-add"
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault();
-        if (!text.trim()) return;
-        setBusy(true);
-        try {
-          onAdded(await api.quickAdd(text.trim(), project));
-          setText("");
-        } catch (err) {
-          onError(err);
-        } finally {
-          setBusy(false);
-        }
+        if (text.trim()) void add([text.trim()]);
       }}
     >
       <Icon name="plus" />
       <input
+        ref={input}
         value={text}
         readOnly={busy}
+        autoFocus={autoFocus}
         onChange={(e) => setText(e.target.value)}
+        onPaste={(e) => {
+          const many = e.clipboardData.getData("text").split(/\r?\n/).map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)]|\[[ x]\])\s*/i, "").trim()).filter(Boolean);
+          if (many.length > 1) {
+            e.preventDefault();
+            setLines(many.slice(0, 100));
+          }
+        }}
         placeholder={placeholder ?? "Add a task: Pay rent friday !high #home @me"}
         aria-label="Add a task"
       />
-      <span className="quick-hint muted small" title="!urgent !high !medium !low · #label · @me @amy · +PROJECT · today, tomorrow, friday, dec 5, in 3 days">
+      <span className="quick-hint muted small" title="!urgent !high !medium !low · #label · @me @amy · +LIST · /Section · today, tomorrow, friday, dec 5, in 3 days · every monday · remind 9am · someday">
         ?
       </span>
+      {(seen?.tokens.length || elsewhere || seen?.error) && !lines ? (
+        <div className="quick-chips" aria-live="polite">
+          {seen!.error && <span className="chip error">{seen!.error}</span>}
+          {elsewhere && !seen!.tokens.some((t) => t.field === "project") && (
+            <span className="chip quiet" title="Where it goes">
+              <Icon name="inbox" size={12} /> {seen!.project!.name}
+            </span>
+          )}
+          {seen!.tokens.map((tok, n) => (
+            <button key={`${tok.field}-${n}`} type="button" className={`chip chip-${tok.field}`} title={`From "${tok.text}" — click to take it out`} onClick={() => drop(tok)}>
+              {tok.field === "project" && seen!.project ? `In ${seen!.project.name}` : tok.field === "section" && seen!.section ? `${seen!.section.new ? "New section " : "In "}${seen!.section.name}` : CHIP[tok.field](String(tok.value))}
+              <Icon name="close" size={10} />
+            </button>
+          ))}
+          {seen!.title && seen!.tokens.length > 0 && <span className="muted small quick-title">“{seen!.title}”</span>}
+        </div>
+      ) : null}
+      {lines && (
+        <div className="quick-lines" role="group" aria-label="Pasted lines">
+          <span className="small">Pasted {lines.length} lines.</span>
+          <button type="button" className="secondary small" disabled={busy} onClick={() => void add(lines)}>
+            Add {lines.length} tasks
+          </button>
+          <button
+            type="button"
+            className="link small"
+            onClick={() => {
+              setText(lines.join(" "));
+              setLines(null);
+            }}
+          >
+            Make it one task
+          </button>
+          <button type="button" className="link small" onClick={() => setLines(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
     </form>
   );
 }

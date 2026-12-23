@@ -158,6 +158,26 @@ export class Api {
   attachmentBlob = async (key: string, id: string) => (await this.raw(`/api/tasks/${key}/attachments/${id}`)).blob();
   deleteAttachment = (key: string, id: string) => this.request<void>(`/api/tasks/${key}/attachments/${id}`, { method: "DELETE" });
 
+  sidebar = () => this.request<Sidebar>("/api/sidebar");
+  moveProject = (body: { project: string; after?: string; before?: string; position?: "first" | "last"; area?: string | null }) =>
+    this.send<Sidebar>("POST", "/api/me/project-order/move", body);
+  resetProjectOrder = () => this.send<Sidebar>("DELETE", "/api/me/project-order");
+  createArea = (name: string) => this.send<Area>("POST", "/api/areas", { name });
+  updateArea = (id: string, body: Partial<{ name: string; collapsed: boolean; after: string; position: "first" | "last" }>) => this.send<Area>("PATCH", `/api/areas/${id}`, body);
+  deleteArea = (id: string) => this.send<void>("DELETE", `/api/areas/${id}`);
+  sections = (key: string) => this.request<Section[]>(`/api/projects/${key}/sections`);
+  createSection = (key: string, name: string, after?: string) => this.send<Section>("POST", `/api/projects/${key}/sections`, { name, after });
+  updateSection = (id: string, body: Partial<{ name: string; archived: boolean; after: string; position: "first" | "last" }>) => this.send<Section>("PATCH", `/api/sections/${id}`, body);
+  deleteSection = (id: string) => this.send<void>("DELETE", `/api/sections/${id}`);
+  inboxWaiting = () => this.request<Task[]>("/api/inbox/waiting");
+  counts = () => this.request<Counts>("/api/counts");
+  triageHints = (keys: string[]) => this.request<TriageHint[]>(`/api/inbox/suggest?keys=${encodeURIComponent(keys.join(","))}`);
+  aiTriage = (keys: string[]) => this.send<{ suggestions: { key: string; project: string; project_name: string; section: string | null; reason: string }[] }>("POST", "/api/ai/triage", { keys });
+  quickPreview = (text: string, project?: string, section?: string) => this.send<QuickPreview>("POST", "/api/quick/preview", { text, project, section });
+  bulk = (keys: string[], action: BulkAction, fields?: Partial<Task> & { project?: string; section?: string | null }) =>
+    this.send<BulkResult>("POST", "/api/tasks/bulk", { keys, action, fields });
+  moveToProject = (ref: string, project: string, section?: string | null) =>
+    this.send<TaskDetail>("PATCH", `/api/tasks/${ref}`, section ? { project, section } : { project });
   projects = (archived = false) => this.request<Project[]>(`/api/projects${archived ? "?archived=true" : ""}`);
   project = (key: string) => this.request<Project & { sprints: Sprint[]; watching?: boolean; shared?: boolean }>(`/api/projects/${key}`);
   createProject = (body: { key: string; name: string; description?: string; kind?: ProjectKind; template?: string }) => this.send<Project>("POST", "/api/projects", body);
@@ -178,7 +198,7 @@ export class Api {
   };
   task = (ref: string) => this.request<TaskDetail>(`/api/tasks/${ref}`);
   createTask = (body: Partial<Task> & { project: string; title: string }) => this.send<Task>("POST", "/api/tasks", body);
-  quickAdd = (text: string, project?: string) => this.send<Task>("POST", "/api/quick", { text, project });
+  quickAdd = (text: string, project?: string, section?: string) => this.send<Task>("POST", "/api/quick", { text, project, section });
   updateTask = (ref: string, body: Partial<Task>) => this.send<TaskDetail & { would_push?: PushMove[] }>("PATCH", `/api/tasks/${ref}`, body);
   moveTask = (ref: string, status: string, after: string | null) => this.send<Task>("POST", `/api/tasks/${ref}/move`, { status, after });
   view = (name: SmartView["view"], who: "me" | "amy" = "me", days = 28) => this.request<SmartView>(`/api/views/${name}?who=${who}&days=${days}`);
@@ -193,7 +213,7 @@ export class Api {
   saveListTemplate = (key: string, name: string) => this.send<ListTemplate>("POST", `/api/projects/${key}/list-template`, { name });
   listTemplates = () => this.request<ListTemplate[]>("/api/list-templates");
   deleteListTemplate = (id: string) => this.request<void>(`/api/list-templates/${id}`, { method: "DELETE" });
-  reorderTask = (ref: string, after: string | null, last = false, more: { parent?: string | null; before?: string | null } = {}) =>
+  reorderTask = (ref: string, after: string | null, last = false, more: { parent?: string | null; before?: string | null; section?: string | null } = {}) =>
     this.send<Task>("POST", `/api/tasks/${ref}/reorder`, { after, last, ...more });
   taskTitles = (keys: string[]) => this.request<TaskTitle[]>(`/api/tasks/titles?keys=${encodeURIComponent(keys.join(","))}`);
   completeTask = (ref: string, done = true) => this.send<Task>("POST", `/api/tasks/${ref}/complete?done=${done}`);
@@ -509,7 +529,26 @@ export type Project = {
   owner?: string | null;
   personal?: number;
   role?: Role | null;
+  /** Your own place for it in the sidebar (AMY-181), and its area (AMY-97). */
+  order?: number;
+  area?: string | null;
 };
+
+export type Area = { id: string; name: string; rank: number; collapsed: boolean };
+export type Sidebar = { areas: Area[]; projects: { id: string; key: string; area: string | null; order: number }[] };
+export type Section = { id: string; project_id: string; name: string; rank: number; archived_at: number | null; open: number };
+export type QuickToken = { field: "priority" | "label" | "assignee" | "project" | "section" | "repeat" | "remind" | "start" | "due" | "someday"; text: string; value: string | boolean };
+export type QuickPreview = {
+  title: string;
+  tokens: QuickToken[];
+  project: { key: string; name: string; kind: ProjectKind } | null;
+  section?: { name: string; new: boolean };
+  error?: string;
+};
+export type BulkAction = "update" | "move" | "complete" | "reopen" | "delete" | "restore";
+export type BulkResult = { done: { key: string; id: string; title: string }[]; failed: { key: string; error: string }[]; before: Record<string, Record<string, unknown>> };
+export type Counts = { inbox: number; inbox_key: string; today: number };
+export type TriageHint = { key: string; title: string; suggestions: { project: string; project_name: string; section: string | null; reason: string }[] };
 
 export type CardPart = "epic" | "fields" | "labels" | "type" | "priority" | "checklist" | "subtasks" | "points" | "due" | "assignee";
 /** How a project's board looks (AMY-117): the project's default, and each person's own. */
@@ -712,6 +751,8 @@ export type Task = {
   sprint_id: string | null;
   parent_id: string | null;
   parent_key?: string | null;
+  section_id?: string | null;
+  section?: string | null;
   rank: number;
   checklist: { text: string; done: boolean }[];
   created_at: number;
