@@ -23,6 +23,11 @@ const nice = (n: number, opts: Intl.DateTimeFormatOptions) => new Date(n * DAY).
 
 type Row = { item: TimelineItem; depth: number; hasKids: boolean; rollup: [number, number] | null };
 type Drag = { id: string; mode: "move" | "start" | "end" | "new"; x0: number; s0: number; e0: number; dx: number; touched: boolean };
+/** A touch that may become a drag: like the shared drag (AMY-84), a hold without moving picks the
+ * bar up, and moving first scrolls as usual (AMY-170). */
+type Press = { drag: Drag; pointerId: number; y0: number; timer: number };
+const LONG_PRESS = 350;
+const TOUCH_SLOP = 8;
 
 function planned(i: TimelineItem): [number, number] | null {
   if (i.type === "milestone") return i.due ? [dayOf(i.due), dayOf(i.due)] : null;
@@ -48,7 +53,8 @@ const short = (iso: string | null) => (iso ? nice(dayOf(iso), { day: "numeric", 
 /** A project's tasks in time (AMY-109): planned bars from start to due, a thin line for when
  * work really happened (from the task's history), milestones as diamonds and arrows for
  * what blocks what. Drag a bar to move it, its ends to change the dates, or across an empty
- * row to schedule a task. The critical path (AMY-167) is outlined; moving a task later offers
+ * row to schedule a task; on a touch screen, hold first, then drag (AMY-170). **Schedule** puts
+ * an undated task on today, to drag from there. The critical path (AMY-167) is outlined; moving a task later offers
  * to push what it blocks. A saved baseline (AMY-168) shows as a faint bar behind each one,
  * with what slipped since. */
 export function TimelineView({ api, project, tasks, onError, openTask, version }: {
@@ -66,6 +72,7 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const dragged = useRef(false);
+  const press = useRef<Press | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [view, setView] = useState(1200);
   const canEdit = project.role !== "viewer" && project.role !== "guest";
@@ -210,15 +217,69 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
   }, [range, zoom, ppd]);
 
   function begin(e: ReactPointerEvent, i: TimelineItem, mode: Drag["mode"], span: [number, number] | null) {
-    if (!canEdit || e.button !== 0 || e.pointerType === "touch") return;
-    e.preventDefault();
+    if (!canEdit || e.button !== 0 || press.current || dragRef.current) return;
     e.stopPropagation();
     const lane = (e.currentTarget as HTMLElement).closest(".tl-lane") as HTMLElement;
     const at = Math.floor((e.clientX - lane.getBoundingClientRect().left) / ppd) + range[0];
     const s: [number, number] = span ?? [at, at];
     const d: Drag = { id: i.id, mode, x0: e.clientX, s0: s[0], e0: s[1], dx: 0, touched: false };
-    dragRef.current = d;
-    setDrag(d);
+    if (e.pointerType === "mouse") {
+      e.preventDefault();
+      dragRef.current = d;
+      setDrag(d);
+      return;
+    }
+    const pointerId = e.pointerId;
+    const y0 = e.clientY;
+    const timer = window.setTimeout(() => {
+      const p = press.current;
+      if (!p) return;
+      unpress();
+      navigator.vibrate?.(15);
+      document.documentElement.classList.add("is-dragging");
+      dragRef.current = p.drag;
+      setDrag(p.drag);
+    }, LONG_PRESS);
+    press.current = { drag: d, pointerId, y0, timer };
+    window.addEventListener("pointermove", pressMove);
+    window.addEventListener("pointerup", unpress);
+    window.addEventListener("pointercancel", unpress);
+    window.addEventListener("contextmenu", noMenu);
+  }
+
+  function pressMove(e: PointerEvent) {
+    const p = press.current;
+    if (p && e.pointerId === p.pointerId && Math.hypot(e.clientX - p.drag.x0, e.clientY - p.y0) > TOUCH_SLOP) {
+      clearTimeout(p.timer);
+      unpress();
+    }
+  }
+
+  function unpress() {
+    if (press.current) clearTimeout(press.current.timer);
+    press.current = null;
+    window.removeEventListener("pointermove", pressMove);
+    window.removeEventListener("pointerup", unpress);
+    window.removeEventListener("pointercancel", unpress);
+    window.removeEventListener("contextmenu", noMenu);
+  }
+
+  function noMenu(e: Event) {
+    e.preventDefault();
+  }
+
+  useEffect(() => () => unpress(), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function schedule(i: TimelineItem) {
+    const day = isoOf(today);
+    const fields = i.type === "milestone" ? { due: day } : { start: day, due: day };
+    try {
+      const r = await api.updateTask(i.key, fields);
+      setPushOffer(r.would_push?.length ? { key: r.key, moves: r.would_push } : null);
+    } catch (err) {
+      onError(err);
+    }
+    void load();
   }
 
   useEffect(() => {
@@ -234,6 +295,7 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
       const d = dragRef.current;
       dragRef.current = null;
       setDrag(null);
+      document.documentElement.classList.remove("is-dragging");
       if (!d || !data) return;
       const i = data.items.find((t) => t.id === d.id);
       if (!i) return;
@@ -260,19 +322,28 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
         },
       );
     };
-    const cancel = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        dragRef.current = null;
-        setDrag(null);
-      }
+    const stop = () => {
+      dragRef.current = null;
+      setDrag(null);
+      document.documentElement.classList.remove("is-dragging");
     };
+    const cancel = (e: KeyboardEvent) => {
+      if (e.key === "Escape") stop();
+    };
+    const noScroll = (e: TouchEvent) => e.preventDefault();
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", stop);
     window.addEventListener("keydown", cancel);
+    window.addEventListener("touchmove", noScroll, { passive: false });
+    window.addEventListener("contextmenu", noMenu);
     return () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", stop);
       window.removeEventListener("keydown", cancel);
+      window.removeEventListener("touchmove", noScroll);
+      window.removeEventListener("contextmenu", noMenu);
     };
   }, [drag !== null]);
 
@@ -387,7 +458,7 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
         </ul>
         <span className="muted small tl-hint">
           {dated} of {rows.length} scheduled
-          {canEdit ? " · drag a bar to move it, its ends to change dates, or across an empty row to schedule" : ""}
+          {canEdit ? " · drag a bar to move it (on a phone, hold it first), its ends to change dates, or across an empty row to schedule" : ""}
         </span>
       </div>
       {base && (
@@ -542,6 +613,12 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
                         <span className="task-key">{i.key}</span>
                         <span className={`tl-title${i.type === "epic" ? " epic" : ""}`}>{i.title}</span>
                       </button>
+                      {!plan && canEdit && i.type !== "epic" && (
+                        <button className="link small tl-schedule" onClick={() => void schedule(i)} title={`Put ${i.key} on today; then drag it where it belongs`} aria-label={`Schedule ${i.key} for today`}>
+                          <Icon name="calendar" size={12} />
+                          <span className="tl-schedule-text">Schedule</span>
+                        </button>
+                      )}
                     </div>
                     <div
                       className={`tl-lane${!plan && canEdit && i.type !== "epic" ? " schedulable" : ""}`}
