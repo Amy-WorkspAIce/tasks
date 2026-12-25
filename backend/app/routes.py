@@ -9,6 +9,7 @@ import time
 import httpx
 from amy_common.files import FileError, sort_rows
 from amy_common.identity import SERVICE, use
+from amy_common.search import search_item
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
@@ -1039,6 +1040,17 @@ async def task_from_template(request: Request, tid: str, body: FromTemplate) -> 
 async def every_form(request: Request) -> list[dict]:
     """Every form you can find: ones you can answer, and every form in projects you see."""
     return _run(_tpl(request).forms)
+
+
+@router.get("/forms/menu")
+async def forms_menu(request: Request) -> dict:
+    """The forms you can fill in, for Home's Ask for something card (AMY-224), as search items."""
+    items = [
+        search_item({"id": f["id"], "title": f["name"], "kind": "form", "open": f["link"],
+                     "snippet": f["intro"] or f"Goes to {f['project_name']}"})
+        for f in _run(_tpl(request).forms) if f["link"]
+    ]  # fmt: skip
+    return {"app": "Tasks", "forms": items}
 
 
 @router.get("/forms/{tid}/requests")

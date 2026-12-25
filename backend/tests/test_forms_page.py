@@ -25,6 +25,13 @@ def test_forms_list_requests_and_marked_cards(app_client):  # noqa: F811
     assert fr["requests"] == 1 and fr["can_edit"] and fr["files_under"] == epic["key"]
     assert fr["link"] == f"/f/{ask['form_token']}" and mine["Internal"]["link"] is None
 
+    menu = c.get("/api/forms/menu", headers=carol).json()
+    assert menu["app"] == "Tasks"
+    assert [(f["title"], f["kind"], f["open"]) for f in menu["forms"]] == [
+        ("Feature request", "form", f"/f/{ask['form_token']}")
+    ]
+    assert menu["forms"][0]["snippet"]
+
     theirs = c.get("/api/forms", headers=carol).json()
     assert [f["name"] for f in theirs] == ["Feature request"]
     assert theirs[0]["requests"] is None and not theirs[0]["can_edit"]

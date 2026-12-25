@@ -13,6 +13,7 @@
   "mcp": "/mcp",
   "files": "/api/files",
   "search": "/api/search/items",
+  "forms": "/api/forms/menu",
   "service_accounts": "/api/service-keys/hub",
   "requires": {
     "ai": {
