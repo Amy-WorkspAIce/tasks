@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ClipboardEvent as PasteEvent, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent as PasteEvent, type DragEvent } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
 import { Person } from "@amy-workspaice/suite/people";
+import { PersonPicker, suggestFrom } from "@amy-workspaice/suite/picker";
 import { ago, hm, isMe, isMember, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type Habit, type PushMove, type Section, type Reminder, type RelationKind, reminderText, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
 import { CopyButton, LINK_ICONS, Markdown, PRIORITIES, PriorityMark, PushOffer, TypeMark, taskLink } from "../components";
 import { Icon } from "@amy-workspaice/suite/icons";
@@ -581,7 +582,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
           <h3 className="label">Details</h3>
           <label className="prop">
             <span className="prop-label">Assignee</span>
-            <AssigneeInput value={task.assignee} people={people} onChange={(v) => void save({ assignee: v })} />
+            <AssigneeInput api={api} value={task.assignee} people={people} onChange={(v) => void save({ assignee: v })} />
           </label>
           <label className="prop">
             <span className="prop-label">Priority</span>
@@ -932,22 +933,36 @@ function statusText(a: { field: string; old: string | null; new: string | null }
   return [a.old, a.new];
 }
 
-function AssigneeInput({ value, people, onChange }: { value: string; people: string[]; onChange: (v: string) => void }) {
+function AssigneeInput({ api, value, people, onChange }: { api: Api; value: string; people: string[]; onChange: (v: string) => void }) {
   const others = people.filter((p) => !isMe(p));
   const known = value === "" || isMe(value) || value === "amy" || others.includes(value);
   const [custom, setCustom] = useState(!known);
+  const [text, setText] = useState(known ? "" : value);
+  const search = useMemo(() => suggestFrom((path) => api.raw(path)), [api]);
   if (custom)
     return (
-      <input
-        autoFocus={value === ""}
-        defaultValue={value}
-        placeholder="Name"
+      <div
+        className="assignee-picker"
         onBlur={(e) => {
-          const v = e.target.value.trim();
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+          const v = text.trim().replace(/^@/, "");
           if (!v) setCustom(false);
           if (v !== value) onChange(v);
         }}
-      />
+      >
+        <PersonPicker
+          search={search}
+          value={text}
+          onChange={setText}
+          onPick={(name) => {
+            setText(name);
+            if (name !== value) onChange(name);
+          }}
+          label="Assignee"
+          placeholder="Name or username"
+          autoFocus={value === ""}
+        />
+      </div>
     );
   return (
     <select

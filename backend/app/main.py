@@ -11,6 +11,7 @@ from amy_common.backup import apply_pending_restore, backup_router
 from amy_common.directory import DirectoryPeople
 from amy_common.files import files_router
 from amy_common.mcp import McpServer
+from amy_common.people import account_events
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
@@ -113,9 +114,9 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     exporter = export.exporter(app.state.tracker.db, settings.data_dir / "attachments")
     app.include_router(backup_router(settings.data_dir, "tasks", __version__, exporter=exporter))
     app.include_router(routes.public)
-    app.include_router(
-        DirectoryPeople(settings.directory_url, settings.directory_key).router(require_api_key)
-    )
+    app.include_router(account_events(access.id))
+    directory = DirectoryPeople(settings.directory_url, settings.directory_key)
+    app.include_router(directory.router(require_api_key, identity=access.id))
     app.include_router(routes.router)
     app.include_router(files_router(TasksFiles(app.state.tracker), require_api_key))
     app.include_router(routes.mcp)

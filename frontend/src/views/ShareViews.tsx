@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { PersonPicker, suggestFrom } from "@amy-workspaice/suite/picker";
 import { ago, isMe, person, type Api, type ShareInfo, type ShareRole, type ShareType, type SharedWithMe } from "../api";
 import { Icon } from "@amy-workspaice/suite/icons";
 
@@ -42,10 +43,10 @@ function ShareDialog({ api, type, target, onClose, onError }: {
   onError: (e: unknown) => void;
 }) {
   const [info, setInfo] = useState<ShareInfo | null>(null);
-  const [people, setPeople] = useState<string[]>([]);
   const [who, setWho] = useState("");
   const [role, setRole] = useState<ShareRole>("viewer");
   const [busy, setBusy] = useState(false);
+  const search = useMemo(() => suggestFrom((path) => api.raw(path)), [api]);
 
   const load = useCallback(async () => {
     try {
@@ -58,11 +59,7 @@ function ShareDialog({ api, type, target, onClose, onError }: {
 
   useEffect(() => {
     void load();
-    api
-      .users()
-      .then((u) => setPeople(u.map((x) => x.username)))
-      .catch(() => {});
-  }, [load, api]);
+  }, [load]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -82,8 +79,6 @@ function ShareDialog({ api, type, target, onClose, onError }: {
     }
   }
 
-  const taken = new Set([...(info?.shares.map((s) => s.username.toLowerCase()) ?? []), (info?.owner ?? "").toLowerCase()]);
-  const choices = people.filter((p) => !taken.has(p.toLowerCase()));
   const everyone = info?.shares.find((s) => s.username === "*");
 
   return (
@@ -140,12 +135,14 @@ function ShareDialog({ api, type, target, onClose, onError }: {
                     void change(name, role).then(() => setWho(""));
                   }}
                 >
-                  <input list="share-people" placeholder="Hub username" aria-label="Username" value={who} onChange={(e) => setWho(e.target.value)} />
-                  <datalist id="share-people">
-                    {choices.map((p) => (
-                      <option key={p} value={p} />
-                    ))}
-                  </datalist>
+                  <PersonPicker
+                    search={search}
+                    value={who}
+                    onChange={setWho}
+                    onPick={(name) => void change(name, role).then(() => setWho(""))}
+                    exclude={[info.owner, ...info.shares.map((s) => s.username)]}
+                    label="Person to share with"
+                  />
                   <select value={role} aria-label="Access" onChange={(e) => setRole(e.target.value as ShareRole)}>
                     <option value="viewer">Viewer</option>
                     <option value="editor">Editor</option>
@@ -156,7 +153,6 @@ function ShareDialog({ api, type, target, onClose, onError }: {
                 </form>
                 <p className="muted small">
                   Viewers {ROLE_HELP.viewer}; editors {ROLE_HELP.editor}. Only you can share it or rename it.
-                  {choices.length === 0 && people.length <= 1 && " People appear here once they've opened Tasks from the hub; you can also type a hub username."}
                 </p>
                 <label className="share-everyone">
                   <input type="checkbox" checked={!!everyone} disabled={busy} onChange={() => void change("*", everyone ? null : "viewer")} />
