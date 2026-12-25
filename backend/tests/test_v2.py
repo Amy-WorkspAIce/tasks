@@ -156,7 +156,7 @@ def wired(tmp_path):
             return httpx.Response(
                 200, text=body + "data: [DONE]\n\n", headers={"content-type": "text/event-stream"}
             )
-        if request.url.host == "ntfy.bad":
+        if request.headers.get("host") == "ntfy.bad":
             return httpx.Response(403, text="forbidden")
         return httpx.Response(200, json={"id": "x"})
 
@@ -186,7 +186,7 @@ def test_reminders_and_ntfy(wired):
     assert asyncio.run(notifier.tick(dt.datetime(2026, 11, 27, 8, 59)))["reminders"] == []
     assert asyncio.run(notifier.tick(dt.datetime(2026, 11, 27, 9, 0)))["reminders"] == ["ME-1"]
     assert asyncio.run(notifier.tick(dt.datetime(2026, 11, 27, 9, 1)))["reminders"] == []
-    assert not [r for r in c.sent if r.url.host == "ntfy.example"]
+    assert not [r for r in c.sent if r.headers.get("host") == "ntfy.example"]
     post(c, "/api/tasks/ME-2/complete")
     assert asyncio.run(notifier.tick(dt.datetime(2026, 11, 27, 16, 0)))["reminders"] == []
 
@@ -203,7 +203,7 @@ def test_reminders_and_ntfy(wired):
     assert asyncio.run(notifier.tick(at))["reminders"] == ["ME-1"]
     push = c.sent[-1]
     assert (
-        push.url.host == "ntfy.example"
+        push.headers["host"] == "ntfy.example"
         and decode_header(push.headers["title"]) == "Call the bank · Inbox"
     )
     assert push.headers["click"] == "http://nas:8530/?task=ME-1"

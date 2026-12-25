@@ -15,10 +15,12 @@ there (AMY-216): **Move to Calendar** subscribes to each in Calendar as that per
 the old one moved, so it's no longer read here; the old one stays until the person deletes it,
 and **Move back** undoes a move. New subscriptions are made in Calendar.
 
-Fetching an ICS URL is guarded: http(s) only, ``webcal://`` read as https, at most 2 MB and
-10 seconds, at most 3 redirects, and every host must resolve to public addresses unless
-an admin allows it (``AMY_CALENDAR_ALLOW_HOSTS``), so a URL can't be used to reach into the
-server's network. Calendars are cached and refreshed when older than 15 minutes.
+Fetching an ICS URL uses the suite's one safe fetch (``amy_common.fetch``, AMY-191): http(s)
+only, ``webcal://`` read as https, at most 2 MB and 10 seconds, at most 3 redirects, the name
+resolved once and pinned to the public address that was checked, unless an admin allows the
+host (``AMY_FETCH_ALLOW_HOSTS``, or the older ``AMY_CALENDAR_ALLOW_HOSTS``), so a URL can't be
+used to reach into the server's network. Calendars are cached and refreshed when older than 15
+minutes.
 
 **The feed** is the other direction: a private, revocable ICS URL with the person's dated tasks
 (all-day, on their due day) and their time blocks, for a phone or desktop calendar.
@@ -30,18 +32,18 @@ is only a suggestion until the person accepts it.
 
 import asyncio
 import datetime as dt
-import ipaddress
 import secrets
-import socket
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Protocol
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 import icalendar
 import recurring_ical_events
+from amy_common.fetch import Allow, FetchError
+from amy_common.fetch import safe_fetch as shared_fetch
 
 from app.access import current
 from app.db import Database, new_id
@@ -151,55 +153,17 @@ def _day(value) -> str:
         raise TrackerError(f"A day is YYYY-MM-DD, today or tomorrow, not {text!r}.") from exc
 
 
-def _allowed(host: str, allow: set[str]) -> bool:
-    host = host.lower().rstrip(".")
-    return any(host == a or host.endswith("." + a) for a in allow)
-
-
-async def _public_only(host: str, port: int) -> None:
-    """Refuse a host that resolves to anything but public internet addresses."""
+async def safe_fetch(http: httpx.AsyncClient, url: str, allow: Allow | set[str]) -> str:
+    """An ICS calendar's text, fetched with the suite's one safe fetch (AMY-191)."""
     try:
-        infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except OSError as exc:
-        raise CalendarError(f"Couldn't find {host}.") from exc
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        if not ip.is_global or ip.is_multicast:
-            raise CalendarError(
-                f"{host} is inside your network, so Tasks won't fetch it. An admin can allow "
-                "it with AMY_CALENDAR_ALLOW_HOSTS."
-            )
-
-
-async def safe_fetch(http: httpx.AsyncClient, url: str, allow: set[str]) -> str:
-    """An ICS calendar's text, fetched with the guards described above."""
-    url = url.strip()
-    if url.lower().startswith("webcal://"):
-        url = "https://" + url[len("webcal://") :]
-    for _ in range(MAX_REDIRECTS + 1):
-        parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
-            raise CalendarError("A calendar URL starts with https://, http:// or webcal://.")
-        port = parts.port or (443 if parts.scheme == "https" else 80)
-        if not _allowed(parts.hostname, allow):
-            await _public_only(parts.hostname, port)
-        try:
-            async with http.stream("GET", url, follow_redirects=False, timeout=FETCH_SECONDS,
-                                   headers={"Accept": "text/calendar"}) as resp:  # fmt: skip
-                if resp.status_code in (301, 302, 303, 307, 308) and "location" in resp.headers:
-                    url = urljoin(url, resp.headers["location"])
-                    continue
-                if resp.status_code >= 400:
-                    raise CalendarError(f"The calendar answered {resp.status_code}.")
-                body = bytearray()
-                async for chunk in resp.aiter_bytes():
-                    body += chunk
-                    if len(body) > MAX_BYTES:
-                        raise CalendarError("The calendar is bigger than 2 MB.")
-                return body.decode("utf-8", errors="replace")
-        except httpx.HTTPError as exc:
-            raise CalendarError(f"Couldn't fetch the calendar: {exc.__class__.__name__}.") from exc
-    raise CalendarError("The calendar URL redirects too many times.")
+        got = await shared_fetch(url, http=http, allow=allow, webcal=True, who="Tasks",
+                                 headers={"Accept": "text/calendar"}, max_bytes=MAX_BYTES,
+                                 timeout=FETCH_SECONDS, max_redirects=MAX_REDIRECTS)  # fmt: skip
+    except FetchError as exc:
+        raise CalendarError(str(exc)) from exc
+    if not got.ok:
+        raise CalendarError(f"The calendar answered {got.status}.")
+    return got.text
 
 
 def _local(value) -> dt.datetime:
@@ -405,11 +369,11 @@ def calendar_events(items: list, first: dt.date, last: dt.date) -> list[Event]:
 
 class Planner:
     def __init__(self, db: Database, tracker: Tracker, http: Callable[[], httpx.AsyncClient],
-                 allow: set[str] | None = None,
+                 allow: Allow | set[str] | None = None,
                  calendar: tuple[str, str] | None = None):  # fmt: skip
         self.db = Store(db)
         self.t = tracker
-        self.ics = IcsSources(db, http, {a.lower() for a in (allow or set())})
+        self.ics = IcsSources(db, http, allow if isinstance(allow, Allow) else Allow.parse(allow))
         self.calendar: CalendarApp | None = None
         if calendar and calendar[0] and calendar[1]:
 

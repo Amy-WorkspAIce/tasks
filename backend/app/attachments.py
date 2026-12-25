@@ -8,14 +8,13 @@ Served safely: images, PDFs and plain text open in the browser; everything else 
 and nothing is ever served as HTML or SVG from the app's own origin.
 """
 
-import ipaddress
 import mimetypes
 import re
-import socket
 import time
 from pathlib import Path
 
 import httpx
+from amy_common.fetch import Allow, FetchError, safe_fetch
 
 from app.db import Database, new_id
 
@@ -55,26 +54,10 @@ def guess_type(name: str) -> str:
     return mimetypes.guess_type(name)[0] or "application/octet-stream"
 
 
-def public_url(url: str) -> None:
-    """Refuse links that aren't http(s) or that point at this machine or the local network."""
-    u = httpx.URL(url)
-    if u.scheme not in ("http", "https") or not u.host:
-        raise AttachmentError("Only http(s) links can be attached.")
-    try:
-        infos = socket.getaddrinfo(u.host, u.port or (443 if u.scheme == "https" else 80))
-    except OSError:
-        raise AttachmentError(f"Can't find {u.host}.") from None
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if not ip.is_global:
-            raise AttachmentError(
-                f"{u.host} is on this machine or the local network; attach the file instead."
-            )
-
-
 class Attachments:
-    def __init__(self, db: Database, root: Path, max_bytes: int):
+    def __init__(self, db: Database, root: Path, max_bytes: int, allow: Allow | None = None):
         self.db = db
+        self.allow = allow or Allow()
         self.root = root
         self.max_bytes = max_bytes
         root.mkdir(parents=True, exist_ok=True)
@@ -142,28 +125,25 @@ class Attachments:
         return await self.add(tid, name, mime or guess_type(name), read, author)
 
     async def fetch(self, url: str) -> tuple[str, str | None, bytes]:
-        """Download a public http(s) file for attaching: (name, type, bytes). Addresses on this
-        machine or the local network are refused, so a link can't reach the suite's own
-        services; at most 3 redirects, and the upload limit applies."""
-        async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
-            for _ in range(4):
-                public_url(url)
-                async with client.stream("GET", url, headers={"User-Agent": "Amy-Tasks"}) as r:
-                    if r.is_redirect and r.headers.get("location"):
-                        url = str(r.url.join(r.headers["location"]))
-                        continue
-                    if r.status_code >= 400:
-                        raise AttachmentError(f"That link answered {r.status_code}.")
-                    data = bytearray()
-                    async for chunk in r.aiter_bytes():
-                        data += chunk
-                        if len(data) > self.max_bytes:
-                            raise AttachmentError(
-                                f"That file is over the {self.max_bytes // (1 << 20)} MB limit."
-                            )
-                    name = clean_name(r.url.path.rsplit("/", 1)[-1]) if r.url.path else "file"
-                    return name, r.headers.get("content-type"), bytes(data)
-        raise AttachmentError("That link redirects too many times.")
+        """Download a public http(s) file for attaching: (name, type, bytes), with the suite's
+        one safe fetch (AMY-191): addresses on this machine or the local network are refused
+        (unless an admin allows them), so a link can't reach the suite's own services; at most
+        3 redirects, and the upload limit applies."""
+        try:
+            got = await safe_fetch(url, allow=self.allow, who="Tasks", timeout=60,
+                                   max_bytes=self.max_bytes,
+                                   headers={"User-Agent": "Amy-Tasks"})  # fmt: skip
+        except FetchError as exc:
+            if "more than" in str(exc):
+                raise AttachmentError(
+                    f"That file is over the {self.max_bytes // (1 << 20)} MB limit."
+                ) from exc
+            raise AttachmentError(str(exc)) from exc
+        if not got.ok:
+            raise AttachmentError(f"That link answered {got.status}.")
+        path = httpx.URL(got.url).path
+        name = clean_name(path.rsplit("/", 1)[-1]) if path.strip("/") else "file"
+        return name, got.headers.get("content-type"), got.content
 
     def delete(self, tid: str, aid: str, author: str) -> dict | None:
         a = self.get(tid, aid)

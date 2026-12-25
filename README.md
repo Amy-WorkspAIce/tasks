@@ -21,7 +21,7 @@ One loop: plan the day in time blocks, do the work, then look back over the week
   Apple, Nextcloud) in Settings → Calendars and day plan. Tasks only reads it, keeps a copy for
   15 minutes, and fetches it safely: http(s) only, 2 MB and 10 seconds at most, redirects
   checked, and never an address inside your network unless an admin lists the host in
-  `AMY_CALENDAR_ALLOW_HOSTS`. Each person's calendars are their own.
+  `AMY_FETCH_ALLOW_HOSTS`. Each person's calendars are their own.
 - **Your tasks in your phone's calendar:** turn on the feed for a private address with your
   dated tasks (all day) and time blocks. Anyone with the address can read it; make a new one to
   cut off the old. Set the app's address (Settings → Reminders) for a full link.
@@ -311,7 +311,7 @@ Then connect it in the AI Platform: *Settings → Connected apps → Add*, URL
 | `AMY_MAX_UPLOAD_MB` | `25` | Largest file that can be attached to a task. |
 | `TZ` | UTC | Sets what "today" means for due dates, reminders and Amy's `my_day`. |
 | `AMY_AI_URL`, `AMY_AI_KEY` | | The AI Platform, for the AI helpers (the hub sets them). |
-| `AMY_CALENDAR_ALLOW_HOSTS` | *(none)* | Comma-separated hosts inside your network that calendar addresses may point at (for example a Nextcloud on your LAN). |
+| `AMY_FETCH_ALLOW_HOSTS` | *(none)* | Comma-separated hosts inside your network that calendar addresses, ntfy topics and attached links may point at (names, addresses or ranges like `192.168.50.0/24`; for example a Nextcloud or ntfy on your LAN). Suite-wide; the older `AMY_CALENDAR_ALLOW_HOSTS` still works. |
 
 ## API
 

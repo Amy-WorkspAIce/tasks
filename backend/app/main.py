@@ -9,6 +9,7 @@ import httpx
 from amy_common.ai import AIClient
 from amy_common.backup import apply_pending_restore, backup_router
 from amy_common.directory import DirectoryPeople
+from amy_common.fetch import allow_hosts
 from amy_common.files import files_router
 from amy_common.mcp import McpServer
 from amy_common.people import account_events
@@ -79,7 +80,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.tracker.automations = Automations(app.state.tracker.db, app.state.tracker)
     app.state.tracker.smart = Smart(app.state.tracker.db, app.state.tracker)
     app.state.tracker.organize = Organize(app.state.tracker.db, app.state.tracker)
-    allow = {h.strip() for h in settings.calendar_allow_hosts.split(",") if h.strip()}
+    allow = allow_hosts(extra=settings.calendar_allow_hosts)
     app.state.tracker.planner = Planner(app.state.tracker.db, app.state.tracker,
                                         lambda: app.state.http, allow,
                                         (settings.calendar_url, settings.calendar_key))  # fmt: skip
@@ -88,7 +89,10 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.tracker.overview = Overview(app.state.tracker.db, app.state.tracker)
     app.state.github = GitHub(settings.data_dir, app.state.http, settings.github_token)
     app.state.tracker.attachments = Attachments(
-        app.state.tracker.db, settings.data_dir / "attachments", settings.max_upload_mb << 20
+        app.state.tracker.db,
+        settings.data_dir / "attachments",
+        settings.max_upload_mb << 20,
+        allow,
     )
     app.state.jira = Importer(
         app.state.tracker, app.state.tracker.attachments, settings.max_upload_mb << 20
@@ -105,7 +109,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.tracker.ensure_default()
     access.name_old_history()
     access.share_what_bots_own()
-    app.state.notifier = Notifier(app.state.tracker, lambda: app.state.http)
+    app.state.notifier = Notifier(app.state.tracker, lambda: app.state.http, allow)
     app.state.ai = AIClient(settings.ai_url, settings.ai_key, app.state.http, app="Tasks")
     app.state.assistant = Assistant(app.state.tracker, app.state.ai)
     app.state.mcp = McpServer(

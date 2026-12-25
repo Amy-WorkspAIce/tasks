@@ -16,6 +16,7 @@ import re
 from collections.abc import Callable
 
 import httpx
+from amy_common.fetch import Allow, FetchError, safe_fetch
 
 from app.access import Actor, _actor, use
 from app.push import task_label
@@ -42,9 +43,11 @@ PREF_KEYS = ("ntfy_url", "ntfy_token", "digest_enabled", "digest_time")
 
 
 class Notifier:
-    def __init__(self, tracker: Tracker, http: Callable[[], httpx.AsyncClient]):
+    def __init__(self, tracker: Tracker, http: Callable[[], httpx.AsyncClient],
+                 allow: Allow | None = None):  # fmt: skip
         self.tracker = tracker
         self.http = http
+        self.allow = allow or Allow()
 
     def main(self) -> str:
         """The person the install's older (single-user) settings belong to."""
@@ -114,13 +117,13 @@ class Notifier:
         if s.get("ntfy_token"):
             headers["Authorization"] = f"Bearer {s['ntfy_token']}"
         try:
-            resp = await self.http().post(
-                url, content=message.encode(), headers=headers, timeout=15
-            )
-        except httpx.HTTPError as exc:
-            raise NotifyError(f"Couldn't reach ntfy at {url}: {exc.__class__.__name__}") from exc
-        if resp.status_code >= 400:
-            raise NotifyError(f"ntfy answered {resp.status_code}: {resp.text[:200]}")
+            resp = await safe_fetch(url, http=self.http(), allow=self.allow, method="POST",
+                                    content=message.encode(), headers=headers, timeout=15,
+                                    who="Tasks", max_bytes=64 << 10)  # fmt: skip
+        except FetchError as exc:
+            raise NotifyError(f"Couldn't reach ntfy at {url}: {exc}") from exc
+        if not resp.ok:
+            raise NotifyError(f"ntfy answered {resp.status}: {resp.text[:200]}")
         return True
 
     def _link(self, key: str) -> str:

@@ -7,6 +7,23 @@ from app.config import Settings
 from app.main import create_app
 
 AUTH = {"Authorization": "Bearer test-key"}
+TEST_DOMAINS = (".example", ".test", ".bad", ".invalid")
+
+
+@pytest.fixture(autouse=True)
+def test_names_look_public(monkeypatch):
+    """Made-up hosts in tests (ntfy.example) resolve to a public address for the safe fetch,
+    so tests never need real DNS; other names resolve as usual."""
+    import asyncio.base_events
+
+    real = asyncio.base_events.BaseEventLoop.getaddrinfo
+
+    async def resolve(self, host, port, *args, **kwargs):
+        if isinstance(host, str) and host.rstrip(".").endswith(TEST_DOMAINS):
+            return [(2, 1, 6, "", ("93.184.215.14", port or 0))]
+        return await real(self, host, port, *args, **kwargs)
+
+    monkeypatch.setattr(asyncio.base_events.BaseEventLoop, "getaddrinfo", resolve)
 
 
 @pytest.fixture

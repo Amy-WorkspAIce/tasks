@@ -136,5 +136,36 @@ def test_amy_attaches_files(client, mcp):
     for url in ("http://127.0.0.1:8530/api/tasks", "http://localhost/x.png",
                 "http://192.168.1.10/x.png", "file:///etc/passwd"):  # fmt: skip
         text, err = mcp.call("attach_file", task=key, url=url)
-        assert err and ("local network" in text or "http(s)" in text), (url, text)
+        assert err and ("inside your network" in text or "starts with" in text), (url, text)
     assert len(client.get(f"/api/tasks/{key}", headers=AUTH).json()["attachments"]) == 2
+
+
+def test_a_link_that_rebinds_to_the_network_is_never_fetched(monkeypatch, tmp_path):
+    import asyncio
+
+    import httpx
+    import pytest
+
+    from app.attachments import AttachmentError, Attachments
+    from app.db import Database
+
+    answers = iter([["93.184.215.14"]] + [["192.168.50.132"]] * 5)
+
+    async def resolve(self, host, port, **kw):
+        return [(2, 1, 6, "", (a, port)) for a in next(answers)]
+
+    monkeypatch.setattr("asyncio.base_events.BaseEventLoop.getaddrinfo", resolve)
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.host)
+        return httpx.Response(302, headers={"location": "https://files.example/b.png"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        "httpx.AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler))
+    )
+    store = Attachments(Database(tmp_path / "t.db"), tmp_path / "files", 1 << 20)
+    with pytest.raises(AttachmentError, match="inside your network"):
+        asyncio.run(store.fetch("https://files.example/a.png"))
+    assert seen == ["93.184.215.14"]

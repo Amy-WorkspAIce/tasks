@@ -241,11 +241,13 @@ and returns blocks; only `accept` writes.
 
 Calendar events come from `EventSource`s (`async events(username, first, last)`). The ICS
 source keeps each calendar's last body for 15 minutes and expands recurrences with
-`recurring-ical-events`. `safe_fetch` allows http(s) and webcal only, resolves the host and
-refuses any address that isn't global (loopback, private, link-local, metadata) unless the host
-is in `AMY_CALENDAR_ALLOW_HOSTS`, follows at most 3 redirects checking each hop, and stops at 2
-MB or 10 seconds. A future Calendar app is another `EventSource`; nothing else changes. Known
-gap: a DNS answer that changes between the check and the connect isn't caught.
+`recurring-ical-events`. `safe_fetch` (the suite's `amy_common.fetch`, AMY-191) allows http(s)
+and webcal only, resolves the host once and refuses any address that isn't public (loopback,
+private, link-local, metadata, carrier-grade NAT) unless the host is in `AMY_FETCH_ALLOW_HOSTS`
+(or the older `AMY_CALENDAR_ALLOW_HOSTS`), connects to the address it checked (so a DNS answer
+that changes between the check and the connect can't reach the network), follows at most 3
+redirects checking each hop, and stops at 2 MB or 10 seconds. Links to attach and ntfy topics
+go through it too. A future Calendar app is another `EventSource`; nothing else changes.
 
 The feed out is a random token per person in `calendar_feeds`; the public route acts as that
 person, so the feed holds only what they can see. A new token replaces the old one.
