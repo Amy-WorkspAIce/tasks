@@ -238,8 +238,8 @@ export class Api {
   restoreTask = (id: string) => this.send<Task>("POST", `/api/tasks/${id}/restore`);
   purgeTask = (id: string) => this.send<void>("DELETE", `/api/tasks/${id}?forever=true`);
 
-  notes = (project?: string, q = "") =>
-    this.request<NoteSummary[]>(`/api/notes?${new URLSearchParams({ ...(project ? { project } : {}), q })}`);
+  notes = (project?: string, q = "", order: Record<string, string> = {}) =>
+    this.request<NoteSummary[]>(`/api/notes?${new URLSearchParams({ ...(project ? { project } : {}), q, ...order })}`);
   note = (id: string) => this.request<Note>(`/api/notes/${id}`);
   createNote = (body: { title?: string; body?: string; project?: string }) => this.send<Note>("POST", "/api/notes", body);
   updateNote = (id: string, body: Partial<{ title: string; body: string; pinned: boolean; project: string | null }>) =>

@@ -12,6 +12,7 @@
   "identity_env": "AMY_HUB_SECRET",
   "mcp": "/mcp",
   "files": "/api/files",
+  "search": "/api/search/items",
   "service_accounts": "/api/service-keys/hub",
   "requires": {
     "ai": {

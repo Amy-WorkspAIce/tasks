@@ -7,6 +7,7 @@ import re
 import time
 
 import httpx
+from amy_common.files import FileError, sort_rows
 from amy_common.identity import SERVICE, use
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -16,6 +17,7 @@ from app import __version__, flow, quick, stats, timeline
 from app.access import ITEM_TYPES, Access, AccessError, Actor
 from app.assist import AssistError
 from app.attachments import AttachmentError
+from app.file_api import pinned_first
 from app.github import GitHubError
 from app.jira_import import MAX_CSV_BYTES, JiraError
 from app.notify import NotifyError
@@ -1593,14 +1595,21 @@ class NotePatch(BaseModel):
 
 @router.get("/notes")
 async def list_notes(request: Request, project: str | None = None,
-                     q: str = Query("", max_length=200), trash: bool = False) -> list[dict]:  # fmt: skip
+                     q: str = Query("", max_length=200), trash: bool = False,
+                     sort: str | None = None, dir: str | None = None) -> list[dict]:  # fmt: skip
+    """Notes, pinned and newest first; with ``sort`` (updated, name, updated_by) and ``dir``
+    (asc, desc) in Home's order, pinned notes still on top (AMY-212)."""
     t = _t(request)
     pid = (
         None
         if project is None
         else ("" if project == "none" else _run(t.project, project, "viewer")["id"])
     )
-    return t.db.notes(pid, q, trash, visible=t.visible())
+    found = t.db.notes(pid, q, trash, limit=5000 if sort else 500, visible=t.visible())
+    try:
+        return pinned_first(sort_rows(found, sort, dir))
+    except FileError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/notes", status_code=201)

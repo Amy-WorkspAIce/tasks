@@ -12,6 +12,7 @@ from amy_common.directory import DirectoryPeople
 from amy_common.files import files_router
 from amy_common.mcp import McpServer
 from amy_common.people import account_events
+from amy_common.search import search_router
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
@@ -35,6 +36,7 @@ from app.planner import Planner
 from app.push import Push
 from app.review import Review
 from app.scopes import SCOPES
+from app.search_api import finder
 from app.security import load_or_create_api_key, require_api_key
 from app.service import Events, Tracker
 from app.smart import Smart
@@ -119,6 +121,9 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.include_router(directory.router(require_api_key, identity=access.id))
     app.include_router(routes.router)
     app.include_router(files_router(TasksFiles(app.state.tracker), require_api_key))
+    app.include_router(
+        search_router("Tasks", finder(app.state.tracker), require_api_key, "/api/search/items")
+    )
     app.include_router(routes.mcp)
     _mount_frontend(app, settings)
     return app

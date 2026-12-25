@@ -4,6 +4,9 @@ import type { Route } from "../App";
 import { ago, whoDid, type Api, type Note, type NoteSummary, type Priority, type Project } from "../api";
 import { Markdown } from "../components";
 import { Icon } from "@amy-workspaice/suite/icons";
+import { SortControl, sortParams, useListSort, type ListSort } from "@amy-workspaice/suite/sort";
+
+const SORTS: ListSort[] = ["updated", "name", "updated_by"];
 
 type Props = {
   api: Api;
@@ -15,14 +18,16 @@ type Props = {
   version: number;
 };
 
-/** Notes: a list on the left, the open note on the right (Markdown, saved as you type). */
+/** Notes: a list on the left (searched and sorted, pinned on top), the open note on the right
+ * (Markdown, saved as you type). */
 export function NotesView({ api, project, noteId, go, onError, openTask, version }: Props) {
   const [notes, setNotes] = useState<NoteSummary[] | null>(null);
   const [query, setQuery] = useState("");
+  const [order, setOrder] = useListSort("tasks:notes-sort", SORTS);
 
   const load = useCallback(() => {
-    api.notes(project?.key, query).then(setNotes).catch(onError);
-  }, [api, project?.key, query, onError]);
+    api.notes(project?.key, query, sortParams(order)).then(setNotes).catch(onError);
+  }, [api, project?.key, query, order, onError]);
 
   useEffect(() => {
     const t = setTimeout(load, query ? 200 : 0);
@@ -54,6 +59,7 @@ export function NotesView({ api, project, noteId, go, onError, openTask, version
           <Icon name="search" />
           <input type="search" placeholder="Search notes" value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
+        <SortControl value={order} onChange={setOrder} choices={SORTS} id="notes-sort" />
         {notes === null ? (
           <p className="muted small">Loading…</p>
         ) : notes.length === 0 ? (

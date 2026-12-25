@@ -8,9 +8,11 @@ activity log and the UI show what Amy did; only deleting asks first.
 import datetime as dt
 import time
 
+from amy_common.files import FileError, sort_rows
 from amy_common.mcp import McpTool, ToolFailed
 
 from app import recur, timeline
+from app.file_api import pinned_first
 from app.service import PRIORITIES, TYPES, Tracker, TrackerError
 
 INSTRUCTIONS = (
@@ -1030,7 +1032,12 @@ def tools(tracker: Tracker) -> list[McpTool]:
 
     async def list_notes(args: dict) -> str:
         pid = run(tracker.project, args["project"])["id"] if args.get("project") else None
-        found = db.notes(pid, str(args.get("query") or ""), limit=50)
+        order = args.get("sort") or None
+        found = db.notes(pid, str(args.get("query") or ""), limit=5000 if order else 50)
+        try:
+            found = pinned_first(sort_rows(found, order, args.get("dir") or None))[:50]
+        except FileError as exc:
+            raise ToolFailed(str(exc)) from exc
         if not found:
             return "No notes match."
         return "\n".join(
@@ -1561,8 +1568,12 @@ def tools(tracker: Tracker) -> list[McpTool]:
                  "move_open_to": {"type": "string"}, "name": {"type": "string"},
                  "goal": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"}},
                 ["project", "sprint"]),
-        McpTool("list_notes", "Find notes", "Notes, pinned and most recent first, or found by words.",
-                list_notes, {"query": {"type": "string"}, "project": PROJECT}, read_only=True),
+        McpTool("list_notes", "Find notes", "Notes, pinned and most recent first (or sorted by name or "
+                "by who changed them last, pinned still first), or found by words.",
+                list_notes, {"query": {"type": "string"}, "project": PROJECT,
+                             "sort": {"type": "string", "enum": ["updated", "name", "updated_by"]},
+                             "dir": {"type": "string", "enum": ["asc", "desc"]}},
+                read_only=True),
         McpTool("read_note", "Read a note", "A note's Markdown.", read_note, {"note": NOTE}, ["note"],
                 read_only=True),
         McpTool("create_note", "Create a note", "Write a Markdown note, optionally in a project.",

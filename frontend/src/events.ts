@@ -1,48 +1,18 @@
-import type { Api, ChangeEvent } from "./api";
+import { eventStream, fingerprint, sharedStream, type SharedStream } from "@amy-workspaice/suite/live";
+import { getApiKey, type Api, type ChangeEvent } from "./api";
+
+const streams = new WeakMap<Api, SharedStream<ChangeEvent>>();
 
 /**
- * Follow change events (server-sent events over fetch, since EventSource can't send the API
- * key). Reconnects after a drop. Returns a function that stops following.
+ * Follow change events. Every tab of this browser shares one stream (AMY-213): one tab holds the
+ * connection and passes events to the others, so many open tabs don't use up the browser's six
+ * connections to the server. Reconnects after a drop. Returns a function that stops following.
  */
 export function follow(api: Api, onEvent: (e: ChangeEvent) => void): () => void {
-  let stopped = false;
-  let controller: AbortController | null = null;
-
-  async function run() {
-    while (!stopped) {
-      controller = new AbortController();
-      try {
-        const resp = await api.raw("/api/events", { signal: controller.signal });
-        const reader = resp.body!.pipeThrough(new TextDecoderStream()).getReader();
-        let buffer = "";
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += value;
-          let end: number;
-          while ((end = buffer.indexOf("\n\n")) >= 0) {
-            const chunk = buffer.slice(0, end);
-            buffer = buffer.slice(end + 2);
-            const data = chunk
-              .split("\n")
-              .filter((l) => l.startsWith("data:"))
-              .map((l) => l.slice(5).trim())
-              .join("\n");
-            if (data) {
-              try {
-                onEvent(JSON.parse(data));
-              } catch {}
-            }
-          }
-        }
-      } catch {}
-      if (!stopped) await new Promise((r) => setTimeout(r, 3000));
-    }
+  let stream = streams.get(api);
+  if (!stream) {
+    stream = sharedStream<ChangeEvent>(`tasks:${fingerprint(getApiKey())}`, eventStream((signal) => api.raw("/api/events", { signal })));
+    streams.set(api, stream);
   }
-
-  void run();
-  return () => {
-    stopped = true;
-    controller?.abort();
-  };
+  return stream.subscribe(onEvent);
 }

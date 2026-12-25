@@ -66,3 +66,8 @@ class TasksFiles:
     def delete(self, item_id: str) -> None:
         n = self._note(item_id)
         self._run(self.t.delete_note, n["id"], by=self.t.me())
+
+
+def pinned_first(notes: list[dict]) -> list[dict]:
+    """Pinned notes on top, each group keeping its order (the notes list's own rule)."""
+    return [n for n in notes if n.get("pinned")] + [n for n in notes if not n.get("pinned")]

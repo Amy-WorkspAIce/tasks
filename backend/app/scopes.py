@@ -121,6 +121,7 @@ SCOPES = ScopeMap(
         ("GET /api/system", "tasks:read"),
         ("GET /api/notes*", "notes:read"),
         ("GET /api/files", "notes:read"),
+        ("GET /api/search/items", "tasks:read"),
         ("* /api/files/*", "notes:write"),
         ("* /api/notes*", "notes:write"),
         ("GET /api/activity", "activity:read"),
