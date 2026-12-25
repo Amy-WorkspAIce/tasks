@@ -42,7 +42,9 @@ jobs:
       - run: npm run build
 
   browser:
-    uses: Amy-WorkspAIce/common/.github/workflows/e2e.yml@v0.22.1
+    uses: Amy-WorkspAIce/common/.github/workflows/e2e.yml@v0.27.0
     with:
       app: tasks
       port: 8530
+      fake-ai: true
+      fake-ai-answers: e2e/fake-ai.json

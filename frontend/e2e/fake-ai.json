@@ -1,0 +1,13 @@
+{
+  "answers": [
+    {
+      "match": "status update for the project",
+      "reply": "{\"status\": \"at_risk\", \"body\": \"Checkout moved forward, but two tasks are overdue. Next: finish the payment page.\"}"
+    },
+    {
+      "match": "Break this task into",
+      "reply": "[{\"title\": \"Sketch the form\", \"description\": \"Fields and errors\"}, {\"title\": \"Wire up the payment provider\", \"description\": \"\"}, {\"title\": \"Test a real order\", \"description\": \"\"}]"
+    }
+  ],
+  "default": "This is a reply from the test AI."
+}
