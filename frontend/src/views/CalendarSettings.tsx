@@ -1,15 +1,23 @@
 import { copyText } from "../components";
 import { useCallback, useEffect, useState } from "react";
-import type { Api, CalendarFeed, CalendarSource, PlannerPrefs } from "../api";
+import type { Api, CalendarApp, CalendarFeed, CalendarMove, CalendarSource, PlannerPrefs } from "../api";
+import { appLink } from "@amy-workspaice/suite/people";
+import { useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 const COLORS = ["", "cyan", "magenta", "violet", "amber", "green", "red"];
 
 /** Calendars and the day plan (AMY-104): read-only calendars shown in the planner, a private
- * feed of your dated tasks and time blocks for your phone's calendar, and working hours. */
+ * feed of your dated tasks and time blocks for your phone's calendar, and working hours. With the
+ * Calendar app installed, the planner reads your calendars from there (AMY-214) and the ones
+ * subscribed here can move there (AMY-216). */
 export function CalendarSettings({ api }: { api: Api }) {
   const [cals, setCals] = useState<CalendarSource[] | null>(null);
+  const [link, setLink] = useState<CalendarApp | null>(null);
+  const [moved, setMoved] = useState<CalendarMove | null>(null);
+  const suite = useSuiteTheme();
+  const calendarHref = appLink(suite, "calendar", "/");
   const [feed, setFeed] = useState<CalendarFeed | null>(null);
   const [prefs, setPrefs] = useState<PlannerPrefs | null>(null);
   const [url, setUrl] = useState("");
@@ -21,8 +29,9 @@ export function CalendarSettings({ api }: { api: Api }) {
 
   const load = useCallback(async () => {
     try {
-      const [c, f, p] = await Promise.all([api.calendars(), api.calendarFeed(), api.plannerPrefs()]);
+      const [c, f, p, l] = await Promise.all([api.calendars(), api.calendarFeed(), api.plannerPrefs(), api.calendarApp()]);
       setCals(c);
+      setLink(l);
       setFeed(f);
       setPrefs(p);
     } catch (e) {
@@ -49,6 +58,32 @@ export function CalendarSettings({ api }: { api: Api }) {
     }
   }
 
+  async function moveAll() {
+    setBusy(true);
+    setMessage("");
+    try {
+      setMoved(await api.moveCalendars());
+      await load();
+    } catch (e) {
+      onError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function moveBack(c: CalendarSource) {
+    try {
+      await api.moveCalendarBack(c.id);
+      setMoved(null);
+    } catch (e) {
+      onError(e);
+    }
+    void load();
+  }
+
+  const linked = !!link?.linked;
+  const waiting = (cals ?? []).filter((c) => !c.moved);
+
   async function savePrefs(body: Partial<PlannerPrefs>) {
     try {
       setPrefs(await api.setPlannerPrefs(body));
@@ -63,9 +98,40 @@ export function CalendarSettings({ api }: { api: Api }) {
     <section className="card setting">
       <h2>Calendars and day plan</h2>
       <h3 className="label">Calendars to show in your day plan</h3>
-      <p className="muted small">
-        Paste a calendar's private ICS address (Google: Settings → your calendar → "Secret address in iCal format"; Outlook: Publish calendar → ICS). Tasks only reads it.
-      </p>
+      {linked ? (
+        <p className="muted small">
+          Your day plan reads your calendars from the Calendar app: your meetings, calendars shared with you, your subscriptions and invitations you accepted. Plans leave room for anything marked busy. Subscribe to more calendars in Calendar.{" "}
+          {calendarHref && (
+            <a href={calendarHref} target="_blank" rel="noreferrer">
+              Open Calendar
+            </a>
+          )}
+        </p>
+      ) : (
+        <p className="muted small">
+          Paste a calendar's private ICS address (Google: Settings → your calendar → "Secret address in iCal format"; Outlook: Publish calendar → ICS). Tasks only reads it.
+        </p>
+      )}
+      {linked && link?.error && <p className="small late">Calendar: {link.error}</p>}
+      {linked && waiting.length > 0 && (
+        <p className="small">
+          {waiting.length === 1 ? "1 calendar is" : `${waiting.length} calendars are`} still read here. Move {waiting.length === 1 ? "it" : "them"} to Calendar to keep every calendar in one place. You can move {waiting.length === 1 ? "it" : "each"} back.{" "}
+          <button className="small" disabled={busy} onClick={() => void moveAll()}>
+            {busy ? "Moving…" : "Move to Calendar"}
+          </button>
+        </p>
+      )}
+      {moved && (
+        <p className="small muted">
+          {moved.moved.length ? `Moved to Calendar: ${moved.moved.map((m) => m.name).join(", ")}.` : "Nothing moved."}
+          {moved.failed.map((f) => (
+            <span key={f.id} className="late">
+              {" "}
+              {f.name} stayed here: {f.error}
+            </span>
+          ))}
+        </p>
+      )}
       {cals?.length ? (
         <ul className="calendar-list">
           {cals.map((c) => (
@@ -73,15 +139,22 @@ export function CalendarSettings({ api }: { api: Api }) {
               <span className={`cal-swatch ${c.color}`} aria-hidden />
               <span className="grow">
                 {c.name}
-                {c.error ? <span className="small late"> · {c.error}</span> : c.fetched_at ? <span className="small muted"> · updated {new Date(c.fetched_at * 1000).toLocaleTimeString()}</span> : null}
+                {c.moved ? <span className="small muted"> · in Calendar now; this old copy isn't read</span> : c.error ? <span className="small late"> · {c.error}</span> : c.fetched_at ? <span className="small muted"> · updated {new Date(c.fetched_at * 1000).toLocaleTimeString()}</span> : null}
               </span>
-              <button className="link small" onClick={async () => { try { await api.refreshCalendar(c.id); } catch (e) { onError(e); } void load(); }}>
-                <Icon name="restart" size={12} /> Refresh
-              </button>
+              {c.moved ? (
+                <button className="link small" onClick={() => void moveBack(c)}>
+                  <Icon name="undo" size={12} /> Move back
+                </button>
+              ) : (
+                <button className="link small" onClick={async () => { try { await api.refreshCalendar(c.id); } catch (e) { onError(e); } void load(); }}>
+                  <Icon name="restart" size={12} /> Refresh
+                </button>
+              )}
               <button
                 className="link small"
                 onClick={async () => {
-                  if (!(await confirmDialog({ title: `Remove ${c.name}?`, text: "Its events leave your day plan. The calendar itself isn't changed.", ok: "Remove", danger: true }))) return;
+                  const text = c.moved ? "Only this old copy goes: the calendar stays in the Calendar app." : "Its events leave your day plan. The calendar itself isn't changed.";
+                  if (!(await confirmDialog({ title: `Remove ${c.name}?`, text, ok: "Remove", danger: true }))) return;
                   try {
                     await api.deleteCalendar(c.id);
                   } catch (e) {
@@ -96,8 +169,9 @@ export function CalendarSettings({ api }: { api: Api }) {
           ))}
         </ul>
       ) : (
-        cals && <p className="muted small">No calendars yet.</p>
+        cals && !linked && <p className="muted small">No calendars yet.</p>
       )}
+      {!linked && (
       <div className="calendar-add">
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… or webcal://… (.ics)" aria-label="Calendar address" />
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (optional)" aria-label="Calendar name" />
@@ -112,6 +186,7 @@ export function CalendarSettings({ api }: { api: Api }) {
           {busy ? "Checking…" : "Add"}
         </button>
       </div>
+      )}
       {message && <p className="small late">{message}</p>}
 
       <h3 className="label">Your tasks in your phone's calendar</h3>

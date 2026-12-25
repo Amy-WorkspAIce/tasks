@@ -54,6 +54,7 @@ SCOPES = ScopeMap(
         ("GET /api/me/calendar-items", "tasks:read"),
         ("* /api/me/calendar-feed", NEVER),
         ("GET /api/me/calendars", "tasks:read"),
+        ("GET /api/me/calendar-app", "tasks:read"),
         ("* /api/me/calendars*", "tasks:write"),
         ("GET /api/me/planner", "tasks:read"),
         ("* /api/me/planner", "tasks:write"),

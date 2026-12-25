@@ -78,7 +78,8 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.tracker.organize = Organize(app.state.tracker.db, app.state.tracker)
     allow = {h.strip() for h in settings.calendar_allow_hosts.split(",") if h.strip()}
     app.state.tracker.planner = Planner(app.state.tracker.db, app.state.tracker,
-                                        lambda: app.state.http, allow)  # fmt: skip
+                                        lambda: app.state.http, allow,
+                                        (settings.calendar_url, settings.calendar_key))  # fmt: skip
     app.state.tracker.review = Review(app.state.tracker.db, app.state.tracker)
     app.state.tracker.habits = Habits(app.state.tracker)
     app.state.tracker.overview = Overview(app.state.tracker.db, app.state.tracker)

@@ -2147,6 +2147,23 @@ async def add_calendar(request: Request, body: CalendarIn) -> dict:
     return await _arun(_planner(request).add_calendar(body.model_dump(exclude_none=True)))
 
 
+@router.get("/me/calendar-app")
+async def calendar_app(request: Request) -> dict:
+    """Whether the Calendar app feeds the day planner (then subscriptions live there)."""
+    return _planner(request).calendar_app()
+
+
+@router.post("/me/calendars/move")
+async def move_calendars(request: Request) -> dict:
+    """Move my calendar subscriptions into the Calendar app (AMY-216)."""
+    return await _arun(_planner(request).move_calendars())
+
+
+@router.post("/me/calendars/{cid}/move-back")
+async def move_calendar_back(request: Request, cid: str) -> dict:
+    return await _arun(_planner(request).move_back(cid))
+
+
 @router.patch("/me/calendars/{cid}")
 async def update_calendar(request: Request, cid: str, body: CalendarIn) -> dict:
     return _run(_planner(request).update_calendar, cid, body.model_dump(exclude_none=True))

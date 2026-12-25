@@ -87,7 +87,7 @@ export function DayPlanner({ api, onError, openTask, onChanged, version, handle 
   }
 
   function freeFrom(start: number, length: number): number {
-    const taken = plan ? [...plan.blocks.map((b) => [toMin(b.start), toMin(b.start) + b.minutes] as [number, number]), ...plan.events.map((e) => eventSpan(e, day)).filter((x): x is [number, number] => !!x)] : [];
+    const taken = plan ? [...plan.blocks.map((b) => [toMin(b.start), toMin(b.start) + b.minutes] as [number, number]), ...plan.events.filter((e) => e.busy !== false).map((e) => eventSpan(e, day)).filter((x): x is [number, number] => !!x)] : [];
     let s = start;
     for (let guard = 0; guard < 200; guard++) {
       const clash = taken.filter(([a, z]) => a < s + length && s < z);
@@ -244,6 +244,7 @@ export function DayPlanner({ api, onError, openTask, onChanged, version, handle 
           )}
         </div>
       )}
+      {plan?.calendar_app?.error && <p className="small late">Calendar: {plan.calendar_app.error} Your plan doesn't show your meetings until it's back.</p>}
       {plan?.events.some((e) => e.all_day) && (
         <div className="planner-allday">
           {plan.events.filter((e) => e.all_day).map((e) => (
@@ -265,7 +266,7 @@ export function DayPlanner({ api, onError, openTask, onChanged, version, handle 
             const span = eventSpan(e, day);
             if (!span) return null;
             return (
-              <div key={`${e.source}-${e.uid}-${e.start}`} className={`planner-event ${e.color}`} style={{ top: (Math.max(span[0], top) - top) * PX, height: Math.max(STEP, span[1] - Math.max(span[0], top)) * PX }} title={`${e.title} · ${e.source_name}${e.location ? ` · ${e.location}` : ""}`}>
+              <div key={`${e.source}-${e.uid}-${e.start}`} className={`planner-event ${e.color} ${e.busy === false ? "free" : ""}`} style={{ top: (Math.max(span[0], top) - top) * PX, height: Math.max(STEP, span[1] - Math.max(span[0], top)) * PX }} title={`${e.title} · ${e.source_name}${e.busy === false ? " · free" : ""}${e.location ? ` · ${e.location}` : ""}`}>
                 <span className="planner-label">{e.title}</span>
                 <span className="muted small">{e.start.slice(11, 16)}–{e.end.slice(11, 16)}</span>
               </div>

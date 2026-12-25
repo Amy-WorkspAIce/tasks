@@ -304,6 +304,9 @@ export class Api {
   addCalendar = (body: { url: string; name?: string; color?: string }) => this.send<CalendarSource>("POST", "/api/me/calendars", body);
   refreshCalendar = (id: string) => this.send<CalendarSource>("POST", `/api/me/calendars/${id}/refresh`);
   deleteCalendar = (id: string) => this.request<void>(`/api/me/calendars/${id}`, { method: "DELETE" });
+  calendarApp = () => this.request<CalendarApp>("/api/me/calendar-app");
+  moveCalendars = () => this.send<CalendarMove>("POST", "/api/me/calendars/move");
+  moveCalendarBack = (id: string) => this.send<CalendarSource>("POST", `/api/me/calendars/${id}/move-back`);
   calendarFeed = () => this.request<CalendarFeed>("/api/me/calendar-feed");
   newCalendarFeed = () => this.send<CalendarFeed>("POST", "/api/me/calendar-feed");
   stopCalendarFeed = () => this.request<void>("/api/me/calendar-feed", { method: "DELETE" });
@@ -433,9 +436,12 @@ export type CalendarEvent = {
   source: string;
   source_name: string;
   color: string;
+  busy?: boolean;
 };
 export type PlannerPrefs = { work_start: string; work_end: string; estimate_hours: boolean };
-export type CalendarSource = { id: string; name: string; color: string; fetched_at: number | null; error: string | null };
+export type CalendarSource = { id: string; name: string; color: string; fetched_at: number | null; error: string | null; moved?: boolean };
+export type CalendarApp = { linked: boolean; error: string | null };
+export type CalendarMove = { moved: { id: string; name: string }[]; failed: { id: string; name: string; error: string }[] };
 export type PlanTask = { key: string; title: string; minutes: number; due: string | null; project: string | null };
 export type DayPlan = {
   day: string;
@@ -444,6 +450,7 @@ export type DayPlan = {
   unscheduled: PlanTask[];
   prefs: PlannerPrefs;
   calendars: CalendarSource[];
+  calendar_app?: CalendarApp;
 };
 export type PlanSuggestion = { day: string; blocks: { task: string; title: string; start: string; minutes: number }[]; left_over: PlanTask[] };
 export type CalendarFeed = { on: boolean; path: string | null; url: string | null };

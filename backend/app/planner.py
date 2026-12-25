@@ -4,10 +4,19 @@
 some minutes. Putting a task on a day also plans it for that day in Today. A block for a task
 lasts its estimate when the person counts estimates in hours, otherwise 30 minutes.
 
-**Events** come from *sources* behind one small interface (``EventSource``): today that is
-read-only ICS calendars each person subscribes to by URL; a future Calendar app plugs in as one
-more source. Fetching an ICS URL is guarded: http(s) only, ``webcal://`` read as https, at most
-2 MB and 10 seconds, at most 3 redirects, and every host must resolve to public addresses unless
+**Events** come from *sources* behind one small interface (``EventSource``). When the Calendar
+app is installed it is the source (AMY-214): each person's own calendars, the ones shared with
+them, their subscriptions and the invitations they accepted, read as that person with Calendar's
+key and ``X-Amy-As``. Calendar shows Tasks too; those items are left out here, since the planner
+has them already. Events marked free (not busy) are shown but leave the time open.
+
+Before Calendar, people subscribed to ICS calendars here. With Calendar linked, those move
+there (AMY-216): **Move to Calendar** subscribes to each in Calendar as that person and marks
+the old one moved, so it's no longer read here; the old one stays until the person deletes it,
+and **Move back** undoes a move. New subscriptions are made in Calendar.
+
+Fetching an ICS URL is guarded: http(s) only, ``webcal://`` read as https, at most 2 MB and
+10 seconds, at most 3 redirects, and every host must resolve to public addresses unless
 an admin allows it (``AMY_CALENDAR_ALLOW_HOSTS``), so a URL can't be used to reach into the
 server's network. Calendars are cached and refreshed when older than 15 minutes.
 
@@ -74,6 +83,8 @@ FETCH_SECONDS = 10
 MAX_REDIRECTS = 3
 FRESH_SECONDS = 15 * 60
 MAX_SOURCES = 10
+CALENDAR_SECONDS = 8
+CALENDAR_FRESH = 20
 STEP = 15
 DEFAULT_MINUTES = 30
 CALENDAR_SHOW = ("assigned", "watching", "projects")
@@ -99,6 +110,7 @@ class Event:
     source: str
     source_name: str
     color: str
+    busy: bool = True
 
 
 class EventSource(Protocol):
@@ -223,6 +235,7 @@ def parse_events(text: str, first: dt.date, last: dt.date, source: dict) -> list
             end=_local(e).isoformat(timespec="minutes"), all_day=all_day,
             location=str(ev.get("LOCATION") or "")[:300], source=source["id"],
             source_name=source["name"], color=source.get("color") or "",
+            busy=str(ev.get("TRANSP") or "").upper() != "TRANSPARENT",
         ))  # fmt: skip
     out.sort(key=lambda x: (not x.all_day, x.start))
     return out
@@ -271,8 +284,8 @@ class IcsSources:
 
     def mine(self, username: str) -> list[dict]:
         return self.db.rows(
-            "SELECT id, name, url, color, fetched_at, error FROM calendar_sources "
-            "WHERE username = ? ORDER BY created_at",
+            "SELECT id, name, url, color, fetched_at, error, moved_at, moved_to "
+            "FROM calendar_sources WHERE username = ? ORDER BY created_at",
             (username,),
         )
 
@@ -292,11 +305,12 @@ class IcsSources:
 
     async def events(self, username: str, first: dt.date, last: dt.date) -> list[Event]:
         out: list[Event] = []
-        rows = self.db.rows("SELECT * FROM calendar_sources WHERE username = ?", (username,))
+        mine = "SELECT * FROM calendar_sources WHERE username = ? AND moved_at IS NULL"
+        rows = self.db.rows(mine, (username,))
         stale = [r for r in rows if (r["fetched_at"] or 0) < time.time() - FRESH_SECONDS]
         if stale:
             await asyncio.gather(*(self.refresh(r) for r in stale))
-            rows = self.db.rows("SELECT * FROM calendar_sources WHERE username = ?", (username,))
+            rows = self.db.rows(mine, (username,))
         for r in rows:
             if r["body"]:
                 try:
@@ -306,15 +320,110 @@ class IcsSources:
         return out
 
 
+class CalendarApp:
+    """The Calendar app as an EventSource, read live as each person (cached briefly)."""
+
+    def __init__(self, url: str, key: str, http: Callable[[], httpx.AsyncClient],
+                 owner: Callable[[], str | None]):  # fmt: skip
+        self.url = url.rstrip("/")
+        self.key = key
+        self.http = http
+        self.owner = owner
+        self.errors: dict[str, str] = {}
+        self._cache: dict[tuple, tuple[float, list[Event]]] = {}
+
+    def headers(self, username: str) -> dict:
+        h = {"Authorization": f"Bearer {self.key}"}
+        owner = self.owner()
+        if username and username != "me" and not (owner and owner.lower() == username.lower()):
+            h["X-Amy-As"] = username
+        return h
+
+    async def call(self, method: str, path: str, username: str, body: dict | None = None,
+                   params: dict | None = None) -> httpx.Response:  # fmt: skip
+        try:
+            return await self.http().request(
+                method, f"{self.url}{path}", json=body, params=params,
+                headers=self.headers(username), timeout=CALENDAR_SECONDS,
+            )  # fmt: skip
+        except httpx.HTTPError as exc:
+            raise CalendarError("Couldn't reach Calendar just now.") from exc
+
+    async def events(self, username: str, first: dt.date, last: dt.date) -> list[Event]:
+        key = (username.lower(), first, last)
+        hit = self._cache.get(key)
+        if hit and hit[0] > time.time():
+            return hit[1]
+        try:
+            resp = await self.call("GET", "/api/events", username, params={
+                "from": (first - dt.timedelta(days=1)).isoformat(),
+                "to": (last + dt.timedelta(days=1)).isoformat(), "tz": "UTC",
+            })  # fmt: skip
+            if resp.status_code != 200:
+                raise CalendarError(f"Calendar answered {resp.status_code}.")
+            out = calendar_events(resp.json(), first, last)
+        except (CalendarError, ValueError) as exc:
+            self.errors[username.lower()] = str(exc) or "Calendar sent something unexpected."
+            return []
+        self.errors.pop(username.lower(), None)
+        if len(self._cache) > 200:
+            self._cache.clear()
+        self._cache[key] = (time.time() + CALENDAR_FRESH, out)
+        return out
+
+    def forget(self, username: str) -> None:
+        self._cache = {k: v for k, v in self._cache.items() if k[0] != username.lower()}
+
+
+def calendar_events(items: list, first: dt.date, last: dt.date) -> list[Event]:
+    """Calendar's occurrences as planner events in local time, within ``[first, last]``:
+    without Calendar's own Tasks items and invitations the person declined."""
+    out = []
+    for i in items:
+        if not isinstance(i, dict) or i.get("tasks") or i.get("my_status") == "declined":
+            continue
+        if i.get("all_day"):
+            s = dt.datetime.combine(dt.date.fromisoformat(i["start"][:10]), dt.time())
+            e = dt.datetime.combine(dt.date.fromisoformat(i["end"][:10]), dt.time())
+        else:
+            s = _local(dt.datetime.fromisoformat(i["start"].replace("Z", "+00:00")))
+            e = _local(dt.datetime.fromisoformat(i["end"].replace("Z", "+00:00")))
+        if e.date() < first or s.date() > last or (e.date() == first and e.time() == dt.time()
+                                                    and e > s and i.get("all_day")):  # fmt: skip
+            continue
+        color = i.get("color") or ""
+        out.append(Event(
+            uid=str(i.get("id") or ""), title=str(i.get("title") or "Busy")[:300],
+            start=s.isoformat(timespec="minutes"), end=e.isoformat(timespec="minutes"),
+            all_day=bool(i.get("all_day")), location=str(i.get("location") or "")[:300],
+            source="calendar", source_name=str(i.get("calendar") or "Calendar")[:80],
+            color=color if color in COLORS else "", busy=bool(i.get("busy", True)),
+        ))  # fmt: skip
+    out.sort(key=lambda x: (not x.all_day, x.start))
+    return out
+
+
 class Planner:
     def __init__(self, db: Database, tracker: Tracker, http: Callable[[], httpx.AsyncClient],
-                 allow: set[str] | None = None):  # fmt: skip
+                 allow: set[str] | None = None,
+                 calendar: tuple[str, str] | None = None):  # fmt: skip
         self.db = Store(db)
         self.t = tracker
         self.ics = IcsSources(db, http, {a.lower() for a in (allow or set())})
-        self.sources: list[EventSource] = [self.ics]
+        self.calendar: CalendarApp | None = None
+        if calendar and calendar[0] and calendar[1]:
+
+            def owner() -> str | None:
+                return tracker.access.owner() if tracker.access else None
+
+            self.calendar = CalendarApp(calendar[0], calendar[1], http, owner)
+        self.sources: list[EventSource] = [self.ics] + ([self.calendar] if self.calendar else [])
         with db.connect() as conn:
             conn.executescript(SCHEMA)
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(calendar_sources)")}
+            for col in ("moved_at REAL", "moved_to TEXT"):
+                if col.split()[0] not in cols:
+                    conn.execute(f"ALTER TABLE calendar_sources ADD COLUMN {col}")
 
     def prefs(self) -> dict:
         raw = self.t.db.settings().get(PREFS.format(user=self.t.me().lower()))
@@ -382,11 +491,19 @@ class Planner:
         blocks = self.blocks(d)
         placed = {b["task"] for b in blocks if b["task"]}
         open_ = [self._task_line(t) for t in self.tasks_for(d) if t["key"] not in placed]
+        events = await self.events(date, date)
         return {
-            "day": d, "blocks": blocks, "events": await self.events(date, date),
+            "day": d, "blocks": blocks, "events": events,
             "unscheduled": open_, "prefs": self.prefs_view(self.prefs()),
             "calendars": [self._source_view(s) for s in self.ics.mine(self.t.me())],
+            "calendar_app": self.calendar_app(),
         }  # fmt: skip
+
+    def calendar_app(self) -> dict:
+        """Whether the Calendar app feeds the planner, and why not right now if it can't."""
+        if self.calendar is None:
+            return {"linked": False, "error": None}
+        return {"linked": True, "error": self.calendar.errors.get(self.t.me().lower())}
 
     def tasks_for(self, d: str) -> list[dict]:
         """The open tasks a day's plan is for: Today's for today (overdue first, then the
@@ -488,7 +605,7 @@ class Planner:
         prefs = self.prefs()
         busy = [(_minutes(b["start"]), _minutes(b["start"]) + b["minutes"]) for b in plan["blocks"]]
         for e in plan["events"]:
-            if e["all_day"]:
+            if e["all_day"] or not e.get("busy", True):
                 continue
             s, en = dt.datetime.fromisoformat(e["start"]), dt.datetime.fromisoformat(e["end"])
             if s.date().isoformat() <= plan["day"] <= en.date().isoformat():
@@ -528,9 +645,15 @@ class Planner:
     @staticmethod
     def _source_view(s: dict) -> dict:
         return {"id": s["id"], "name": s["name"], "color": s["color"],
-                "fetched_at": s["fetched_at"], "error": s["error"]}  # fmt: skip
+                "fetched_at": s["fetched_at"], "error": s["error"],
+                "moved": bool(s.get("moved_at"))}  # fmt: skip
 
     async def add_calendar(self, body: dict) -> dict:
+        if self.calendar is not None:
+            raise TrackerError(
+                "Subscribe to calendars in the Calendar app now: the day planner reads them "
+                "from there."
+            )
         url = str(body.get("url") or "").strip()
         if not url:
             raise TrackerError("Paste the calendar's ICS address.")
@@ -575,6 +698,52 @@ class Planner:
     def delete_calendar(self, cid: str) -> None:
         self._calendar(cid)
         self.db.run("DELETE FROM calendar_sources WHERE id = ?", (cid,))
+
+    async def move_calendars(self) -> dict:
+        """Subscribe to each of my calendars in the Calendar app, as me, and stop reading them
+        here. One that Calendar refuses stays here, with Calendar's reason."""
+        if self.calendar is None:
+            raise TrackerError("Install Calendar first: then your calendars can move there.")
+        me = self.t.me()
+        moved, failed = [], []
+        for s in self.db.rows(
+            "SELECT * FROM calendar_sources WHERE username = ? AND moved_at IS NULL "
+            "ORDER BY created_at", (me,),
+        ):  # fmt: skip
+            body = {"url": s["url"], "name": s["name"], "color": s["color"] or "violet"}
+            try:
+                resp = await self.calendar.call("POST", "/api/calendars/subscribe", me, body)
+            except CalendarError as exc:
+                failed.append({"id": s["id"], "name": s["name"], "error": str(exc)})
+                continue
+            if resp.status_code != 201:
+                failed.append({"id": s["id"], "name": s["name"], "error": _reason(resp)})
+                continue
+            self.db.run(
+                "UPDATE calendar_sources SET moved_at = ?, moved_to = ? WHERE id = ?",
+                (time.time(), str(resp.json().get("id") or ""), s["id"]),
+            )
+            moved.append({"id": s["id"], "name": s["name"]})
+        self.calendar.forget(me)
+        return {"moved": moved, "failed": failed}
+
+    async def move_back(self, cid: str) -> dict:
+        """Undo a move: read this calendar here again and remove it from Calendar."""
+        s = self._calendar(cid)
+        if not s.get("moved_at"):
+            raise TrackerError("That calendar hasn't moved to Calendar.")
+        if self.calendar is not None and s.get("moved_to"):
+            resp = await self.calendar.call(
+                "DELETE", f"/api/calendars/{s['moved_to']}", self.t.me()
+            )
+            if resp.status_code not in (204, 404):
+                raise TrackerError(f"Calendar couldn't remove it: {_reason(resp)}")
+            self.calendar.forget(self.t.me())
+        self.db.run(
+            "UPDATE calendar_sources SET moved_at = NULL, moved_to = NULL, fetched_at = NULL "
+            "WHERE id = ?", (cid,),
+        )  # fmt: skip
+        return self._source_view({**s, "moved_at": None, "moved_to": None})
 
     def feed(self) -> dict:
         row = self.db.one("SELECT token FROM calendar_feeds WHERE username = ?", (self.t.me(),))
@@ -736,6 +905,18 @@ class Planner:
     def summary(self, day: str) -> dict:
         """Today's blocks (no events: those need a fetch) for digests and tools."""
         return {"day": day, "blocks": self.blocks(day)}
+
+
+def _reason(resp: httpx.Response) -> str:
+    try:
+        detail = resp.json().get("detail")
+    except ValueError:
+        detail = None
+    return (
+        str(detail)
+        if isinstance(detail, str) and detail
+        else f"Calendar answered {resp.status_code}."
+    )
 
 
 def _same(a: str | None, b: str | None) -> bool:

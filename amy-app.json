@@ -38,6 +38,11 @@
       "url_env": "AMY_DIRECTORY_URL",
       "key_env": "AMY_DIRECTORY_KEY",
       "optional": true
+    },
+    "calendar": {
+      "url_env": "AMY_CALENDAR_URL",
+      "key_env": "AMY_CALENDAR_KEY",
+      "optional": true
     }
   },
   "provides": {
