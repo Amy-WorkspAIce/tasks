@@ -9,9 +9,10 @@ import datetime as dt
 import time
 
 from amy_common.files import FileError, sort_rows
+from amy_common.identity import AccessError
 from amy_common.mcp import McpTool, ToolFailed
 
-from app import recur, timeline
+from app import batch, recur, timeline
 from app.file_api import pinned_first
 from app.service import PRIORITIES, TYPES, Tracker, TrackerError
 
@@ -242,7 +243,7 @@ def tools(tracker: Tracker) -> list[McpTool]:
     def run(fn, *a, **kw):
         try:
             return fn(*a, **kw)
-        except TrackerError as exc:
+        except (TrackerError, AccessError) as exc:
             raise ToolFailed(str(exc)) from exc
 
     async def my_day(args: dict) -> str:
@@ -868,19 +869,25 @@ def tools(tracker: Tracker) -> list[McpTool]:
             raise ToolFailed(
                 'Give tasks as a list: [{"title": "Draft the plan", "project": "WEB"}].'
             )
-        default = args.get("project")
-        made = []
-        for i, item in enumerate(items[:100]):
+        wanted = []
+        for item in items:
             if not isinstance(item, dict):
-                raise ToolFailed(f"Task {i + 1} isn't an object.")
-            project = item.get("project") or default or "ME"
-            try:
-                t = tracker.create_task(project, fields_of(item), by="amy")
-            except TrackerError as exc:
-                done = f" (created so far: {', '.join(x['key'] for x in made)})" if made else ""
-                raise ToolFailed(f"Task {i + 1} ({item.get('title')!r}): {exc}{done}") from exc
-            made.append(t)
-        return f"Created {len(made)} task(s):\n" + "\n".join(f"- {line(t)}" for t in made)
+                wanted.append(item)
+                continue
+            extra = {k: item[k] for k in ("ref", "project", "relations") if k in item}
+            wanted.append(fields_of(item) | extra)
+        out = run(batch.create_many, tracker, wanted, "amy", None, bool(args.get("dry_run")),
+                  args.get("project") or None)  # fmt: skip
+        if not out["ok"]:
+            lines = [f"- item {p['index'] + 1}"
+                     + (f" ({p['ref'] or p['title']})" if p["ref"] or p["title"] else "")
+                     + f": {p['error']}" for p in out["problems"]]  # fmt: skip
+            raise ToolFailed("Nothing was created. Fix these and try again:\n" + "\n".join(lines))
+        if out["dry_run"]:
+            return (f"All {len(out['tasks'])} task(s) are fine; nothing was created yet. They would "
+                    "be:\n" + "\n".join(f"- {x['key']} {x['title']}" for x in out["tasks"]))  # fmt: skip
+        made = [tracker.db.task(x["id"]) for x in out["tasks"]]
+        return f"Created {len(made)} task(s):\n" + "\n".join(f"- {line(t)}" for t in made if t)
 
     async def update_task(args: dict) -> str:
         ref = str(args.get("task") or "")
@@ -1522,11 +1529,21 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 read_only=True),
         McpTool("get_task", "Read a task", "A task with its description, checklist, subtasks and "
                 "comments.", get_task, {"task": TASK}, ["task"], read_only=True),
-        McpTool("create_tasks", "Create tasks", "Create one or more tasks (each may name its project; "
-                "the default is the user's ME list).", create_tasks,
-                {"project": PROJECT,
-                 "tasks": {"type": "array", "items": {"type": "object", "properties": {"project": PROJECT, **FIELDS},
-                                                      "required": ["title"]}}},
+        McpTool("create_tasks", "Create tasks", "Create one or more tasks, up to 500 at once, all or "
+                "nothing (each may name its project; the default is the user's ME list). To load a "
+                "board, give items a ref and point parent at another item's ref (an epic's stories, a "
+                "story's subtasks); relations link items by ref or key. dry_run checks everything and "
+                "lists every problem without creating anything.", create_tasks,
+                {"project": PROJECT, "dry_run": {"type": "boolean"},
+                 "tasks": {"type": "array", "items": {"type": "object", "properties": {
+                     "project": PROJECT, **FIELDS,
+                     "ref": {"type": "string", "description": "Your own name for this item, for parent and relations"},
+                     "parent": {"type": "string", "description": "A ref from this call, or an existing task's key"},
+                     "relations": {"type": "array", "items": {"type": "object", "properties": {
+                         "relation": {"type": "string", "enum": ["blocks", "blocked_by", "duplicates", "duplicated_by", "relates"]},
+                         "task": {"type": "string", "description": "A ref from this call, or a task key"}},
+                         "required": ["relation", "task"]}}},
+                     "required": ["title"]}}},
                 ["tasks"]),
         McpTool("update_task", "Update a task", "Change a task's fields (status moves it on the board), "
                 "or its checklist: add_checklist_items, check_items / uncheck_items (1-based numbers "

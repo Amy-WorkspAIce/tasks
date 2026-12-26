@@ -135,7 +135,7 @@
     {
       "id": "projects:admin",
       "label": "Manage projects",
-      "description": "Create projects, change their settings, share them, import from Jira",
+      "description": "Create any project, change their settings, share them, import from Jira (making a project the grant names needs only Change tasks)",
       "write": true,
       "admin": true
     },
@@ -156,6 +156,7 @@
   ],
   "grant_items": {
     "key": "projects",
-    "label": "Projects"
+    "label": "Projects",
+    "create_scope": "tasks:write"
   }
 }

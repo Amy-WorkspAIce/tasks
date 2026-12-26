@@ -32,6 +32,7 @@ EDITABLE = ("title", "description", "type", "status", "priority", "assignee", "l
             "links", "blocked_reason", "start", "someday", "reminders", "habit",
             "section_id")  # fmt: skip
 FIELD_TYPES = ("text", "number", "date", "select", "checkbox")
+MANAGE_SCOPE = "projects:admin"
 RELATIONS = {
     "blocks": ("blocks", 1), "blocked_by": ("blocks", -1), "duplicates": ("duplicates", 1),
     "duplicated_by": ("duplicates", -1), "relates": ("relates", 1),
@@ -407,7 +408,10 @@ class Tracker:
         if self.access is not None:
             from app.access import current
 
-            self.access.id.bot_may_create(current(), key, "project")
+            actor = current()
+            self.access.id.bot_may_create(actor, key, "project", admin=MANAGE_SCOPE)
+            if owner is None and actor.bot and MANAGE_SCOPE not in (actor.scopes or ()):
+                owner = self.access.id.sponsor_of(actor.username)
         name = (name or "").strip()[:120] or key
         if owner is None and self.access is not None:
             owner = self.access.owner() if self.me() == "me" else self.me()

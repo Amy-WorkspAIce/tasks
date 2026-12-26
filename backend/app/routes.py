@@ -11,10 +11,10 @@ from amy_common.files import FileError, sort_rows
 from amy_common.identity import SERVICE, use
 from amy_common.search import search_item
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import __version__, flow, quick, stats, timeline
+from app import __version__, batch, flow, quick, stats, timeline
 from app.access import ITEM_TYPES, Access, AccessError, Actor
 from app.assist import AssistError
 from app.attachments import AttachmentError
@@ -881,6 +881,23 @@ async def bulk_tasks(request: Request, body: Bulk) -> dict:
     if body.fields and body.fields.project:
         fields["project"] = body.fields.project
     return _run(_t(request).bulk, body.keys, body.action, fields, _by(request), _client(request))
+
+
+class Batch(BaseModel):
+    tasks: list[dict] = Field(min_length=1)
+    project: str | None = Field(default=None, max_length=40)
+    dry_run: bool = False
+
+
+@router.post("/tasks/batch")
+async def batch_tasks(request: Request, body: Batch) -> JSONResponse:
+    """Many new tasks in one call (AMY-250): epics with their stories and subtasks (``ref`` and
+    ``parent``), sections and relations. Every problem is reported at once; nothing is saved
+    unless all are fine (422 otherwise), and ``dry_run`` only checks. 201 when saved."""
+    out = _run(batch.create_many, _t(request), body.tasks, _by(request), _client(request),
+               body.dry_run, body.project)  # fmt: skip
+    status = 422 if not out["ok"] else 201 if out["saved"] else 200
+    return JSONResponse(out, status_code=status)
 
 
 class Plan(BaseModel):

@@ -95,5 +95,8 @@ def test_amy_129_role_only_keys_get_least_privilege(client):
     assert r.status_code == 201, r.text
     scopes = r.json()["scopes"]
     assert "tasks:write" in scopes and "projects:admin" not in scopes
-    r = c.post("/api/projects", json={"key": "NEW", "name": "New"}, headers=bearer(r.json()["key"]))
+    bot = bearer(r.json()["key"])
+    r = c.post("/api/projects", json={"key": "NEW", "name": "New"}, headers=bot)
+    assert r.status_code == 403 and "grant doesn't name it" in r.json()["detail"]
+    r = c.patch("/api/projects/OPS", json={"name": "Ops"}, headers=bot)
     assert r.status_code == 403 and "projects:admin" in r.json()["detail"]

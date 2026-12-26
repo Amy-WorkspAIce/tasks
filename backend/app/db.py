@@ -426,6 +426,64 @@ class Database:
             )
         return self.task(tid)
 
+    def next_numbers(self, project_ids: set[str]) -> dict[str, int]:
+        """The number each project's next task gets."""
+        return {pid: self.one("SELECT next_number FROM projects WHERE id = ?", (pid,))["next_number"]
+                for pid in project_ids}  # fmt: skip
+
+    def insert_tasks(self, rows: list[dict], relations: list[tuple], author: str) -> list[str]:
+        """Many new tasks and their relations in one transaction (AMY-250): all or nothing.
+        ``rows`` come parents first; each has a ``slot`` (its place in the call), a
+        ``parent_slot`` or ``parent_id``, its ``number`` and a ``rank_offset`` below the top of
+        its column. ``relations`` hold ``(a, kind, b, ...)`` ends as ("slot", n) or ("id", id).
+        Returns the new ids in slot order."""
+        now = time.time()
+        ids = {r["slot"]: new_id() for r in rows}
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for pid in {r["project_id"] for r in rows}:
+                taken = [r["number"] for r in rows if r["project_id"] == pid]
+                have = db.execute(
+                    "SELECT next_number FROM projects WHERE id = ?", (pid,)
+                ).fetchone()[0]
+                if min(taken) < have:
+                    raise sqlite3.IntegrityError(
+                        "Another change took these task numbers; try again."
+                    )
+                db.execute(
+                    "UPDATE projects SET next_number = ? WHERE id = ?", (max(taken) + 1, pid)
+                )
+            tops: dict[tuple, float] = {}
+            for r in rows:
+                fields = dict(r["fields"])
+                column = (r["project_id"], fields["status"])
+                if column not in tops:
+                    low = db.execute(
+                        "SELECT min(rank) FROM tasks WHERE project_id = ? AND status = ?", column
+                    ).fetchone()[0]
+                    tops[column] = low or 0
+                parent = ids[r["parent_slot"]] if r["parent_slot"] is not None else r["parent_id"]
+                row = {
+                    "id": ids[r["slot"]], "project_id": r["project_id"], "number": r["number"],
+                    "rank": tops[column] + r["rank_offset"], "created_at": now, "updated_at": now,
+                    "created_by": author, "updated_by": author, **fields, "parent_id": parent,
+                }  # fmt: skip
+                cols = ", ".join(row)
+                db.execute(f"INSERT INTO tasks ({cols}) VALUES ({', '.join('?' * len(row))})",
+                           [_dump(v) for v in row.values()])  # fmt: skip
+                db.execute(
+                    "INSERT INTO activity (task_id, author, field, old, new, at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (row["id"], author, "created", None, None, now),
+                )
+
+            def end(e: tuple) -> str:
+                return ids[e[1]] if e[0] == "slot" else e[1]
+
+            for a, kind, b, *_ in relations:
+                db.execute("INSERT OR IGNORE INTO relations VALUES (?, ?, ?, ?, ?, ?)",
+                           (new_id(), end(a), kind, end(b), author, now))  # fmt: skip
+        return [ids[s] for s in sorted(ids)]
+
     def update_task(self, tid: str, fields: dict, author: str, log: list[tuple]) -> dict:
         now = time.time()
         fields = {**fields, "updated_at": now, "updated_by": author}

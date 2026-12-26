@@ -3,7 +3,9 @@ to a scope. People and the API key aren't limited by scopes (projects and shares
 A service account also needs its projects: a scope says *what* it may do, its projects *where*.
 """
 
-from amy_common.scopes import ANY, NEVER, PUBLIC, TOOLS, Scope, ScopeMap
+from amy_common.scopes import ANY, NEVER, PUBLIC, TOOLS, Scope, ScopeMap, granted
+
+MAKE_GRANTED = granted("projects:admin", "tasks:write")
 
 SCOPES = ScopeMap(
     [
@@ -18,7 +20,8 @@ SCOPES = ScopeMap(
         Scope(
             "projects:admin",
             "Manage projects",
-            "Create projects, change their settings, share them, import from Jira",
+            "Create any project, change their settings, share them, import from Jira (making "
+            "a project the grant names needs only Change tasks)",
         ),  # fmt: skip
         Scope("ai:use", "Use writing help", "Break down, describe and plan with AI"),
         Scope("forms:answer", "Answer forms", "Open and send members-only intake forms"),
@@ -72,6 +75,7 @@ SCOPES = ScopeMap(
         ("GET /api/projects*", "tasks:read"),
         ("POST /api/projects/*/sections", "tasks:write"),
         ("POST /api/projects/*/sprints", "sprints:write"),
+        ("POST /api/projects", MAKE_GRANTED),
         ("* /api/projects*", "projects:admin"),
         ("GET /api/shares/*", "tasks:read"),
         ("* /api/shares/*", "projects:admin"),
@@ -148,7 +152,7 @@ SCOPES = ScopeMap(
         ("list_webhooks", "webhooks:write"),
         ("create_webhook", "webhooks:write"),
         ("delete_webhook", "webhooks:write"),
-        ("create_project", "projects:admin"),
+        ("create_project", MAKE_GRANTED),
         ("update_project", "projects:admin"),
         ("create_automation", "projects:admin"),
         ("share", "projects:admin"),

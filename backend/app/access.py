@@ -230,10 +230,13 @@ class Access:
         self.share_what_bots_own(name)
         if "projects" in grants:
             wanted = []
+            scopes = grants.get("scopes") if "scopes" in grants else []
             for ref in grants.get("projects") or []:
                 p = self.db.project(str(ref))
                 if p is None:
-                    notes.append(f"No project {ref} in Tasks yet: {name} may create it")
+                    write = None if "projects:admin" in (scopes or []) else "tasks:write"
+                    notes.append(self.id.missing_note(name, str(ref).upper(), "project",
+                                                      role if write else "editor", scopes, write))  # fmt: skip
                 else:
                     wanted.append(p)
             ids = {p["id"] for p in wanted}

@@ -21,9 +21,10 @@ def accounts(tmp_path):
         yield c
 
 
-def hub_bot(c, key, projects, scopes, sponsor="sam", account="h1", name="storybook"):
+def hub_bot(c, key, projects, scopes, sponsor="sam", account="h1", name="storybook",
+            role="editor"):  # fmt: skip
     body = {"name": name, "key_hash": hashlib.sha256(key.encode()).hexdigest(),
-            "grants": {"projects": projects, "role": "editor", "scopes": scopes},
+            "grants": {"projects": projects, "role": role, "scopes": scopes},
             "sponsor": sponsor}  # fmt: skip
     r = c.put(f"/api/service-keys/hub/{account}", json=body, headers=AUTH)
     assert r.status_code == 200, r.text
@@ -35,7 +36,7 @@ def test_a_bot_creates_only_projects_its_grant_names_amy_182(accounts):
     sign_in(c, "alex", "admin")
     key = "amy_" + "s" * 40
     notes = hub_bot(c, key, ["SBE"], ["tasks:read", "tasks:write", "projects:admin"])
-    assert notes == ["No project SBE in Tasks yet: storybook may create it"]
+    assert notes == ["No project SBE in Tasks yet: storybook may make it, and only it"]
     bot = bearer(key)
     r = c.post("/api/projects", json={"key": "OTHER", "name": "Other"}, headers=bot)
     assert r.status_code == 403
@@ -107,3 +108,59 @@ def test_projects_a_bot_owned_before_reach_its_sponsor_and_admins_see_all_amy_11
     every = {p["key"]: p for p in c.get("/api/admin/projects", headers=alex).json()}
     assert every["KUM"]["owner"] == "kumiko"
     assert {"username": "sam", "role": "editor"} in every["KUM"]["shares"]
+
+
+def test_a_bot_makes_the_one_project_its_grant_names_without_admin_amy_249(accounts):
+    c = accounts
+    sign_in(c, "alex", "admin")
+    sam = sign_in(c, "sam")
+    key = "amy_" + "g" * 40
+    notes = hub_bot(c, key, ["GGN"], ["tasks:read", "tasks:write"], name="ggnext")
+    assert notes == ["No project GGN in Tasks yet: ggnext may make it, and only it"]
+    bot = bearer(key)
+    r = c.post("/api/projects", json={"key": "OTHER", "name": "Other"}, headers=bot)
+    assert r.status_code == 403 and "doesn't name" in r.json()["detail"]
+    r = c.post("/api/projects", json={"key": "GGN", "name": "GGNext"}, headers=bot)
+    assert r.status_code == 201, r.text
+    assert r.json()["owner"] == "sam"
+    assert "GGN" in [p["key"] for p in c.get("/api/projects", headers=sam).json()]
+    assert c.post("/api/tasks", json={"project": "GGN", "title": "First"},
+                  headers=bot).status_code == 201  # fmt: skip
+    r = c.patch("/api/projects/GGN", json={"name": "Mine now"}, headers=bot)
+    assert r.status_code == 403 and "projects:admin" in r.json()["detail"]
+    r = c.post("/api/projects", json={"key": "GGN", "name": "Again"}, headers=bot)
+    assert r.status_code == 400 and "already" in r.json()["detail"]
+
+
+def test_a_viewer_grant_or_a_missing_write_scope_says_why_amy_249(accounts):
+    c = accounts
+    sign_in(c, "alex", "admin")
+    viewer = "amy_" + "v" * 40
+    notes = hub_bot(c, viewer, ["GGN"], ["tasks:read", "tasks:write"], name="watcher",
+                    role="viewer")  # fmt: skip
+    assert "as viewer, watcher can't make it" in notes[0]
+    r = c.post("/api/projects", json={"key": "GGN", "name": "GGNext"}, headers=bearer(viewer))
+    assert r.status_code == 403 and "viewer on GGN" in r.json()["detail"]
+    reader = "amy_" + "r" * 40
+    notes = hub_bot(c, reader, ["WEB"], ["tasks:read"], name="reader", account="h2")
+    assert "once it also has tasks:write" in notes[0]
+    r = c.post("/api/projects", json={"key": "WEB", "name": "Web"}, headers=bearer(reader))
+    assert r.status_code == 403 and "tasks:write" in r.json()["detail"]
+
+
+def test_amy_249_the_tool_makes_a_granted_project_too(accounts):
+    c = accounts
+    sign_in(c, "alex", "admin")
+    key = "amy_" + "t" * 40
+    hub_bot(c, key, ["GGN"], ["tasks:read", "tasks:write"], name="ggnext")
+
+    def rpc(method, params):
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        return c.post("/mcp", json=body, headers=bearer(key)).json()["result"]
+
+    names = {t["name"] for t in rpc("tools/list", {})["tools"]}
+    assert "create_project" in names
+    out = rpc("tools/call", {"name": "create_project", "arguments": {"key": "GGN", "name": "G"}})
+    assert not out["isError"], out
+    out = rpc("tools/call", {"name": "create_project", "arguments": {"key": "NOPE", "name": "N"}})
+    assert out["isError"] and "doesn't name" in out["content"][0]["text"]

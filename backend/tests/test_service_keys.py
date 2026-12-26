@@ -130,7 +130,7 @@ def test_hub_service_accounts(client):
                        "scopes": ["tasks:read", "tasks:write"]}}  # fmt: skip
     r = c.put("/api/service-keys/hub/abc123", json=body, headers=AUTH)
     assert r.status_code == 200, r.text
-    assert r.json()["notes"] == ["No project NOPE in Tasks yet: Claude may create it"]
+    assert r.json()["notes"] == ["No project NOPE in Tasks yet: Claude may make it, and only it"]
 
     bot = bearer(key)
     assert c.get("/api/me", headers=bot).json()["username"] == "Claude"

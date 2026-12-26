@@ -50,9 +50,18 @@ One loop: plan the day in time blocks, do the work, then look back over the week
   project or list only if its Tasks grant names the key, even before it exists
   (`amy.py request --app tasks:SBE:editor`); anything else is refused, naming the grant to add.
   A project someone makes later with that key is shared with the bot at its role.
+- **Making that project needs no admin right** (AMY-249): with an editor grant, "Change tasks"
+  (`tasks:write`) is enough to make a project the grant names, and only that one. Its sponsor
+  then owns it and the bot is its editor, so changing its settings or sharing it still needs
+  `projects:admin`. A viewer grant can't make it. The hub's note for a project that doesn't
+  exist yet says whether the bot may make it or what it lacks.
+- **Load a board in one call** (AMY-250): `POST /api/tasks/batch` (and Amy's `create_tasks`)
+  makes up to 500 tasks at once, all or nothing, with epics, stories and subtasks pointing at
+  each other by `ref`. `dry_run` lists every problem, or the keys the tasks would get.
 - **What a bot makes is shared with its sponsor** (AMY-183): the person who made or approved the
   account in the hub gets editor on the projects and notes the bot creates (the install's owner
-  if there is none); the response says who (`shared_with`). The bot stays the owner.
+  if there is none); the response says who (`shared_with`). The bot stays the owner, unless
+  it made a project without `projects:admin` (AMY-249).
 - **Answering forms has its own scope** (AMY-185): `forms:answer` opens and sends members-only
   forms; managing them stays with `projects:admin`.
 
@@ -349,6 +358,7 @@ only what they own or what was shared with them; the key sees everything:
 | GET | `/api/import/jira/{id}` | How it's going: `state` (running, done, failed), `done`/`total`, per-project counts, `warnings`, `kept_names`. |
 | POST | `/api/quick` | `{text, project?}`: quick add. |
 | GET/PATCH/DELETE | `/api/tasks/{key}` | Details (comments, activity, subtasks), change fields, move to trash (`?forever=true` from the trash). |
+| POST | `/api/tasks/batch` | Many new tasks in one call (AMY-250): `{tasks: [...], project?, dry_run?}`, at most 500. Each item has a task's fields plus `ref` (your own name for it in this call), `project`, `parent` (a ref, the key another item will get, or an existing key, in the same project), `section` (made if new), `sprint` and `relations` (`[{relation, task: ref or key}]`). Everything is checked first: 422 with every problem (`problems: [{index, ref, title, error}]`) and nothing saved; `dry_run` gives 200 with the keys the tasks would get; otherwise 201 and all of it is saved in one transaction, then events and webhooks follow for each task. |
 | POST | `/api/tasks/{key}/move` | `{status, after}`: place on the board after another task (top if null). |
 | GET | `/api/views/{name}` | `today`, `upcoming` (`?days=28`), `anytime`, `someday` or `logbook`, across every list and project; `?who=amy` for Amy's. |
 | PUT | `/api/tasks/{key}/plan` | `{day, evening, after}`: put a task in your own Today (`day`: today, tomorrow or a date), its evening part, or out (`day: null`). `after` (a task key, `""` for the top) places it in your own order of Today or This evening. |

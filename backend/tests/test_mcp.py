@@ -113,7 +113,7 @@ def test_mistakes_come_back_as_advice(client, mcp):
         (
             "create_tasks",
             {"tasks": [{"title": "ok"}, {"title": "x", "status": "Blocked"}]},
-            "created so far: ME-1",
+            "Nothing was created",
         ),
         ("create_tasks", {"tasks": [{"title": "x", "due": "tomorrow"}]}, "YYYY-MM-DD"),
         ("update_task", {"task": "ME-1"}, "Say what to change"),
@@ -121,6 +121,8 @@ def test_mistakes_come_back_as_advice(client, mcp):
         ("list_tasks", {"status": "To do"}, "needs a project"),
         ("update_sprint", {"project": "ME", "sprint": "S9"}, "No sprint"),
     ]
+    _, err = mcp.call("create_tasks", tasks=[{"title": "ok"}])
+    assert not err
     for tool, args, advice in cases:
         text, err = mcp.call(tool, **args)
         assert err and advice in text, (tool, args, text)
