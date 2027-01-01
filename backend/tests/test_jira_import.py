@@ -4,7 +4,10 @@ import json
 import time
 
 import httpx
+import pytest
+from amy_common.fetch import SafeTransport
 
+from app.jira_import import JiraError
 from app.jira_text import adf_to_md, wiki_to_md
 from tests.conftest import AUTH
 
@@ -228,7 +231,7 @@ def _fake_jira(seen: list):
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         path = request.url.path
-        if request.url.host == "api.media.atlassian.com":
+        if request.headers["host"] == "api.media.atlassian.com":
             return httpx.Response(200, content=b"\x89PNG")
         if request.headers.get("authorization") is None:
             return httpx.Response(401)
@@ -267,7 +270,11 @@ def _fake_jira(seen: list):
                 "location": "https://api.media.atlassian.com/file/1/binary?token=t"})  # fmt: skip
         return httpx.Response(404)
 
-    return httpx.MockTransport(handler)
+    return SafeTransport(resolver=_public, transport=httpx.MockTransport(handler))
+
+
+async def _public(host: str, port: int) -> list[str]:
+    return ["104.192.141.1"]
 
 
 def test_cloud_import(client):
@@ -297,7 +304,7 @@ def test_cloud_import(client):
     assert att["name"] == "plan.png" and att["size"] == 4
     assert epic["description"] == f"The site\n\n![plan.png](attachment:{att['id']})"
     assert epic["labels"] == ["front"] and epic["sprint"]["state"] == "active"
-    media = [r for r in seen if r.url.host == "api.media.atlassian.com"]
+    media = [r for r in seen if r.headers["host"] == "api.media.atlassian.com"]
     assert media and "authorization" not in media[0].headers
 
     story = client.get("/api/tasks/WEB-2", headers=AUTH).json()
@@ -315,3 +322,27 @@ def test_cloud_only_for_atlassian_sites(client):
     r = client.post("/api/import/jira/projects", headers=AUTH,
                     json={"site": "http://192.168.1.5", "email": "a@b.c", "token": "t"})  # fmt: skip
     assert r.status_code == 400 and "atlassian.net" in r.json()["detail"]
+
+
+def test_cloud_import_never_reaches_a_rebound_address(client):
+    seen: list = []
+    answers = iter([["104.192.141.1"]] + [["192.168.50.132"]] * 20)
+
+    async def rebinding(host: str, port: int) -> list[str]:
+        return next(answers)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.host)
+        return httpx.Response(200, json={"values": [], "isLast": True})
+
+    transport = SafeTransport(resolver=rebinding, transport=httpx.MockTransport(handler))
+    jira = client.app.state.jira
+    cloud = {"site": "acme.atlassian.net", "email": "a@b.c", "token": "t"}
+
+    async def preview():
+        return await jira.preview_cloud(cloud["site"], cloud["email"], cloud["token"], transport)
+
+    assert client.portal.call(preview)["projects"] == []
+    with pytest.raises(JiraError, match="inside your network"):
+        client.portal.call(preview)
+    assert "192.168.50.132" not in seen

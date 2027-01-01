@@ -95,7 +95,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
         allow,
     )
     app.state.jira = Importer(
-        app.state.tracker, app.state.tracker.attachments, settings.max_upload_mb << 20
+        app.state.tracker, app.state.tracker.attachments, settings.max_upload_mb << 20, allow
     )
     events = app.state.tracker.events
     app.state.push = Push(app.state.tracker.db, app.state.tracker.settings, events.publish,

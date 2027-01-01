@@ -8,6 +8,8 @@ kept as an alias, so "PH-12" (in the API, Amy's tools and /browse/PH-12 links) s
 task. Running an import again picks up where it stopped: issues imported before are skipped.
 
 The API token is only held in memory while the import runs; it is never stored.
+Every request, attachment redirects included, goes through the shared safe fetch rules
+(``SafeTransport``), so a Jira address can't be made to reach the server's own network.
 """
 
 import asyncio
@@ -20,6 +22,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 import httpx
+from amy_common.fetch import Allow, FetchError, SafeTransport
 
 from app.db import new_id
 from app.jira_text import adf_to_md, wiki_to_md
@@ -205,7 +208,9 @@ def clean_site(site: str) -> str:
 
 
 class JiraCloud:
-    def __init__(self, site: str, email: str, token: str, transport=None):
+    def __init__(
+        self, site: str, email: str, token: str, transport=None, allow: Allow | None = None
+    ):
         self.site = clean_site(site)
         email, token = (email or "").strip(), (token or "").strip()
         if not email or not token:
@@ -214,7 +219,9 @@ class JiraCloud:
             base_url=self.site,
             auth=(email, token),
             timeout=60,
-            transport=transport,
+            transport=transport
+            if isinstance(transport, SafeTransport)
+            else SafeTransport(allow, who="Tasks", transport=transport),
             headers={"Accept": "application/json", "User-Agent": "Amy-Tasks"},
         )
         self.fields: dict[str, str] = {}
@@ -230,6 +237,8 @@ class JiraCloud:
         for attempt in range(6):
             try:
                 r = await self.client.request(method, path, **kwargs)
+            except FetchError as exc:
+                raise JiraError(str(exc)) from None
             except httpx.HTTPError as exc:
                 if attempt == 5:
                     raise JiraError(f"Couldn't reach {self.site}: {exc}") from None
@@ -438,15 +447,18 @@ class JiraCloud:
         redirects to its media service, which gets no credentials (httpx drops them)."""
         if not url.startswith(self.site + "/"):
             return None
-        async with self.client.stream("GET", url, follow_redirects=True) as r:
-            if r.status_code >= 400:
-                raise JiraError(f"Jira answered {r.status_code} for an attachment.")
-            data = bytearray()
-            async for chunk in r.aiter_bytes():
-                data += chunk
-                if len(data) > limit:
-                    return None
-            return bytes(data)
+        try:
+            async with self.client.stream("GET", url, follow_redirects=True) as r:
+                if r.status_code >= 400:
+                    raise JiraError(f"Jira answered {r.status_code} for an attachment.")
+                data = bytearray()
+                async for chunk in r.aiter_bytes():
+                    data += chunk
+                    if len(data) > limit:
+                        return None
+                return bytes(data)
+        except FetchError as exc:
+            raise JiraError(str(exc)) from None
 
 
 def read_csv(data: bytes) -> list[Project]:
@@ -624,8 +636,11 @@ def _norm(name: str) -> str:
 
 
 class Importer:
-    def __init__(self, tracker, attachments=None, max_bytes: int = 25 << 20):
+    def __init__(
+        self, tracker, attachments=None, max_bytes: int = 25 << 20, allow: Allow | None = None
+    ):
         self.tracker = tracker
+        self.allow = allow
         self.db = tracker.db
         self.attachments = attachments
         self.max_bytes = max_bytes
@@ -660,7 +675,7 @@ class Importer:
         return {"suggested": key, "resume": False}
 
     async def preview_cloud(self, site: str, email: str, token: str, transport=None) -> dict:
-        jira = JiraCloud(site, email, token, transport)
+        jira = JiraCloud(site, email, token, transport, self.allow)
         try:
             projects = await jira.projects()
         finally:
@@ -716,7 +731,11 @@ class Importer:
             raise JiraError("Give each project its own key.")
         if cloud is not None:
             reader = JiraCloud(
-                cloud.get("site", ""), cloud.get("email", ""), cloud.get("token", ""), transport
+                cloud.get("site", ""),
+                cloud.get("email", ""),
+                cloud.get("token", ""),
+                transport,
+                self.allow,
             )
             source = reader.source
         else:
