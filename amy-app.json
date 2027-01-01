@@ -158,5 +158,10 @@
     "key": "projects",
     "label": "Projects",
     "create_scope": "tasks:write"
+  },
+  "uses": {
+    "ntfy": {
+      "why": "Reminders and watch alerts to a self-hosted ntfy"
+    }
   }
 }
