@@ -118,8 +118,11 @@ export class Api {
   saveBaseline = (key: string, name: string) => this.send<BaselineInfo>("POST", `/api/projects/${key}/baselines`, { name });
   deleteBaseline = (key: string, id: string) => this.send<void>("DELETE", `/api/projects/${key}/baselines/${encodeURIComponent(id)}`);
   pushDependents = (ref: string, dryRun = false) => this.send<PushResult>("POST", `/api/tasks/${encodeURIComponent(ref)}/push-dependents`, { dry_run: dryRun });
-  flow = (key: string, days = 90, type = "", label = "") =>
-    this.request<Flow>(`/api/projects/${key}/flow?days=${days}${type ? `&type=${encodeURIComponent(type)}` : ""}${label ? `&label=${encodeURIComponent(label)}` : ""}`);
+  flow = (key: string, days = 90, type = "", label = "", epic = "", assignee = "") => {
+    const q = new URLSearchParams({ days: String(days) });
+    for (const [k, v] of Object.entries({ type, label, epic, assignee })) if (v) q.set(k, v);
+    return this.request<Flow>(`/api/projects/${key}/flow?${q}`);
+  };
   history = (key: string) => this.request<TaskHistory>(`/api/tasks/${encodeURIComponent(key)}/history`);
   automations = (key: string) => this.request<Automation[]>(`/api/projects/${key}/automations`);
   createAutomation = (key: string, body: AutomationInput) => this.send<Automation>("POST", `/api/projects/${key}/automations`, body);
@@ -602,6 +605,7 @@ export type StatusKind = "on_track" | "at_risk" | "off_track";
 export type ProjectOverview = {
   project: { key: string; name: string; description?: string };
   counts: { open: number; done: number; total: number; overdue: number; blocked: number; unassigned: number };
+  by_status: { status: string; name: string; category: Status["category"]; count: number }[];
   epics: { key: string; title: string; done: number; total: number; closed: boolean; due: string | null; late: boolean }[];
   milestones: { key: string; title: string; due: string | null; done: boolean; late: boolean }[];
   recent: { key: string; title: string; author: string; field: string; old: string | null; new: string | null; at: number }[];
@@ -740,13 +744,21 @@ export type Timeline = {
 };
 export type PushMove = { key: string; title: string; start: string | null; due: string | null; was_start: string | null; was_due: string | null; days: number };
 export type PushResult = { key: string; moves: PushMove[]; locked: string[]; applied: boolean };
+export type KeepingUp = {
+  weeks: { week: string; opened: number; closed: number; net: number }[];
+  opened: number;
+  closed: number;
+  net: number;
+  close_rate: number | null;
+  open_now: number;
+};
 export type FlowSummary = { count: number; avg: number; median: number; p85: number };
 export type Flow = {
   project: { key: string; name: string; statuses: Status[] };
   days: number;
   since: string;
   today: string;
-  filter: { type: string | null; label: string | null };
+  filter: { type: string | null; label: string | null; epic: string | null; assignee: string | null };
   finished: number;
   in_progress: number;
   cycle: FlowSummary | null;
@@ -754,6 +766,7 @@ export type Flow = {
   by_type: ({ type: string } & FlowSummary)[];
   in_status: { status: string; name: string; category: Status["category"]; tasks: number; avg_days: number; share: number }[];
   throughput: { week: string; done: number }[];
+  keeping_up: KeepingUp;
   cfd: { date: string; counts: Record<string, number> }[];
 };
 export type HistoryEvent = {

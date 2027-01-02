@@ -111,6 +111,9 @@ class Overview:
                        "overdue": sum(1 for t in open_ if t.get("due") and t["due"] < iso),
                        "blocked": sum(1 for t in open_ if t.get("blocked")),
                        "unassigned": sum(1 for t in open_ if not t.get("assignee"))},
+            "by_status": [{"status": st["id"], "name": st["name"], "category": st["category"],
+                           "count": sum(1 for t in work if t["status"] == st["id"])}
+                          for st in p["statuses"]],
             "epics": epics, "milestones": milestones, "recent": recent, "status": latest,
             "workload": self.workload(open_, today),
         }  # fmt: skip

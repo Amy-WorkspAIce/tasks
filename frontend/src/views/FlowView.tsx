@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Api, Flow, FlowSummary, Project, Status } from "../api";
-import { Bars, DataTable, Ranked, Tile } from "./ProgressView";
+import { person, type Api, type Flow, type FlowSummary, type KeepingUp, type Project, type Status, type Task } from "../api";
+import { Ranked, Tile } from "./ProgressView";
 
 const SLOTS = 8;
 const W = 720;
@@ -15,21 +15,25 @@ const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 /** A project's flow (AMY-169): how long work takes once started (cycle time) and from asking
  * to done (lead time), where tasks spend their time, how much finishes each week, and a
  * cumulative flow chart. Built from each task's status history. */
-export function FlowView({ api, project, onError }: { api: Api; project: Project; onError: (e: unknown) => void }) {
+export function FlowView({ api, project, tasks, onError }: { api: Api; project: Project; tasks: Task[]; onError: (e: unknown) => void }) {
   const [window_, setWindow] = useState(90);
   const [type, setType] = useState("");
+  const [epic, setEpic] = useState("");
+  const [who, setWho] = useState("");
   const [data, setData] = useState<Flow | null>(null);
+  const epics = useMemo(() => tasks.filter((t) => t.type === "epic").sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true })), [tasks]);
+  const people = useMemo(() => [...new Set(tasks.map((t) => t.assignee).filter(Boolean))].sort(), [tasks]);
 
   useEffect(() => {
     let live = true;
-    api.flow(project.key, window_, type).then((f) => live && setData(f), onError);
+    api.flow(project.key, window_, type, "", epic, who).then((f) => live && setData(f), onError);
     return () => {
       live = false;
     };
-  }, [api, project.key, window_, type, onError]);
+  }, [api, project.key, window_, type, epic, who, onError]);
 
   if (!data) return <div className="page muted">Loading…</div>;
-  const every = data.throughput.length > 16 ? 4 : data.throughput.length > 8 ? 2 : 1;
+  const k = data.keeping_up;
   return (
     <div className="page progress-page flow-page">
       <div className="progress-head">
@@ -46,9 +50,40 @@ export function FlowView({ api, project, onError }: { api: Api; project: Project
           <option value="bug">Bugs</option>
           <option value="story">Stories</option>
         </select>
+        {epics.length > 0 && (
+          <select value={epic} onChange={(e) => setEpic(e.target.value)} aria-label="Epic">
+            <option value="">All epics</option>
+            {epics.map((e) => (
+              <option key={e.key} value={e.key}>
+                {e.key} {e.title}
+              </option>
+            ))}
+          </select>
+        )}
+        <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="Assignee">
+          <option value="">Everyone</option>
+          <option value="nobody">Unassigned</option>
+          {people.map((p) => (
+            <option key={p} value={p}>
+              {person(p)}
+            </option>
+          ))}
+        </select>
         <span className="spacer" />
         <span className="muted small">From each task's status history, finished since {longDay(data.since)}.</span>
       </div>
+
+      <section className="card keeping-up">
+        <h2>Opened vs closed</h2>
+        <p className="keeping-head">{keepingUpLine(k)}</p>
+        <div className="stat-tiles">
+          <Tile label="Opened" value={k.opened} note="Made, or reopened from done" />
+          <Tile label="Closed" value={k.closed} note="Moved to done" />
+          <Tile label="Close rate" value={k.close_rate === null ? 0 : Math.round(k.close_rate * 100)} unit="%" note={k.close_rate === null ? "Nothing opened yet" : "closed for every 100 opened"} />
+          <Tile label="Open now" value={k.open_now} note={k.net === 0 ? "Same as at the start" : k.net > 0 ? `${k.net} fewer than at the start` : `${-k.net} more than at the start`} />
+        </div>
+        <OpenedClosed k={k} />
+      </section>
 
       <div className="stat-tiles">
         <Tile label="Finished" value={data.finished} note={`${data.in_progress} in progress now`} />
@@ -84,8 +119,7 @@ export function FlowView({ api, project, onError }: { api: Api; project: Project
         </section>
       )}
 
-      <div className="progress-split">
-        <section className="card">
+      <section className="card">
           <h2>Where the time goes</h2>
           <p className="muted small">Average days finished tasks spent in each status, and its share of all their time.</p>
           {data.in_status.length === 0 ? (
@@ -93,16 +127,7 @@ export function FlowView({ api, project, onError }: { api: Api; project: Project
           ) : (
             <Ranked items={data.in_status.map((s) => ({ id: s.status, name: `${s.name} · ${Math.round(s.share * 100)}%`, value: s.avg_days }))} />
           )}
-        </section>
-        <section className="card">
-          <h2>Finished per week</h2>
-          <Bars
-            points={data.throughput.map((w) => ({ id: w.week, value: w.done, label: dayLabel(w.week), tip: `Week of ${longDay(w.week)}: ${w.done} finished` }))}
-            every={every}
-          />
-          <DataTable rows={data.throughput.map((w) => [`Week of ${longDay(w.week)}`, w.done])} head={["Week", "Finished"]} />
-        </section>
-      </div>
+      </section>
 
       <section className="card">
         <h2>Cumulative flow</h2>
@@ -110,6 +135,147 @@ export function FlowView({ api, project, onError }: { api: Api; project: Project
         <Cfd flow={data} statuses={project.statuses} />
       </section>
     </div>
+  );
+}
+
+/** The Insights headline, said the same way as Amy's flow_stats tool (AMY-280). */
+export function keepingUpLine(k: KeepingUp): string {
+  const weeks = k.weeks.length;
+  const span = `over the last ${weeks} week${weeks === 1 ? "" : "s"}`;
+  if (!k.opened && !k.closed) return `Nothing opened or closed ${span}.`;
+  if (k.net > 0) return `Keeping up: you closed ${k.net} more than you opened ${span}.`;
+  if (k.net < 0) return `Falling behind: open work grew by ${-k.net} ${span}.`;
+  return `Even: as many closed as opened ${span}.`;
+}
+
+/** Opened and closed per week as two lines on one axis, named at their ends; where Closed sits
+ * above Opened, open work is shrinking. A crosshair shows the week's numbers and the net. */
+function OpenedClosed({ k }: { k: KeepingUp }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(W);
+  useEffect(() => {
+    if (!box) return;
+    const watch = new ResizeObserver(([e]) => setWidth(Math.max(300, Math.round(e.contentRect.width))));
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [box]);
+  const rows = k.weeks;
+  const n = rows.length;
+  if (!n) return null;
+  const right = 70;
+  const VW = width;
+  const top = niceTop(Math.max(1, ...rows.flatMap((r) => [r.opened, r.closed])));
+  const x = (i: number) => PAD.left + (n > 1 ? i / (n - 1) : 0.5) * (VW - PAD.left - right);
+  const y = (v: number) => PAD.top + (1 - v / top) * (H - PAD.top - PAD.bottom);
+  const path = (key: "opened" | "closed") => rows.map((r, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(r[key]).toFixed(1)}`).join("");
+  const label = Math.max(1, Math.ceil(n / (VW < 520 ? 3 : 6)));
+  const last = rows[n - 1];
+  const apart = Math.abs(y(last.opened) - y(last.closed)) >= 14;
+  const endY = (key: "opened" | "closed") => {
+    const v = y(last[key]);
+    if (apart) return v;
+    return key === (last.opened >= last.closed ? "opened" : "closed") ? v - 8 : v + 8;
+  };
+  const h = hover !== null ? rows[hover] : null;
+  return (
+    <figure className="kup">
+      <ul className="cfd-legend small" aria-hidden="true">
+        <li>
+          <i className="kup-key s1" /> Opened
+        </li>
+        <li>
+          <i className="kup-key s2" /> Closed
+        </li>
+      </ul>
+      <div className="cfd-plot" ref={setBox}>
+        <svg
+          viewBox={`0 0 ${VW} ${H}`}
+          role="img"
+          aria-label={`Opened and closed per week over ${n} weeks: ${k.opened} opened, ${k.closed} closed`}
+          onMouseLeave={() => setHover(null)}
+          onMouseMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const px = ((e.clientX - rect.left) / rect.width) * VW;
+            const i = n > 1 ? Math.round(((px - PAD.left) / (VW - PAD.left - right)) * (n - 1)) : 0;
+            setHover(Math.max(0, Math.min(n - 1, i)));
+          }}
+        >
+          {niceTicks(top).map((t) => (
+            <g key={t}>
+              <line className="burn-grid" x1={PAD.left} x2={VW - right} y1={y(t)} y2={y(t)} />
+              <text className="burn-axis" x={PAD.left - 6} y={y(t)} dy="0.32em" textAnchor="end">
+                {t}
+              </text>
+            </g>
+          ))}
+          {rows.map((r, i) =>
+            (i % label === 0 && n - 1 - i >= Math.ceil(label / 2)) || i === n - 1 ? (
+              <text key={r.week} className="burn-axis" x={x(i)} y={H - 8} textAnchor={n === 1 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle"}>
+                {dayLabel(r.week)}
+              </text>
+            ) : null,
+          )}
+          {hover !== null && <line className="burn-cross" x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={H - PAD.bottom} />}
+          <path className="kup-line s1" d={path("opened")} />
+          <path className="kup-line s2" d={path("closed")} />
+          {n === 1 && (
+            <>
+              <circle className="kup-dot s1" cx={x(0)} cy={y(last.opened)} r={4} />
+              <circle className="kup-dot s2" cx={x(0)} cy={y(last.closed)} r={4} />
+            </>
+          )}
+          {hover !== null && h && (
+            <>
+              <circle className="kup-dot s1" cx={x(hover)} cy={y(h.opened)} r={4} />
+              <circle className="kup-dot s2" cx={x(hover)} cy={y(h.closed)} r={4} />
+            </>
+          )}
+          <text className="kup-end" x={x(n - 1) + 8} y={endY("opened")} dy="0.32em">
+            Opened {last.opened}
+          </text>
+          <text className="kup-end" x={x(n - 1) + 8} y={endY("closed")} dy="0.32em">
+            Closed {last.closed}
+          </text>
+        </svg>
+        {h && hover !== null && (
+          <div className="cfd-tip" style={{ left: `${Math.min(Math.max((x(hover) / VW) * 100, 22), 78)}%` }}>
+            <strong>Week of {longDay(h.week)}</strong>
+            <span>
+              <i className="kup-key s1" /> Opened <b>{h.opened}</b>
+            </span>
+            <span>
+              <i className="kup-key s2" /> Closed <b>{h.closed}</b>
+            </span>
+            <span className="muted">{h.net === 0 ? "Even" : h.net > 0 ? `Open work shrank by ${h.net}` : `Open work grew by ${-h.net}`}</span>
+          </div>
+        )}
+      </div>
+      <p className="muted small">A task reopened from done counts as opened again, and closing it again counts again, so the difference is how much open work grew or shrank.</p>
+      <details className="data-table">
+        <summary className="link small">Show as a table</summary>
+        <table>
+          <thead>
+            <tr>
+              <th>Week</th>
+              <th>Opened</th>
+              <th>Closed</th>
+              <th>Net</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.week}>
+                <td>Week of {longDay(r.week)}</td>
+                <td>{r.opened}</td>
+                <td>{r.closed}</td>
+                <td>{r.net > 0 ? `+${r.net}` : r.net}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </figure>
   );
 }
 

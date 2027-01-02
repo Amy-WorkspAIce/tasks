@@ -40,6 +40,7 @@ export function ProjectView({ api, projectKey, tab: asked, noteId, go, onError, 
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [query, setQuery] = useState("");
   const [assignee, setAssignee] = useState("");
+  const [status, setStatus] = useState("");
   const [sprintOnly, setSprintOnly] = useState(true);
   const view = useBoardView(api, projectKey, onError);
 
@@ -64,9 +65,10 @@ export function ProjectView({ api, projectKey, tab: asked, noteId, go, onError, 
     return (tasks ?? []).filter(
       (t) =>
         (!assignee || (assignee === "none" ? !t.assignee : t.assignee === assignee)) &&
+        (!status || t.status === status) &&
         words.every((w) => t.title.toLowerCase().includes(w) || t.key.toLowerCase() === w || t.labels.some((l) => l.includes(w.replace(/^#/, "")))),
     );
-  }, [tasks, query, assignee]);
+  }, [tasks, query, assignee, status]);
 
   if (!project || !tasks) return <div className="page muted">Loading…</div>;
   const isList = project.kind === "list";
@@ -135,6 +137,11 @@ export function ProjectView({ api, projectKey, tab: asked, noteId, go, onError, 
               </option>
             ))}
           </select>
+          {status && (
+            <button className="chip-button" onClick={() => setStatus("")} aria-label="Show every status">
+              {project.statuses.find((s) => s.id === status)?.name ?? "Status"} <Icon name="close" size={12} />
+            </button>
+          )}
           {tab === "board" && (
             <>
               <label className="board-option">
@@ -192,8 +199,17 @@ export function ProjectView({ api, projectKey, tab: asked, noteId, go, onError, 
       {tab === "timeline" && (
         <TimelineView api={api} project={project} tasks={filtered} onError={onError} openTask={openTask} version={version} />
       )}
-      {tab === "overview" && !isList && <OverviewView api={api} project={project} openTask={openTask} onError={onError} />}
-      {tab === "insights" && !isList && <FlowView api={api} project={project} onError={onError} />}
+      {tab === "overview" && !isList && <OverviewView
+          api={api}
+          project={project}
+          openTask={openTask}
+          onError={onError}
+          onStatus={(id) => {
+            setStatus(id);
+            go({ view: "project", key: project.key, tab: "list" });
+          }}
+        />}
+      {tab === "insights" && !isList && <FlowView api={api} project={project} tasks={tasks} onError={onError} />}
       {tab === "backlog" && <Backlog api={api} project={project} tasks={filtered} onError={onError} openTask={openTask} reload={load} />}
       {tab === "notes" && (
         <NotesView api={api} project={project} noteId={noteId} go={go} onError={onError} openTask={openTask} version={version} />

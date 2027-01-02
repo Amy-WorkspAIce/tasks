@@ -743,10 +743,13 @@ async def project_timeline(request: Request, key: str, include_done: bool = True
 
 @router.get("/projects/{key}/flow")
 async def project_flow(request: Request, key: str, days: int = 90, type: str | None = None,
-                       label: str | None = None) -> dict:  # fmt: skip
-    """Flow stats (AMY-169): cycle and lead time, time per status, weekly throughput and a
-    cumulative flow chart, over the last ``days`` days, optionally for one type or label."""
-    return _run(flow.flow, _t(request), key, days, type, label)
+                       label: str | None = None, epic: str | None = None,
+                       assignee: str | None = None) -> dict:  # fmt: skip
+    """Flow stats (AMY-169): cycle and lead time, time per status, weekly throughput, opened
+    vs closed per week (``keeping_up``) and a cumulative flow chart, over the last ``days``
+    days, optionally for one type, label, epic (everything under it) or assignee ("nobody"
+    for unassigned)."""
+    return _run(flow.flow, _t(request), key, days, type, label, None, epic, assignee)
 
 
 class BaselineIn(BaseModel):

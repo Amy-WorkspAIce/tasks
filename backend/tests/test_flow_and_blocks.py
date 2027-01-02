@@ -197,3 +197,37 @@ def test_flow_stats(client, mcp):
     text, err = mcp.call("flow_stats", project="FLO", type="bug")
     assert not err and "2 finished" in text and "Cycle time (started → done): average 2.0d" in text
     assert c.get("/api/projects/ME/flow", headers=AUTH).status_code == 400
+
+
+def test_opened_vs_closed_and_status_ring(client, mcp):
+    c = client
+    c.post("/api/projects", json={"key": "KUP", "name": "Keep up"}, headers=AUTH)
+    epic = new(c, "KUP", "Launch", type="epic")
+    a = new(c, "KUP", "A", parent_id=epic["id"], assignee="kim")
+    b = new(c, "KUP", "B", parent_id=epic["id"])
+    new(c, "KUP", "C")
+    c.post(f"/api/tasks/{a['key']}/complete", headers=AUTH)
+    c.post(f"/api/tasks/{b['key']}/complete", headers=AUTH)
+    c.patch(f"/api/tasks/{b['key']}", json={"status": "To do"}, headers=AUTH)
+    c.post(f"/api/tasks/{b['key']}/complete", headers=AUTH)
+
+    k = c.get("/api/projects/KUP/flow?days=14", headers=AUTH).json()["keeping_up"]
+    assert k["opened"] == 4 and k["closed"] == 3 and k["net"] == -1
+    assert k["weeks"][-1] == {"week": k["weeks"][-1]["week"], "opened": 4, "closed": 3, "net": -1}
+    assert k["close_rate"] == 0.75 and k["open_now"] == 1
+
+    under = c.get(f"/api/projects/KUP/flow?days=14&epic={epic['key']}", headers=AUTH).json()
+    assert under["keeping_up"]["opened"] == 3 and under["keeping_up"]["closed"] == 3
+    kim = c.get("/api/projects/KUP/flow?days=14&assignee=kim", headers=AUTH).json()
+    assert kim["keeping_up"]["opened"] == 1 and kim["filter"]["assignee"] == "kim"
+    nobody = c.get("/api/projects/KUP/flow?days=14&assignee=nobody", headers=AUTH).json()
+    assert nobody["keeping_up"]["opened"] == 3
+
+    text, err = mcp.call("flow_stats", project="KUP", days=14)
+    assert not err and "Falling behind: open work grew by 1" in text and "4/3" in text
+
+    o = c.get("/api/projects/KUP/overview", headers=AUTH).json()
+    ring = {s["name"]: s["count"] for s in o["by_status"]}
+    assert ring["Done"] == 2 and ring["To do"] == 1 and sum(ring.values()) == 3
+    assert [s["status"] for s in o["by_status"]] == [s["id"] for s in
+                                                     c.get("/api/projects/KUP", headers=AUTH).json()["statuses"]]  # fmt: skip

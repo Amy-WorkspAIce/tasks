@@ -270,6 +270,12 @@ One loop: plan the day in time blocks, do the work, then look back over the week
   (statuses, each counted as to do, in progress or done).
 - **Board**: columns by status; drag cards between and within columns; add cards in place;
   filter by words, label or assignee; show only the active sprint.
+- **Overview and Insights**: the Overview has a ring of cards by status (click a status to list
+  its cards); Insights shows opened vs closed per week, so you can see whether closing keeps up
+  with new work (a reopen counts as opened again), with the close rate, plus cycle and lead
+  time, where time goes and a cumulative flow chart. Filter by period, type, epic or assignee.
+  The same numbers are in the API (`GET /api/projects/{key}/flow`, `keeping_up`; `GET
+  /api/projects/{key}/overview`, `by_status`) and Amy's `flow_stats` tool.
 - **Backlog and sprints**: plan sprints, move tasks in, start one, complete it (unfinished
   tasks move to the next sprint or back to the backlog). Points add up per sprint.
 - **Tasks**: title, Markdown description, status, priority, type (task, bug, story, epic),

@@ -770,12 +770,20 @@ def tools(tracker: Tracker) -> list[McpTool]:
         from app import flow
 
         f = run(flow.flow, tracker, str(args.get("project") or ""), int(args.get("days") or 90),
-                args.get("type"), args.get("label"))  # fmt: skip
+                args.get("type"), args.get("label"), None, args.get("epic"),
+                args.get("assignee"))  # fmt: skip
         what = " ".join(x for x in (f["filter"]["type"] and f"{f['filter']['type']}s",
-                                    f["filter"]["label"] and f"#{f['filter']['label']}") if x)  # fmt: skip
+                                    f["filter"]["label"] and f"#{f['filter']['label']}",
+                                    f["filter"]["epic"] and f"under {f['filter']['epic']}",
+                                    f["filter"]["assignee"] and f"for {f['filter']['assignee']}") if x)  # fmt: skip
         head = f"{f['project']['key']} {what or 'tasks'}, last {f['days']} days: "
+        keeping = (
+            flow.keeping_up_line(f["keeping_up"])
+            + " Opened/closed per week: "
+            + ", ".join(f"{w['opened']}/{w['closed']}" for w in f["keeping_up"]["weeks"])
+        )
         if not f["finished"]:
-            return head + f"nothing finished. {f['in_progress']} in progress now."
+            return head + f"nothing finished. {f['in_progress']} in progress now.\n" + keeping
         out = [head + f"{f['finished']} finished, {f['in_progress']} in progress now."]
         for name, s in (("Cycle time (started → done)", f["cycle"]),
                         ("Lead time (created → done)", f["lead"])):  # fmt: skip
@@ -790,7 +798,7 @@ def tools(tracker: Tracker) -> list[McpTool]:
             longest = sorted(f["in_status"], key=lambda x: -x["share"])
             out.append("Where time goes: " + ", ".join(
                 f"{x['name']} {round(x['share'] * 100)}% (avg {x['avg_days']}d)" for x in longest))  # fmt: skip
-        out.append("Finished per week: " + ", ".join(str(w["done"]) for w in f["throughput"]))
+        out.append(keeping)
         return "\n".join(out)
 
     async def save_baseline(args: dict) -> str:
@@ -1514,10 +1522,13 @@ def tools(tracker: Tracker) -> list[McpTool]:
                 form_requests, {"form": {"type": "string"}}, ["form"], read_only=True),
         McpTool("flow_stats", "Flow stats", "How long work takes in a project: cycle time (started → "
                 "done) and lead time (created → done) as average, median and 85th percentile, by "
-                "type, where tasks spend their time, and how many finish each week. Filter by type "
-                "(e.g. bug, to answer 'how long do bugs take us?') or label.", flow_stats,
+                "type, where tasks spend their time, and opened vs closed each week (are we keeping "
+                "up?). Filter by type (e.g. bug, to answer 'how long do bugs take us?'), label, "
+                "epic (everything under it) or assignee ('nobody' for unassigned).", flow_stats,
                 {"project": PROJECT, "days": {"type": "integer", "description": "Window (90)"},
-                 "type": {"type": "string"}, "label": {"type": "string"}}, ["project"],
+                 "type": {"type": "string"}, "label": {"type": "string"},
+                 "epic": {"type": "string", "description": "Epic key"},
+                 "assignee": {"type": "string"}}, ["project"],
                 read_only=True),
         McpTool("save_baseline", "Save a timeline baseline", "Keep every dated task's start and due "
                 "in a project as they are now, so the timeline can show what slipped later.",

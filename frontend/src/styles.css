@@ -1472,3 +1472,46 @@ button.secondary.active { border-color: var(--cyan); color: var(--cyan); }
   width: 100%;
   box-sizing: border-box;
 }
+
+.keeping-up .keeping-head { margin: 0 0 var(--space-3); font-weight: 500; }
+.keeping-up .stat-tiles { margin-bottom: var(--space-3); }
+figure.kup { margin: 0; }
+.kup .cfd-plot svg { display: block; width: 100%; height: auto; }
+@media (max-width: 640px) {
+  .keeping-up .stat-tiles { display: grid; grid-template-columns: 1fr 1fr; }
+}
+.kup-key { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 2px; background: var(--ink-muted); }
+.kup-key.s1 { background: var(--cfd-1); }
+.kup-key.s2 { background: var(--cfd-2); }
+.kup-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.kup-line.s1 { stroke: var(--cfd-1); }
+.kup-line.s2 { stroke: var(--cfd-2); stroke-dasharray: 6 4; }
+.kup-key.s2 { background: repeating-linear-gradient(90deg, var(--cfd-2) 0 6px, transparent 6px 9px); }
+.kup-dot { stroke: var(--night-100); stroke-width: 2; }
+.kup-dot.s1 { fill: var(--cfd-1); }
+.kup-dot.s2 { fill: var(--cfd-2); }
+.kup-end { font-size: 12px; fill: var(--ink-muted); }
+.status-ring { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6); margin: 0; }
+.ring-plot { width: 180px; max-width: 100%; flex: none; }
+.ring-plot svg { display: block; width: 100%; height: auto; }
+.ring-seg { transition: opacity 0.15s; }
+.ring-seg.pick { cursor: pointer; }
+.ring-seg.dim { opacity: 0.35; }
+.ring-seg.s1 { fill: var(--cfd-1); }
+.ring-seg.s2 { fill: var(--cfd-2); }
+.ring-seg.s3 { fill: var(--cfd-3); }
+.ring-seg.s4 { fill: var(--cfd-4); }
+.ring-seg.s5 { fill: var(--cfd-5); }
+.ring-seg.s6 { fill: var(--cfd-6); }
+.ring-seg.s8 { fill: var(--cfd-8); }
+.ring-total { font-size: 28px; font-weight: 600; fill: var(--ink); }
+.ring-sub { font-size: 11px; fill: var(--ink-muted); }
+.ring-legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: auto auto auto; gap: var(--space-1) var(--space-4); align-items: center; min-width: 0; }
+.ring-legend li { display: contents; }
+.ring-legend .link, .ring-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.ring-count { font-variant-numeric: tabular-nums; justify-self: end; }
+.ring-pct { justify-self: end; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .status-ring { flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+  .ring-plot { width: 160px; align-self: center; }
+}

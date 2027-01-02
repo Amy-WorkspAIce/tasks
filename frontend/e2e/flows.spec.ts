@@ -30,5 +30,25 @@ test("quick add from any page makes a task with its date and priority", async ({
 test("the Insights tab draws its charts from card history", async ({ page }) => {
   await signIn(page, undefined, ".main");
   await page.goto("/p/WEB/insights");
-  await expect(page.locator(".flow-page .stat-tiles")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".flow-page .stat-tiles").first()).toBeVisible({ timeout: 15_000 });
+  const kup = page.locator(".keeping-up");
+  await expect(kup.getByRole("heading", { name: "Opened vs closed" })).toBeVisible();
+  await expect(kup.locator(".keeping-head")).toHaveText(/(Keeping up|Falling behind|Even|Nothing opened)/);
+  await expect(kup.locator("path.kup-line.s1")).toHaveCount(1);
+  await expect(kup.locator("path.kup-line.s2")).toHaveCount(1);
+  await kup.getByText("Show as a table").click();
+  await expect(kup.locator("table th", { hasText: "Net" })).toBeVisible();
+});
+
+test("the Overview ring shows cards by status and opens the ones you pick", async ({ page }) => {
+  await signIn(page, undefined, ".main");
+  await page.goto("/p/WEB/overview");
+  const ring = page.locator(".overview-ring");
+  await expect(ring.getByRole("heading", { name: "Cards by status" })).toBeVisible({ timeout: 15_000 });
+  await expect(ring.locator("path.ring-seg").first()).toBeVisible();
+  await ring.locator(".ring-legend").getByRole("button", { name: /To do/ }).click();
+  await expect(page).toHaveURL(/\/p\/WEB\/list/);
+  await expect(page.getByRole("button", { name: "Show every status" })).toBeVisible();
+  await expect(page.getByText("Write release notes")).toBeVisible();
+  await expect(page.getByText("Plan the next sprint")).toHaveCount(0);
 });
