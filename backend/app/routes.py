@@ -7,6 +7,7 @@ import re
 import time
 
 import httpx
+from amy_common.create import CreateIn, created
 from amy_common.files import FileError, sort_rows
 from amy_common.identity import SERVICE, use
 from amy_common.search import search_item
@@ -678,6 +679,36 @@ async def quick_add(request: Request, body: Quick) -> dict:
     t = _t(request)
     project, parts = _quick_parts(t, body)
     return _run(t.create_task, project, parts, _by(request), body.client or _client(request))
+
+
+CREATE_KINDS = ("task", "note")
+
+
+@router.get("/create")
+async def create_kinds() -> dict:
+    """What Home's New menu can make here (AMY-267, ``amy_common.create``)."""
+    return {"kinds": list(CREATE_KINDS)}
+
+
+@router.post("/create/{kind}", status_code=201)
+async def create_from_home(request: Request, kind: str, body: CreateIn) -> dict:
+    """A task (its title read like quick add: "Pay rent friday !high") in your own list, or a
+    note, made from Home's New menu, with where it opens."""
+    t = _t(request)
+    if kind == "task":
+        project, parts = _quick_parts(t, Quick(text=body.title or "New task"))
+        if body.text:
+            parts["description"] = body.text
+        if body.when:
+            parts["due"] = body.when[:10]
+        task = _run(t.create_task, project, parts, _by(request), "home")
+        return created(
+            {"id": task["key"], "title": task["title"], "open": f"/browse/{task['key']}"}
+        )
+    if kind == "note":
+        n = _run(t.create_note, body.title, body.text, None, _by(request), "home")
+        return created({"id": n["id"], "title": n["title"], "open": f"/notes/{n['id']}"})
+    raise HTTPException(404, f"Tasks can't make a {kind} from Home.")
 
 
 @router.post("/quick/preview")

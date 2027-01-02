@@ -2,6 +2,7 @@ import { copyText } from "../components";
 import { useCallback, useEffect, useState } from "react";
 import type { Api, CalendarApp, CalendarFeed, CalendarMove, CalendarSource, PlannerPrefs } from "../api";
 import { appLink } from "@amy-workspaice/suite/people";
+import { WouldAppearWith } from "@amy-workspaice/suite/wouldappear";
 import { useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
@@ -108,9 +109,12 @@ export function CalendarSettings({ api }: { api: Api }) {
           )}
         </p>
       ) : (
+        <>
+        <WouldAppearWith app="calendar" name="Calendar" feature="Your meetings, shared calendars and invitations" />
         <p className="muted small">
           Paste a calendar's private ICS address (Google: Settings → your calendar → "Secret address in iCal format"; Outlook: Publish calendar → ICS). Tasks only reads it.
         </p>
+        </>
       )}
       {linked && link?.error && <p className="small late">Calendar: {link.error}</p>}
       {linked && waiting.length > 0 && (

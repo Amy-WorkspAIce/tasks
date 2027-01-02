@@ -1,3 +1,4 @@
+import { NewMenu } from "@amy-workspaice/suite/newmenu";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Api, AuthError, CLIENT, getApiKey, hm, isMe, person, setApiKey, setCurrentUser, type Area, type Counts, type Me, type Project, type ListTemplate, type RunningTimer, type SavedFilter } from "./api";
 import { Announcements, QuickAddDialog, SidebarProjects, Triage, useTaskKeys } from "./organize";
@@ -275,6 +276,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
         <div className="product-row">
           <p className="readout product">Tasks</p>
           <NotificationBell api={api} openTask={(k) => openTask(k)} version={version} />
+          <NewMenu app="tasks" own={[{ label: "Task", icon: "task", onClick: () => setAdding(true) }]} />
         </div>
         <form
           className="side-search"

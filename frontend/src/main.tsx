@@ -7,6 +7,7 @@ import { FormPage } from "./views/Templates";
 import "./brand/fonts/fonts.css";
 import "./brand/tokens.css";
 import "./styles.css";
+import "@amy-workspaice/suite/wouldappear.css";
 
 followSuiteTheme("tasks");
 takeKeyFromUrl();

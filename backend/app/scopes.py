@@ -102,6 +102,8 @@ SCOPES = ScopeMap(
         ("* /api/tasks*", "tasks:write"),
         ("POST /api/quick/preview", "tasks:read"),
         ("POST /api/quick", "tasks:write"),
+        ("GET /api/create", "tasks:read"),
+        ("POST /api/create/{kind}", "tasks:write"),
         ("GET /api/sidebar", "tasks:read"),
         ("* /api/me/project-order*", "tasks:write"),
         ("GET /api/areas*", "tasks:read"),
