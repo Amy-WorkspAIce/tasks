@@ -138,7 +138,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     exporter = export.exporter(app.state.tracker.db, settings.data_dir / "attachments")
     app.include_router(backup_router(settings.data_dir, "tasks", __version__, exporter=exporter))
     app.include_router(routes.public)
-    app.include_router(account_events(access.id))
+    app.include_router(account_events(access.id, databases=[settings.data_dir / "tasks.db"]))
     directory = DirectoryPeople(settings.directory_url, settings.directory_key)
     app.include_router(directory.router(require_api_key, identity=access.id))
     app.include_router(suite_api.router)

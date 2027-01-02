@@ -1,3 +1,4 @@
+import { currentPrefs, formatDate, formatTime } from "@amy-workspaice/suite/prefs";
 import { copyText } from "../components";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ago, isMe, whoDid, type Api, type AppNotification, type Delivery, type Project, type PushEvent, type Webhook } from "../api";
@@ -65,7 +66,7 @@ export function ActivityView({ api, projects, openTask, onError, version }: {
 
   const days: [string, PushEvent[]][] = [];
   for (const e of events ?? []) {
-    const day = new Date(e.at).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+    const day = formatDate(new Date(e.at), currentPrefs(), { weekday: "long", day: "numeric", month: "long" });
     if (!days.length || days[days.length - 1][0] !== day) days.push([day, []]);
     days[days.length - 1][1].push(e);
   }
@@ -97,7 +98,7 @@ export function ActivityView({ api, projects, openTask, onError, version }: {
             <ul className="activity-feed">
               {items.map((e) => (
                 <li key={e.id} className={e.by === "amy" ? "by-amy" : ""}>
-                  <span className="muted small feed-time">{new Date(e.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span>
+                  <span className="muted small feed-time">{formatTime(new Date(e.at))}</span>
                   <span className="feed-text">
                     {e.task ? (
                       <button className="link" onClick={() => openTask(e.task!.key)}>
