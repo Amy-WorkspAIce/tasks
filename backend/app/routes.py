@@ -1522,17 +1522,13 @@ async def _assist(request: Request, fn, *args):
 
 @router.get("/ai/models")
 async def ai_models(request: Request) -> dict:
-    ai = request.app.state.ai
-    if not ai.configured:
+    """Installed models, the one picked here (``selected``, None = the suite default) and
+    ``suite_default``: the suite's writing model, chosen once in the AI Platform (AMY-269)."""
+    out = await request.app.state.ai.choices("writing", _t(request).settings().get("ai_model"))
+    if not out["configured"]:
         return {"configured": False, "models": [], "selected": None}
-    from amy_common.ai import AIError
-
-    try:
-        models = [m.id for m in await ai.chat_models()]
-    except AIError as exc:
-        return {"configured": True, "models": [], "selected": None, "error": str(exc)}
-    chosen = _t(request).settings().get("ai_model")
-    return {"configured": True, "models": models, "selected": chosen if chosen in models else None}
+    keep = ("configured", "models", "selected", "suite_default")
+    return {k: out[k] for k in keep} | ({"error": out["error"]} if out["error"] else {})
 
 
 @router.post("/ai/breakdown")

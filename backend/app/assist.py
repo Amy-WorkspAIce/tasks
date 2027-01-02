@@ -2,7 +2,8 @@
 summarize a sprint, plan the day, and pull action items out of a note.
 
 Suggestions come back for the user to review; nothing is created here. The model is the one
-picked in Settings (``ai_model``), else the first chat model the platform lists.
+picked in Settings (``ai_model``) while it's installed, else the suite's writing model
+(``auto:writing``, chosen once in the AI Platform, AMY-269).
 """
 
 import datetime as dt
@@ -66,16 +67,12 @@ class Assistant:
         self.ai = ai
 
     async def model(self) -> str:
-        chosen = self.tracker.settings().get("ai_model")
-        if chosen:
-            return chosen
+        """The model picked in Settings while it's installed, else the suite's writing model,
+        chosen once in the AI Platform (AMY-269)."""
         try:
-            models = await self.ai.chat_models()
+            return await self.ai.model_for("writing", self.tracker.settings().get("ai_model"))
         except AIError as exc:
             raise AssistError(str(exc)) from exc
-        if not models:
-            raise AssistError("The AI Platform has no chat models. Download one there first.")
-        return models[0].id
 
     async def ask(self, prompt: str, max_tokens: int = 1200) -> str:
         try:

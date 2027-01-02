@@ -33,6 +33,8 @@ def test_brain_dump_and_dictation_go_through_the_ai_platform(tmp_path):
             return httpx.Response(200, json={"text": " call the vet friday "})
         if request.url.path == "/v1/models":
             return httpx.Response(200, json={"data": [{"id": "m"}]})
+        if request.url.path == "/v1/purposes":
+            return httpx.Response(404, json={"detail": "Not Found"})
         body = (
             '[{"title": "Call the vet", "due": "2027-01-08", "project": "ME"},'
             ' {"title": "Fix bike", "project": "NOPE", "priority": "high"}]'

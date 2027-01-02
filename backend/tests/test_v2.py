@@ -147,6 +147,8 @@ def wired(tmp_path):
         if request.url.host == "ai":
             if request.url.path == "/v1/models":
                 return httpx.Response(200, json={"data": [{"id": m} for m in ai["models"]]})
+            if request.url.path == "/v1/purposes":
+                return httpx.Response(404, json={"detail": "Not Found"})
             ai["requests"].append(json.loads(request.content))
             reply = ai["replies"].pop(0) if ai["replies"] else "ok"
             chunks = [reply[i : i + 7] for i in range(0, len(reply), 7)]
@@ -436,6 +438,7 @@ def test_ai_helpers(wired):
         "configured": True,
         "models": ["ollama/small", "ollama/big"],
         "selected": None,
+        "suite_default": None,
     }
     c.put("/api/settings", headers=AUTH, json={"ai_model": "ollama/big"})
     assert get(c, "/api/ai/models").json()["selected"] == "ollama/big"

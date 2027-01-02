@@ -290,7 +290,14 @@ export class Api {
   redeliver = (id: string) => this.send<Delivery>("POST", `/api/deliveries/${id}/redeliver`);
   saveSettings = (body: Partial<AppSettings & { ntfy_token: string | null }>) => this.send<AppSettings>("PUT", "/api/settings", body);
   testNtfy = () => this.send<{ sent: boolean }>("POST", "/api/settings/ntfy/test");
-  aiModels = () => this.request<{ configured: boolean; models: string[]; selected: string | null; error?: string }>("/api/ai/models");
+  aiModels = () =>
+    this.request<{
+      configured: boolean;
+      models: string[];
+      selected: string | null;
+      error?: string;
+      suite_default?: { model: string | null; name: string | null } | null;
+    }>("/api/ai/models");
   aiBreakdown = (task: string) => this.send<{ subtasks: { title: string; description: string }[] }>("POST", "/api/ai/breakdown", { task });
   aiDescribe = (task: string) => this.send<{ description: string }>("POST", "/api/ai/describe", { task });
   aiSprintSummary = (sprint: string) => this.send<{ summary: string }>("POST", "/api/ai/sprint-summary", { sprint });

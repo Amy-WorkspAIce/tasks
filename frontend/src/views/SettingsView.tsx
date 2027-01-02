@@ -259,7 +259,7 @@ function Notifications({ api, info }: { api: Api; info: SystemInfo | null }) {
 }
 
 function AiSettings({ api }: { api: Api }) {
-  const [state, setState] = useState<{ configured: boolean; models: string[]; selected: string | null; error?: string } | null>(null);
+  const [state, setState] = useState<Awaited<ReturnType<Api["aiModels"]>> | null>(null);
   useEffect(() => {
     api.aiModels().then(setState).catch(() => {});
   }, [api]);
@@ -284,11 +284,16 @@ function AiSettings({ api }: { api: Api }) {
               setState({ ...state, selected: e.target.value || null });
             }}
           >
-            <option value="">Automatic ({state.models[0] ?? "none available"})</option>
+            <option value="">
+              {state.suite_default
+                ? `Suite default (${state.suite_default.name ?? state.suite_default.model ?? "none available"})`
+                : `Automatic (${state.models[0] ?? "none available"})`}
+            </option>
             {state.models.map((m) => (
               <option key={m}>{m}</option>
             ))}
           </select>
+          <span className="muted small">The suite default is the writing model chosen once in the AI Platform's Settings, for every app.</span>
         </label>
       )}
     </section>
