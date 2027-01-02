@@ -59,3 +59,10 @@ def test_amy_makes_and_switches_lists(client, mcp):
     text, err = mcp.call("update_project", project="ERRA", kind="project")
     assert not err and "Updated project ERRA" in text
     assert client.get("/api/projects/ERRA", headers=AUTH).json()["kind"] == "project"
+
+
+def test_a_link_with_a_broken_port_is_just_a_link():
+    from app.service import link_kind
+
+    assert link_kind("http://192.168.50.132:8510./w/abc") == "link"
+    assert link_kind("http://192.168.50.132:8510/w/abc") == "sheets"

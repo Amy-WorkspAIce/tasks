@@ -181,9 +181,12 @@ def reminder_text(r: dict) -> str:
 
 def link_kind(url: str) -> str:
     """docs, sheets, slides or link, from the shape of a suite app's address."""
-    u = urlsplit(url)
+    try:
+        u = urlsplit(url)
+        port = u.port
+    except ValueError:
+        return "link"
     host, path = (u.hostname or "").lower(), u.path
-    port = u.port
     if path.startswith("/w/") or "sheets" in host or port == 8510:
         return "sheets"
     if "slides" in host or port == 8520:
