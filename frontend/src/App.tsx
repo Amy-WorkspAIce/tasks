@@ -1,3 +1,4 @@
+import { usePrefs } from "@amy-workspaice/suite/prefs";
 import { NewMenu } from "@amy-workspaice/suite/newmenu";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Api, AuthError, CLIENT, getApiKey, hm, isMe, person, setApiKey, setCurrentUser, type Area, type Counts, type Me, type Project, type ListTemplate, type RunningTimer, type SavedFilter } from "./api";
@@ -782,6 +783,7 @@ function KeyPrompt({ error, onSubmit }: { error: string; onSubmit: (key: string)
 
 function Logo() {
   const suite = useSuiteTheme();
+  usePrefs();
   if (suite?.brand.logo || suite?.brand.name) {
     return (
       <span className="brand-custom">

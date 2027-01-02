@@ -1,3 +1,4 @@
+import { currentPrefs, formatDate, formatDateTime } from "@amy-workspaice/suite/prefs";
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent as PasteEvent, type DragEvent } from "react";
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
@@ -255,7 +256,7 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
           <p className="from-form muted small">
             <Icon name="inbox" size={12} /> From the form{" "}
             <a href={`/forms?form=${task.from_form.form_id}`}>{task.from_form.form}</a>, sent by {task.from_form.by} on{" "}
-            {new Date(task.from_form.at * 1000).toLocaleDateString()}
+            {formatDate(task.from_form.at)}
           </p>
         )}
 
@@ -837,7 +838,7 @@ export function span(seconds: number): string {
 }
 
 function when(ts: number): string {
-  return new Date(ts * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return formatDate(ts, currentPrefs(), { day: "numeric", month: "short", year: "numeric" });
 }
 
 const MOMENTS: Partial<Record<TaskHistory["events"][number]["kind"], string>> = {
@@ -918,7 +919,7 @@ function Journey({ api, task }: { api: Api; task: TaskDetail }) {
                       ? `Done (${e.new_name})`
                       : MOMENTS[e.kind]}
             </span>
-            <span className="muted small" title={new Date(e.at * 1000).toLocaleString()}>
+            <span className="muted small" title={formatDateTime(e.at)}>
               {when(e.at)} · {whoDid(e.author)}
             </span>
           </li>

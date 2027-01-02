@@ -1,3 +1,4 @@
+import { formatDateTime } from "@amy-workspaice/suite/prefs";
 import { copyText } from "../components";
 import { useEffect, useState } from "react";
 import {
@@ -508,7 +509,7 @@ function FormStatusView({ token, secret }: { token: string; secret: string }) {
         Status: <strong className={s.done ? "status-done" : ""}>{s.status}</strong>
         {s.done && " (finished)"}
       </p>
-      {s.updated_at && <p className="muted small">Last changed {new Date(s.updated_at * 1000).toLocaleString()}</p>}
+      {s.updated_at && <p className="muted small">Last changed {formatDateTime(s.updated_at)}</p>}
     </>
   );
 }
