@@ -11,6 +11,7 @@ from amy_common.backup import apply_pending_restore, backup_router
 from amy_common.directory import DirectoryPeople
 from amy_common.fetch import allow_hosts
 from amy_common.files import files_router
+from amy_common.links import LinkClient, links_router
 from amy_common.mcp import McpServer
 from amy_common.notify import Courier
 from amy_common.people import account_events
@@ -33,6 +34,7 @@ from app.habits import Habits
 from app.inbox import Watches
 from app.inbox import make as make_inbox
 from app.jira_import import Importer
+from app.link_sync import LinkSync
 from app.notify import Notifier, NotifyError
 from app.organize import Organize
 from app.overview import Overview
@@ -59,7 +61,8 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
         pushing = app.state.push.run(lambda: app.state.http, _pusher(app))
         loops = [asyncio.create_task(_empty_trash_daily(app)),
                  asyncio.create_task(app.state.notifier.run()),
-                 asyncio.create_task(pushing)]  # fmt: skip
+                 asyncio.create_task(pushing),
+                 asyncio.create_task(app.state.link_sync.run())]  # fmt: skip
         yield
         for loop in loops:
             loop.cancel()
@@ -114,7 +117,12 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     access.share_what_bots_own()
     app.state.notifier = Notifier(app.state.tracker, lambda: app.state.http, allow)
     app.state.notifier.courier = Courier.from_env(access.id)
+    app.state.links = LinkClient.from_env(access.id)
+    app.state.link_sync = LinkSync(app.state.tracker, access, app.state.links)
+    app.state.link_sync.titles = app.state.titles
     app.state.notices = app.state.notifier.notices = make_inbox(settings.data_dir, None, None)
+    app.state.link_sync.notices = app.state.notices
+    app.state.link_sync.courier = app.state.notifier.courier
     app.state.ai = AIClient(settings.ai_url, settings.ai_key, app.state.http, app="Tasks")
     app.state.assistant = Assistant(app.state.tracker, app.state.ai)
     app.state.mcp = McpServer(
@@ -132,6 +140,8 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.include_router(app.state.notices.router(require_api_key, routes._me,
                                                 Watches(app.state.push)))  # fmt: skip
     app.include_router(files_router(TasksFiles(app.state.tracker), require_api_key))
+    app.include_router(links_router(app.state.links, access.id, app.state.link_sync.hooks(),
+                                    require_api_key, routes._me))  # fmt: skip
     app.include_router(
         search_router("Tasks", finder(app.state.tracker), require_api_key, "/api/search/items")
     )

@@ -16,6 +16,13 @@
   "forms": "/api/forms/menu",
   "create": {"path": "/api/create", "kinds": [{"kind": "task", "label": "Task", "icon": "task"}, {"kind": "note", "label": "Note", "icon": "note"}]},
   "notifications": "/api/inbox",
+  "links": {
+    "items": [
+      "/browse/{id}"
+    ],
+    "changed": "/api/links/changed",
+    "share": "/api/links"
+  },
   "service_accounts": "/api/service-keys/hub",
   "requires": {
     "ai": {

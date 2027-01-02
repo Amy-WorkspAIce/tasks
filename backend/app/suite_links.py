@@ -31,6 +31,10 @@ class SuiteTitles:
     def connected(self) -> list[str]:
         return sorted(self.apps)
 
+    def forget(self, kind: str, item_id: str) -> None:
+        """The item changed (the hub said so, AMY-264): read its title again next time."""
+        self._cache.pop((kind, item_id), None)
+
     async def _title(self, kind: str, item_id: str) -> dict:
         hit = self._cache.get((kind, item_id))
         if hit and time.time() - hit[0] < CACHE_SECONDS:

@@ -6,6 +6,7 @@ import { followSuiteTheme } from "@amy-workspaice/suite/theme";
 import { FormPage } from "./views/Templates";
 import "./brand/fonts/fonts.css";
 import "./brand/tokens.css";
+import "@amy-workspaice/suite/links.css";
 import "./styles.css";
 import "@amy-workspaice/suite/wouldappear.css";
 

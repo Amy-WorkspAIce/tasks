@@ -28,6 +28,8 @@ SCOPES = ScopeMap(
     ],
     [
         ("* /api/service-keys*", NEVER),
+        ("GET /api/links/from/*", "tasks:read"),
+        ("* /api/links*", NEVER),
         ("GET /api/admin/projects", "projects:admin"),
         ("* /api/backup*", NEVER),
         ("* /api/export*", NEVER),

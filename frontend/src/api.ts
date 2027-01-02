@@ -1,3 +1,4 @@
+import type { LinkedFromAnswer, ShareableItem } from "@amy-workspaice/suite/links";
 import { personName, type PersonInfo } from "@amy-workspaice/suite/people";
 
 const PREFIX = "amy.tasks.";
@@ -102,6 +103,11 @@ export class Api {
     this.request<{ people: Record<string, PersonInfo> }>(`/api/people/cards?u=${encodeURIComponent(names.join(","))}`).then((r) => r.people);
   users = () => this.request<{ username: string; role: string; last_seen: number }[]>("/api/users");
   shared = () => this.request<SharedWithMe>("/api/shared");
+  linkedFrom = (ref: string) => this.request<LinkedFromAnswer>(`/api/links/from/${encodeURIComponent(ref)}`);
+  askAccess = (ref: string) => this.send<{ asked: string }>("POST", `/api/links/ask/${encodeURIComponent(ref)}`);
+  shareCheck = (ids: string[], person: string) => this.send<{ items: ShareableItem[] }>("POST", "/api/links/share-check", { ids, person });
+  shareLinked = (ids: string[], person: string, role: string, items: { app: string; id: string }[]) =>
+    this.send<{ shared: number; failed: string[] }>("POST", "/api/links/share-linked", { ids, person, role, items });
   shares = (type: ShareType, ref: string) => this.request<ShareInfo>(`/api/shares/${type}/${encodeURIComponent(ref)}`);
   share = (type: ShareType, ref: string, username: string, role: ShareRole) =>
     this.send<{ shares: Share[] }>("PUT", `/api/shares/${type}/${encodeURIComponent(ref)}`, { username, role });

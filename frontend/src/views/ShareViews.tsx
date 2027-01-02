@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PersonPicker, suggestFrom } from "@amy-workspaice/suite/picker";
 import { ago, isMe, person, type Api, type ShareInfo, type ShareRole, type ShareType, type SharedWithMe } from "../api";
 import { Icon } from "@amy-workspaice/suite/icons";
+import { AlsoShareLinked } from "@amy-workspaice/suite/links";
 
 const ROLE_HELP: Record<ShareRole, string> = {
   viewer: "can see it",
@@ -46,7 +47,14 @@ function ShareDialog({ api, type, target, onClose, onError }: {
   const [who, setWho] = useState("");
   const [role, setRole] = useState<ShareRole>("viewer");
   const [busy, setBusy] = useState(false);
+  const [added, setAdded] = useState<{ person: string; role: ShareRole } | null>(null);
   const search = useMemo(() => suggestFrom((path) => api.raw(path)), [api]);
+  const linkIds = useMemo(() => [type === "project" ? `project:${target}` : type === "note" ? `note-${target}` : target], [type, target]);
+  const checkLinked = useCallback((person: string) => api.shareCheck(linkIds, person), [api, linkIds]);
+  const shareLinked = useCallback(
+    (person: string, r: string, items: { app: string; id: string }[]) => api.shareLinked(linkIds, person, r, items),
+    [api, linkIds],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -72,6 +80,7 @@ function ShareDialog({ api, type, target, onClose, onError }: {
     try {
       const out = r ? await api.share(type, target, username, r) : await api.unshare(type, target, username);
       setInfo((i) => (i ? { ...i, shares: out.shares } : i));
+      if (r && username !== "*") setAdded({ person: username, role: r });
     } catch (e) {
       onError(e);
     } finally {
@@ -151,6 +160,7 @@ function ShareDialog({ api, type, target, onClose, onError }: {
                     Add
                   </button>
                 </form>
+                {added && <AlsoShareLinked key={added.person} person={added.person} role={added.role} check={checkLinked} share={shareLinked} />}
                 <p className="muted small">
                   Viewers {ROLE_HELP.viewer}; editors {ROLE_HELP.editor}. Only you can share it or rename it.
                 </p>

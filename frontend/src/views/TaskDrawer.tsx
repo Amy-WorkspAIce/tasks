@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent 
 import { WatchButton } from "./PushViews";
 import { ShareButton } from "./ShareViews";
 import { Person } from "@amy-workspaice/suite/people";
+import { AskForAccess, LinkedFrom } from "@amy-workspaice/suite/links";
 import { PersonPicker, suggestFrom } from "@amy-workspaice/suite/picker";
 import { ago, hm, isMe, isMember, localToday, person, whoDid, type Api, type Attachment, type FieldDef, type GitHubLinks, type Link, type Project, type Habit, type PushMove, type Section, type Reminder, type RelationKind, reminderText, type Sprint, type Task, type TaskDetail, type TaskHistory } from "../api";
 import { CopyButton, LINK_ICONS, Markdown, PRIORITIES, PriorityMark, PushOffer, TypeMark, taskLink } from "../components";
@@ -176,7 +177,8 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
   if (missing)
     return (
       <Shell onClose={onClose}>
-        <p className="muted">No task {taskKey}. It may have been deleted.</p>
+        <p className="muted">No task {taskKey}. It may have been deleted, or it isn't shared with you.</p>
+        <AskForAccess ask={() => api.askAccess(taskKey)} what={taskKey} />
       </Shell>
     );
   if (!task) return <Shell onClose={onClose}><p className="muted">Loading…</p></Shell>;
@@ -450,6 +452,8 @@ export function TaskDrawer({ api, taskKey, projects, onClose, onError, openTask,
       <Pages task={task} save={save} />
       <Attachments api={api} task={task} readOnly={readOnly} onError={onError} reload={load} />
       <GitHubLinksSection api={api} taskKey={task.key} />
+      {!readOnly && !done && <ScheduleBlock api={api} taskKey={task.key} onError={onError} />}
+      <TaskLinkedFrom api={api} taskKey={task.key} version={task.updated_at} />
 
       <section className="drawer-section feed">
         <div className="segmented small" role="tablist" aria-label="Comments and history">
@@ -1212,6 +1216,68 @@ function Pages({ task, save }: { task: TaskDetail; save: (f: Partial<Task>) => P
           </button>
         )}
       </form>
+    </section>
+  );
+}
+
+/** "Schedule": a time block for this task, on your day plan here and on your calendar in
+ * Calendar, where dragging it moves it here too (AMY-265). */
+function ScheduleBlock({ api, taskKey, onError }: { api: Api; taskKey: string; onError: (e: unknown) => void }) {
+  const [open, setOpen] = useState(false);
+  const [day, setDay] = useState(localToday());
+  const [at, setAt] = useState("09:00");
+  const [minutes, setMinutes] = useState(60);
+  const [done, setDone] = useState("");
+  if (!open)
+    return (
+      <section className="drawer-section schedule-block">
+        <button className="secondary small" onClick={() => setOpen(true)} title="Set aside time for this task on your day plan and calendar">
+          <Icon name="timer" size={14} /> Schedule
+        </button>
+        {done && <span className="muted small"> {done}</span>}
+      </section>
+    );
+  return (
+    <section className="drawer-section schedule-block">
+      <form
+        className="inline-add"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          try {
+            await api.addBlock({ day, task: taskKey, start: at, minutes });
+            setDone(`Scheduled for ${day} at ${at}. It shows on your calendar too.`);
+            setOpen(false);
+          } catch (err) {
+            onError(err);
+          }
+        }}
+      >
+        <input type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Day" required />
+        <input type="time" value={at} onChange={(e) => setAt(e.target.value)} aria-label="Start" required />
+        <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} aria-label="How long">
+          {[15, 30, 45, 60, 90, 120, 180, 240].map((m) => (
+            <option key={m} value={m}>
+              {m < 60 ? `${m} min` : `${m / 60} h`}
+            </option>
+          ))}
+        </select>
+        <button className="primary" type="submit">
+          Schedule
+        </button>
+        <button type="button" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </form>
+    </section>
+  );
+}
+
+/** Items in other apps that link to this task (AMY-264): a Calendar event, a Docs page. */
+function TaskLinkedFrom({ api, taskKey, version }: { api: Api; taskKey: string; version: unknown }) {
+  const load = useCallback(() => api.linkedFrom(taskKey), [api, taskKey]);
+  return (
+    <section className="drawer-section linked-from-section">
+      <LinkedFrom load={load} refresh={version} />
     </section>
   );
 }
