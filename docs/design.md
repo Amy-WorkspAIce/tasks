@@ -179,7 +179,7 @@ the ideal as a dashed neutral reference, a legend, a hover readout and a table.
 ## AI helpers (app/assist.py)
 
 Through the AI Platform's OpenAI-compatible API (`AMY_AI_URL`, `AMY_AI_KEY`; the client is
-Tavern's). Five jobs: break down a task, draft a description, plan my day, summarize a
+the suite's shared `amy_common.ai`, asking for the writing model chosen once in the AI Platform). Five jobs: break down a task, draft a description, plan my day, summarize a
 sprint, and pull action items out of a note. Each returns suggestions the user reviews before
 anything is created. JSON answers are found inside whatever the model wraps them in. The
 model is the one picked in Settings, else the first chat model listed.
