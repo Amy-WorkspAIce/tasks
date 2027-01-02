@@ -44,7 +44,7 @@ test("the Overview ring shows cards by status and opens the ones you pick", asyn
   await signIn(page, undefined, ".main");
   await page.goto("/p/WEB/overview");
   const ring = page.locator(".overview-ring");
-  await expect(ring.getByRole("heading", { name: "Cards by status" })).toBeVisible({ timeout: 15_000 });
+  await expect(ring.getByRole("heading", { name: "Open cards by status" })).toBeVisible({ timeout: 15_000 });
   await expect(ring.locator("path.ring-seg").first()).toBeVisible();
   await ring.locator(".ring-legend").getByRole("button", { name: /To do/ }).click();
   await expect(page).toHaveURL(/\/p\/WEB\/list/);

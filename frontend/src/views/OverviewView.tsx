@@ -29,8 +29,9 @@ type Slice = { id: string; name: string; count: number; slot: number; statuses: 
 
 const RING_SLOTS = 6;
 
-/** Cards by status as a ring, in board order (AMY-280). Each status keeps the colour it has in
- * the cumulative flow chart (its place on the board); past six, the rest share "Other" so the
+/** Open cards by status as a ring, in board order (AMY-280). Done statuses are left out, since
+ * they would soon be most of the ring. Each status keeps the colour it has in the cumulative
+ * flow chart while done columns come last on the board; past six, the rest share "Other" so the
  * first and last colours that meet around the ring stay easy to tell apart. */
 function StatusRing({ slices, open, onPick }: { slices: Slice[]; open: number; onPick?: (ids: string[]) => void }) {
   const [hover, setHover] = useState<string | null>(null);
@@ -58,7 +59,7 @@ function StatusRing({ slices, open, onPick }: { slices: Slice[]; open: number; o
   });
   const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
   const h = slices.find((s) => s.id === hover);
-  if (!total) return <p className="muted small">No cards on the board yet.</p>;
+  if (!total) return <p className="muted small">No open cards on the board.</p>;
   return (
     <figure className="status-ring">
       <div className="ring-plot">
@@ -101,7 +102,8 @@ function StatusRing({ slices, open, onPick }: { slices: Slice[]; open: number; o
   );
 }
 
-function slicesOf(byStatus: ProjectOverview["by_status"]): Slice[] {
+function slicesOf(all: ProjectOverview["by_status"]): Slice[] {
+  const byStatus = all.filter((s) => s.category !== "done");
   const fold = byStatus.length > RING_SLOTS;
   const head = fold ? byStatus.slice(0, RING_SLOTS) : byStatus;
   const out: Slice[] = head.map((s, i) => ({ id: s.status, name: s.name, count: s.count, slot: i + 1, statuses: [s.status] }));
@@ -241,8 +243,13 @@ export function OverviewView({
 
       {o.by_status?.length > 0 && (
         <section className="card overview-ring">
-          <h2>Cards by status</h2>
+          <h2>Open cards by status</h2>
           <StatusRing slices={slicesOf(o.by_status)} open={c.open} onPick={onStatus ? (ids) => ids.length === 1 && onStatus(ids[0]) : undefined} />
+          {c.done > 0 && (
+            <p className="muted small">
+              {c.done} done card{c.done === 1 ? " isn't" : "s aren't"} shown.
+            </p>
+          )}
         </section>
       )}
 
