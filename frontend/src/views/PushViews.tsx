@@ -300,8 +300,8 @@ export function PushSettings({ api }: { api: Api }) {
       <section className="card setting">
         <h2>Notifications</h2>
         <p className="muted small">
-          Watch a task or a whole project (the eye button) to be told when someone else, like Amy, changes it: in the bell here, and on your phone
-          if ntfy is set up under Reminders.
+          Watch a task or a whole project (the eye button) to be told when someone else, like Amy, changes it: in the bell here and in Home's
+          inbox, and on your phone as set under Reminders.
         </p>
         <label className="toggle">
           <input

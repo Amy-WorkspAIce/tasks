@@ -641,7 +641,7 @@ export function reminderText(r: Reminder): string {
   return `${r.before} minutes before ${r.of}`;
 }
 
-export type NotifyPrefs = { ntfy_url: string | null; ntfy_token_set: boolean; digest_enabled: boolean; digest_time: string };
+export type NotifyPrefs = { ntfy_url: string | null; ntfy_token_set: boolean; digest_enabled: boolean; digest_time: string; suite_notifications?: boolean };
 
 export type FormSummary = {
   id: string;

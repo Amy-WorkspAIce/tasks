@@ -1410,6 +1410,7 @@ def _settings_view(values: dict) -> dict:
 @router.get("/settings")
 async def get_settings(request: Request) -> dict:
     out = _settings_view(_t(request).settings())
+    out["suite_notifications"] = request.app.state.notifier.managed
     if not _actor(request).admin:
         out.pop("ntfy_url", None)
     return out
@@ -1438,7 +1439,11 @@ async def put_my_notify(request: Request, body: NotifyPrefs) -> dict:
 async def test_my_notify(request: Request) -> dict:
     try:
         sent = await request.app.state.notifier.push(
-            "Tasks", "Notifications from Tasks work.", tags="white_check_mark", to=_me(request)
+            "Tasks",
+            "Notifications from Tasks work.",
+            tags="white_check_mark",
+            to=_me(request),
+            own=True,
         )
     except NotifyError as exc:
         raise HTTPException(502, str(exc)) from exc
@@ -1456,7 +1461,7 @@ async def put_settings(request: Request, body: SettingsPatch) -> dict:
 async def test_ntfy(request: Request) -> dict:
     try:
         sent = await request.app.state.notifier.push(
-            "Tasks", "Notifications from Tasks work.", tags="white_check_mark"
+            "Tasks", "Notifications from Tasks work.", tags="white_check_mark", own=True
         )
     except NotifyError as exc:
         raise HTTPException(502, str(exc)) from exc

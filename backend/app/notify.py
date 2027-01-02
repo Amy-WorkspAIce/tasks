@@ -2,9 +2,11 @@
 
 A loop checks once a minute (``tick``): reminders whose time has come are sent to open pages
 as a server-sent event (the page shows a toast and, if allowed, a browser notification) and,
-pushed to that person's phone through ntfy (free, and can be self-hosted) when they set their
-own topic (AMY-55). Each person also picks their own daily digest and weekly review reminder.
-The main user's settings are the install's older ones, so nothing changes for them.
+kept in the person's inbox (Home's one inbox for the suite, AMY-261) and sent to their phone:
+by the hub with their one setting for the suite when Tasks runs under it, else through their
+own ntfy topic set here (AMY-55). Each person also picks their own daily digest and weekly
+review reminder. The main user's settings are the install's older ones, so nothing changes
+for them.
 Times are the container's local time, so set TZ.
 """
 
@@ -17,6 +19,7 @@ from collections.abc import Callable
 
 import httpx
 from amy_common.fetch import Allow, FetchError, safe_fetch
+from amy_common.notify import Courier, Notices
 
 from app.access import Actor, _actor, use
 from app.push import task_label
@@ -48,6 +51,23 @@ class Notifier:
         self.tracker = tracker
         self.http = http
         self.allow = allow or Allow()
+        self.courier: Courier | None = None
+        self.notices: Notices | None = None
+
+    @property
+    def managed(self) -> bool:
+        """Whether the hub sends notifications with each person's one setting (AMY-261)."""
+        return self.courier is not None and self.courier.managed
+
+    def username(self, user: str) -> str | None:
+        """The hub account a person here is, or None before accounts (the single user)."""
+        name = self.main() if self._is_main(user) else user
+        return None if name.lower() in ("me", "you") else name
+
+    def can_push(self, user: str) -> bool:
+        return (self.managed and self.username(user) is not None) or bool(
+            self.prefs(user).get("ntfy_url")
+        )
 
     def main(self) -> str:
         """The person the install's older (single-user) settings belong to."""
@@ -86,23 +106,41 @@ class Notifier:
         p = self.prefs(user)
         return {"ntfy_url": p.get("ntfy_url"), "ntfy_token_set": bool(p.get("ntfy_token")),
                 "digest_enabled": bool(p.get("digest_enabled")),
-                "digest_time": p.get("digest_time") or "08:00"}  # fmt: skip
+                "digest_time": p.get("digest_time") or "08:00",
+                "suite_notifications": self.managed}  # fmt: skip
 
     def people(self) -> list[str]:
         """Everyone with notification settings: the main user and anyone who set their own."""
         out = [self.main()]
         for k, v in self.tracker.db.settings().items():
-            if k.startswith("notify:") and isinstance(v, dict) and v.get("ntfy_url"):
+            if (
+                k.startswith("notify:")
+                and isinstance(v, dict)
+                and (v.get("ntfy_url") or (self.managed and v.get("digest_enabled")))
+            ):
                 name = k.split(":", 1)[1]
                 if not any(name == x.lower() for x in out):
                     out.append(name)
         return out
 
     async def push(self, title: str, message: str, *, tags: str = "", click: str = "",
-                   priority: str = "default", to: str | None = None) -> bool:  # fmt: skip
-        """Send to someone's ntfy topic (the main user's by default), if they set one. Returns
-        whether it was sent."""
-        s = self.prefs(to or self.main())
+                   priority: str = "default", to: str | None = None, kind: str = "tasks",
+                   link: str = "", own: bool = False) -> bool:  # fmt: skip
+        """Send to someone's phone (the main user's by default). Under the hub, the hub sends
+        it with the person's one setting (their own topic here comes along the first time, so
+        it moves over); else to the ntfy topic they set here. ``own`` tries only that.
+        Returns whether it was sent."""
+        user = to or self.main()
+        s = self.prefs(user)
+        name = self.username(user)
+        if not own and self.managed and name is not None:
+            legacy = {"ntfy_url": s["ntfy_url"], "ntfy_token": s.get("ntfy_token") or ""} \
+                if s.get("ntfy_url") else None  # fmt: skip
+            notice = {"kind": kind, "title": title, "body": message, "link": link,
+                      "importance": "high" if priority == "high" else "normal"}  # fmt: skip
+            answer = await self.courier.deliver(name, notice, legacy)
+            if answer is not None and answer.get("handled"):
+                return bool(answer.get("sent"))
         url = s.get("ntfy_url")
         if not url:
             return False
@@ -152,17 +190,23 @@ class Notifier:
                 sent["reminders"].append(t["key"])
                 continue
             due = f" (due {t['due']})" if t["due"] else ""
+            text = t.get("remind_note") or f"Reminder{due}"
+            if self.notices is not None:
+                stamp = now.strftime("%Y-%m-%dT%H:%M")
+                self.notices.record(who, "reminder", task_label(t), text,
+                                    link=f"/browse/{t['key']}", importance="high",
+                                    group=t["key"], source=f"rem:{t['id']}:{stamp}")  # fmt: skip
             try:
-                await self.push(task_label(t), t.get("remind_note") or f"Reminder{due}",
-                                tags="bell", click=self._link(t["key"]), priority="high",
-                                to=who)  # fmt: skip
+                await self.push(task_label(t), text, tags="bell", click=self._link(t["key"]),
+                                priority="high", to=who, kind="reminder",
+                                link=f"/browse/{t['key']}")  # fmt: skip
             except NotifyError as exc:
                 log.warning("Reminder push failed: %s", exc)
             sent["reminders"].append(t["key"])
         s = self.tracker.settings()
         for user in self.people():
             p = self.prefs(user)
-            if not p.get("ntfy_url"):
+            if not self.can_push(user):
                 continue
             await self._digest_for(user, p, now, sent)
             await self._review_for(user, s, now, sent)
@@ -189,7 +233,7 @@ class Notifier:
         if not text:
             return
         try:
-            await self.push("Today's tasks", text, tags="date", to=user)
+            await self.push("Today's tasks", text, tags="date", to=user, kind="digest", link="/")
             sent.setdefault("digests", {})[user] = text
             if self._is_main(user):
                 sent["digest"] = text
@@ -217,7 +261,8 @@ class Notifier:
             _actor.reset(token)
         try:
             await self.push("Time for your weekly review", line, tags="spiral_notepad",
-                            click=f"{base}/review" if base else "", to=user)  # fmt: skip
+                            click=f"{base}/review" if base else "", to=user, kind="review",
+                            link="/review")  # fmt: skip
             sent.setdefault("reviews", {})[user] = week
             if self._is_main(user):
                 sent["review"] = week

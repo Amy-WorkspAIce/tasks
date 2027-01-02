@@ -6,6 +6,7 @@ import { JiraImport } from "./JiraImport";
 import { PushSettings } from "./PushViews";
 import { ServiceKeys } from "./ServiceKeys";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
+import { SuiteNotificationsNote } from "@amy-workspaice/suite/inbox";
 
 type Theme = "dark" | "light" | "system";
 
@@ -152,6 +153,7 @@ function Notifications({ api, info }: { api: Api; info: SystemInfo | null }) {
   const [permission, setPermission] = useState(() => ("Notification" in window ? Notification.permission : "unsupported"));
 
   const [tokenSet, setTokenSet] = useState(false);
+  const [managed, setManaged] = useState(false);
   useEffect(() => {
     api
       .settings()
@@ -165,6 +167,7 @@ function Notifications({ api, info }: { api: Api; info: SystemInfo | null }) {
       .then((n) => {
         setUrl(n.ntfy_url ?? "");
         setTokenSet(n.ntfy_token_set);
+        setManaged(!!n.suite_notifications);
         setDigest(n.digest_enabled);
         setDigestTime(n.digest_time);
       })
@@ -174,7 +177,9 @@ function Notifications({ api, info }: { api: Api; info: SystemInfo | null }) {
   async function save(test = false) {
     setMessage("");
     try {
-      const body: { ntfy_url: string | null; digest_enabled: boolean; digest_time: string; ntfy_token?: string } = { ntfy_url: url.trim() || null, digest_enabled: digest, digest_time: digestTime };
+      const body: { ntfy_url?: string | null; digest_enabled: boolean; digest_time: string; ntfy_token?: string } = managed
+        ? { digest_enabled: digest, digest_time: digestTime }
+        : { ntfy_url: url.trim() || null, digest_enabled: digest, digest_time: digestTime };
       if (token) body.ntfy_token = token;
       const n = await api.saveMyNotify(body);
       setTokenSet(n.ntfy_token_set);
@@ -210,25 +215,30 @@ function Notifications({ api, info }: { api: Api; info: SystemInfo | null }) {
           </button>
         )}
       </div>
-      <h3 className="label">On your phone, with ntfy</h3>
-      <p className="muted small">
-        These are yours: reminders for your tasks, things you watch and your daily list go to your own topic, and everyone
-        signed in sets their own.{" "}
-        <a href="https://ntfy.sh" target="_blank" rel="noreferrer">ntfy</a> is a free push service (and app) you can also run yourself. Pick a hard-to-guess topic,
-        subscribe to it in the ntfy app, and paste its address here.
-      </p>
-      <label className="field">
-        <span className="field-label">Topic address</span>
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://ntfy.sh/my-tasks-7f3k2" />
-      </label>
-      <label className="field">
-        <span className="field-label">Access token (optional)</span>
-        <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={tokenSet ? "Saved (type to replace)" : "tk_..."} />
-      </label>
-      <label className="field">
-        <span className="field-label">This app's address (for links in notifications)</span>
-        <input value={appUrl} onChange={(e) => setAppUrl(e.target.value)} />
-      </label>
+      <h3 className="label">On your phone{managed ? "" : ", with ntfy"}</h3>
+      <SuiteNotificationsNote managed={managed} app="Tasks" />
+      {!managed && (
+        <>
+          <p className="muted small">
+            These are yours: reminders for your tasks, things you watch and your daily list go to your own topic, and everyone
+            signed in sets their own.{" "}
+            <a href="https://ntfy.sh" target="_blank" rel="noreferrer">ntfy</a> is a free push service (and app) you can also run yourself. Pick a hard-to-guess topic,
+            subscribe to it in the ntfy app, and paste its address here.
+          </p>
+          <label className="field">
+            <span className="field-label">Topic address</span>
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://ntfy.sh/my-tasks-7f3k2" />
+          </label>
+          <label className="field">
+            <span className="field-label">Access token (optional)</span>
+            <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={tokenSet ? "Saved (type to replace)" : "tk_..."} />
+          </label>
+          <label className="field">
+            <span className="field-label">This app's address (for links in notifications)</span>
+            <input value={appUrl} onChange={(e) => setAppUrl(e.target.value)} />
+          </label>
+        </>
+      )}
       <label className="toggle">
         <input type="checkbox" checked={digest} onChange={(e) => setDigest(e.target.checked)} /> Send a daily list of what's overdue and due today at
         <input type="time" value={digestTime} onChange={(e) => setDigestTime(e.target.value)} className="time-input" />
@@ -237,9 +247,11 @@ function Notifications({ api, info }: { api: Api; info: SystemInfo | null }) {
         <button className="primary" onClick={() => void save()}>
           Save
         </button>
-        <button className="secondary" disabled={!url.trim()} onClick={() => void save(true)}>
-          Save and send a test
-        </button>
+        {!managed && (
+          <button className="secondary" disabled={!url.trim()} onClick={() => void save(true)}>
+            Save and send a test
+          </button>
+        )}
         {message && <span className="small muted">{message}</span>}
       </div>
     </section>

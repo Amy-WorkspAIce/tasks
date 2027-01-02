@@ -134,6 +134,7 @@ SCOPES = ScopeMap(
         ("GET /api/stream", "activity:read"),
         ("GET /api/notifications", "activity:read"),
         ("* /api/notifications*", "activity:read"),
+        ("* /api/inbox*", "activity:read"),
         ("GET /api/watches", "activity:read"),
         ("* /api/watches", "tasks:write"),
         ("* /api/webhooks*", "webhooks:write"),

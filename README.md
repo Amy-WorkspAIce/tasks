@@ -203,9 +203,11 @@ One loop: plan the day in time blocks, do the work, then look back over the week
 - **Recurring tasks**: finishing one schedules the next (fresh checklist, next due date, the
   reminder moved along), either on schedule or counted from when it was done.
 - **Reminders**: a toast with snooze (10 min, 1 hour, tomorrow) and a browser notification
-  when it's time, and a push to your phone through [ntfy](https://ntfy.sh) (free, can be
-  self-hosted) if you set a topic in Settings. Optional daily digest of what's overdue and due
-  today.
+  when it's time, and a push to your phone. Under the hub, pushes follow each person's one
+  setting for the suite in Home → Notifications (a topic set here before moves over by itself),
+  and reminders and watch notifications also show in Home's one inbox, with read and done
+  shared both ways (AMY-261). Installed alone, set an [ntfy](https://ntfy.sh) topic in
+  Settings. Optional daily digest of what's overdue and due today.
 - **Time tracking**: a timer per task (one at a time, shown in the sidebar) and time logged by
   hand; totals per task, sprint and project.
 - **Progress** (v0.21, private, off until you turn it on): tasks you finished per day and per
@@ -406,6 +408,7 @@ only what they own or what was shared with them; the key sees everything:
 | GET/POST/DELETE | `/api/watches` | Watches: `{target: "WEB-12" or "WEB", watcher: "me", events?}`; delete with `?target=&watcher=`. |
 | GET | `/api/notifications` | `?watcher=me&unread=true`: notifications and the unread count. |
 | POST | `/api/notifications/read` | `{watcher, ids?}`: mark some (or all) read. |
+| GET | `/api/inbox` | The suite's notice shape for Home's one inbox: reminders and watch notifications (`w<id>`). `POST /api/inbox/read`, `/api/inbox/{id}/done` (`{done}`, undo with false). `amy_common.notify`, AMY-261. |
 | GET/POST | `/api/webhooks` | Webhooks; create with `{name, url, events, project?, task?}` (the answer has the secret, once). |
 | GET/PATCH/DELETE | `/api/webhooks/{id}` | One webhook with its recent deliveries (`?reveal=true` shows the secret); change, switch on/off, `rotate_secret`; delete. |
 | POST | `/api/webhooks/{id}/test` | Send a `ping` now and return how it went. |

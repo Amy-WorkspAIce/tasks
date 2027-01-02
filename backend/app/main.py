@@ -12,6 +12,7 @@ from amy_common.directory import DirectoryPeople
 from amy_common.fetch import allow_hosts
 from amy_common.files import files_router
 from amy_common.mcp import McpServer
+from amy_common.notify import Courier
 from amy_common.people import account_events
 from amy_common.search import search_router
 from fastapi import FastAPI, HTTPException
@@ -29,6 +30,8 @@ from app.db import Database
 from app.file_api import TasksFiles
 from app.github import GitHub
 from app.habits import Habits
+from app.inbox import Watches
+from app.inbox import make as make_inbox
 from app.jira_import import Importer
 from app.notify import Notifier, NotifyError
 from app.organize import Organize
@@ -110,6 +113,8 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     access.name_old_history()
     access.share_what_bots_own()
     app.state.notifier = Notifier(app.state.tracker, lambda: app.state.http, allow)
+    app.state.notifier.courier = Courier.from_env(access.id)
+    app.state.notices = app.state.notifier.notices = make_inbox(settings.data_dir, None, None)
     app.state.ai = AIClient(settings.ai_url, settings.ai_key, app.state.http, app="Tasks")
     app.state.assistant = Assistant(app.state.tracker, app.state.ai)
     app.state.mcp = McpServer(
@@ -124,6 +129,8 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     directory = DirectoryPeople(settings.directory_url, settings.directory_key)
     app.include_router(directory.router(require_api_key, identity=access.id))
     app.include_router(routes.router)
+    app.include_router(app.state.notices.router(require_api_key, routes._me,
+                                                Watches(app.state.push)))  # fmt: skip
     app.include_router(files_router(TasksFiles(app.state.tracker), require_api_key))
     app.include_router(
         search_router("Tasks", finder(app.state.tracker), require_api_key, "/api/search/items")
@@ -151,12 +158,14 @@ def _pusher(app: FastAPI):
 
     async def push_note(n: dict) -> None:
         notifier = app.state.notifier
-        if not notifier.prefs(n["watcher"]).get("ntfy_url"):
+        if not notifier.can_push(n["watcher"]):
             return
         base = (app.state.tracker.settings().get("app_url") or "").rstrip("/")
         click = f"{base}/?task={n['task_key']}" if base and n["task_key"] else ""
+        link = f"/browse/{n['task_key']}" if n["task_key"] else "/"
         try:
-            await notifier.push(n["title"], n["message"], tags="eyes", click=click, to=n["watcher"])
+            await notifier.push(n["title"], n["message"], tags="eyes", click=click,
+                                to=n["watcher"], kind="watch", link=link)  # fmt: skip
         except NotifyError as exc:
             log.warning("Notification push failed: %s", exc)
 

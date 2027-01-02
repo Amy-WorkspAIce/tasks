@@ -252,6 +252,9 @@ class Push:
         self.loop: asyncio.AbstractEventLoop | None = None
         with db.connect() as conn:
             conn.executescript(SCHEMA)
+            have = {r[1] for r in conn.execute("PRAGMA table_info(notifications)")}
+            if "done_at" not in have:
+                conn.execute("ALTER TABLE notifications ADD COLUMN done_at REAL")
             conn.execute("UPDATE deliveries SET status = 'pending' WHERE status = 'sending'")
 
     def record(self, event: dict) -> dict:
@@ -439,18 +442,32 @@ class Push:
             r["events"] = json.loads(r["events"])
         return rows
 
-    def notifications(self, watcher: str, unread_only: bool = False, limit: int = 50) -> list[dict]:
+    def notifications(self, watcher: str, unread_only: bool = False, limit: int = 50,
+                      include_done: bool = False) -> list[dict]:  # fmt: skip
+        """A watcher's notifications, newest first. Done ones (in Home's inbox) are left out."""
         where = "watcher = ?" + (" AND read_at IS NULL" if unread_only else "")
+        where += "" if include_done else " AND done_at IS NULL"
         return self.db.rows(
-            f"SELECT id, watcher, event_id, title, message, task_key, created_at, read_at "
+            f"SELECT id, watcher, event_id, title, message, task_key, created_at, read_at, done_at "
             f"FROM notifications WHERE {where} ORDER BY id DESC LIMIT ?",
             (watcher, limit),
         )
 
     def unread(self, watcher: str) -> int:
-        row = self.db.one("SELECT count(*) AS n FROM notifications WHERE watcher = ? AND read_at IS NULL",
-                          (watcher,))  # fmt: skip
+        row = self.db.one("SELECT count(*) AS n FROM notifications WHERE watcher = ? AND read_at IS NULL "
+                          "AND done_at IS NULL", (watcher,))  # fmt: skip
         return int(row["n"])
+
+    def set_done(self, watcher: str, nid: int, done: bool = True) -> bool:
+        """Done (out of the inbox, and read), or back again."""
+        now = time.time()
+        with self.db.connect() as conn:
+            cur = conn.execute(
+                "UPDATE notifications SET done_at = ?, read_at = coalesce(read_at, ?) "
+                "WHERE watcher = ? AND id = ?",
+                (now if done else None, now, watcher, nid),
+            )
+        return cur.rowcount > 0
 
     def mark_read(self, watcher: str, ids: list[int] | None = None) -> int:
         with self.db.connect() as conn:
