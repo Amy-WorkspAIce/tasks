@@ -1,4 +1,3 @@
-import { formatDateTime } from "@amy-workspaice/suite/prefs";
 import { useCallback, useEffect, useState } from "react";
 import type { Api, Automation, AutomationAction, AutomationInput, AutomationPreset, AutomationRun, Priority, Project } from "../api";
 import { PRIORITIES } from "../components";
@@ -73,7 +72,7 @@ export function AutomationsSettings({ api, project, onError }: { api: Api; proje
               <span className="automation-name">{r.name}</span>
               <span className="muted small">
                 {r.runs === 0 ? "Hasn't run yet" : `Ran ${r.runs} ${r.runs === 1 ? "time" : "times"}`}
-                {r.last_run_at ? `, last ${formatDateTime(r.last_run_at)}` : ""}
+                {r.last_run_at ? `, last ${new Date(r.last_run_at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : ""}
               </span>
               <button
                 className="link small"
@@ -140,7 +139,7 @@ export function AutomationsSettings({ api, project, onError }: { api: Api; proje
                   {log.runs.map((run, i) => (
                     <li key={i} className={run.ok ? "" : "failed"}>
                       <span className="task-key">{run.task_key}</span> <span className="small">{run.message}</span>{" "}
-                      <span className="muted small">{formatDateTime(run.at)}</span>
+                      <span className="muted small">{new Date(run.at * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
                     </li>
                   ))}
                 </ul>

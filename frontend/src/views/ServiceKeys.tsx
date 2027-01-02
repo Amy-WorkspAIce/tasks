@@ -1,4 +1,3 @@
-import { formatDateTime } from "@amy-workspaice/suite/prefs";
 import { copyText } from "../components";
 import { useCallback, useEffect, useState } from "react";
 import type { Api, Project, ServiceKey } from "../api";
@@ -147,7 +146,7 @@ export function ServiceKeys({ api }: { api: Api }) {
                 <div className="muted small">
                   {k.projects.length ? k.projects.map((p) => `${p.key} (${p.role})`).join(", ") : "No projects"} ·{" "}
                   {k.from_hub ? "service account in the hub" : `made by ${k.created_by}`} ·{" "}
-                  {k.last_used_at ? `last used ${formatDateTime(k.last_used_at)}` : "never used"}
+                  {k.last_used_at ? `last used ${new Date(k.last_used_at * 1000).toLocaleString()}` : "never used"}
                 </div>
               </div>
               <span className="row-actions">

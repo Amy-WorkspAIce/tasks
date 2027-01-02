@@ -6,6 +6,7 @@ import logging
 from contextlib import asynccontextmanager
 
 import httpx
+from amy_common.activity import RippleMiddleware, ripple_hook
 from amy_common.ai import AIClient
 from amy_common.backup import apply_pending_restore, backup_router
 from amy_common.directory import DirectoryPeople
@@ -21,7 +22,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import __version__, export, routes, tools
+from app import __version__, export, routes, suite_api, tools
 from app.access import Access
 from app.assist import Assistant
 from app.attachments import Attachments
@@ -75,6 +76,9 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.settings = settings
     app.state.api_key = load_or_create_api_key(settings)
     app.state.http = http or httpx.AsyncClient(timeout=30)
+    hooks = app.state.http.event_hooks
+    app.state.http.event_hooks = {**hooks, "request": [*hooks.get("request", []),
+                                                       ripple_hook("tasks")]}  # fmt: skip
     app.state.tracker = Tracker(Database(settings.data_dir / "tasks.db"), Events())
     app.state.titles = SuiteTitles(
         {k: (getattr(settings, f"{k}_url"), getattr(settings, f"{k}_key"))
@@ -130,12 +134,14 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     )
 
     app.add_middleware(GZipMiddleware, minimum_size=2048)
+    app.add_middleware(RippleMiddleware)
     exporter = export.exporter(app.state.tracker.db, settings.data_dir / "attachments")
     app.include_router(backup_router(settings.data_dir, "tasks", __version__, exporter=exporter))
     app.include_router(routes.public)
-    app.include_router(account_events(access.id, databases=[settings.data_dir / "tasks.db"]))
+    app.include_router(account_events(access.id))
     directory = DirectoryPeople(settings.directory_url, settings.directory_key)
     app.include_router(directory.router(require_api_key, identity=access.id))
+    app.include_router(suite_api.router)
     app.include_router(routes.router)
     app.include_router(app.state.notices.router(require_api_key, routes._me,
                                                 Watches(app.state.push)))  # fmt: skip

@@ -23,6 +23,8 @@
     "changed": "/api/links/changed",
     "share": "/api/links"
   },
+  "activity": "/api/suite/activity",
+  "trash": "/api/suite/trash",
   "service_accounts": "/api/service-keys/hub",
   "requires": {
     "ai": {

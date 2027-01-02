@@ -1,5 +1,4 @@
 import type { LinkedFromAnswer, ShareableItem } from "@amy-workspaice/suite/links";
-import { formatDate, timeZone } from "@amy-workspaice/suite/prefs";
 import { personName, type PersonInfo } from "@amy-workspaice/suite/people";
 
 const PREFIX = "amy.tasks.";
@@ -988,16 +987,12 @@ export function ago(ts: number): string {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   if (s < 7 * 86400) return `${Math.floor(s / 86400)} days ago`;
-  return formatDate(ts);
+  return new Date(ts * 1000).toLocaleDateString();
 }
 
-/** Today's date where the person is: their time zone from Home's preferences (AMY-263), else
- * the browser's. */
 export function localToday(): string {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone: timeZone(), year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map((p) => [p.type, p.value]),
-  );
-  return `${parts.year}-${parts.month}-${parts.day}`;
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /** "Today", "Tomorrow", "Fri 5 Dec", with how late it is. */

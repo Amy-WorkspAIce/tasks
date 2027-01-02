@@ -1,4 +1,3 @@
-import { currentPrefs, formatDate } from "@amy-workspaice/suite/prefs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
 import type { Api, BaselineInfo, Project, PushMove, Task, Timeline, TimelineItem } from "../api";
@@ -420,7 +419,7 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
               <option value="">None</option>
               {baselines.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.name} ({formatDate(b.created_at, currentPrefs(), { day: "numeric", month: "short" })})
+                  {b.name} ({new Date(b.created_at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })})
                 </option>
               ))}
             </select>
@@ -466,7 +465,7 @@ export function TimelineView({ api, project, tasks, onError, openTask, version }
         <div className="tl-slip card">
           <p>
             <strong>Since “{base.name}”</strong>
-            <span className="muted"> · {formatDate(base.created_at, currentPrefs(), { day: "numeric", month: "short", year: "numeric" })}</span>
+            <span className="muted"> · {new Date(base.created_at * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</span>
             {" · "}
             {base.finish_then && base.finish_now ? (
               <>

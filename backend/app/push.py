@@ -31,6 +31,7 @@ import time
 from collections.abc import Callable
 
 import httpx
+from amy_common.activity import ripple_fields
 
 log = logging.getLogger(__name__)
 
@@ -260,7 +261,11 @@ class Push:
     def record(self, event: dict) -> dict:
         """Store an event, queue its webhooks, make its notifications. Returns it with its id."""
         now = time.time()
-        event = {**event, "at": dt.datetime.fromtimestamp(now, dt.UTC).isoformat()}
+        event = {
+            **event,
+            "at": dt.datetime.fromtimestamp(now, dt.UTC).isoformat(),
+            **ripple_fields(),
+        }
         with self.db.connect() as conn:
             cur = conn.execute(
                 "INSERT INTO event_log (at, type, types, kind, project_id, task_id, by, payload) "

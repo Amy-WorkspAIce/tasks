@@ -1,4 +1,3 @@
-import { currentPrefs, formatDate } from "@amy-workspaice/suite/prefs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { announce } from "../announce";
 import { type Api, type Habit, type Project, type Task, type TodayGroup } from "../api";
@@ -174,7 +173,7 @@ export function TodayView({ api, projects, onError, openTask, version }: Props) 
   const tasks = groups?.flatMap((g) => g.tasks) ?? null;
   const count = (groups ?? []).filter((g) => g.id !== "evening" && g.id !== "blocked").reduce((n, g) => n + g.tasks.filter((t) => !doneNow.has(t.id)).length, 0);
   const where = (t: Task) => t.project_name ?? projects.find((p) => p.id === t.project_id)?.name;
-  const dateText = formatDate(new Date(), currentPrefs(), { weekday: "long", day: "numeric", month: "long" });
+  const dateText = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 
   return (
     <div className={`today-split ${showPlanner && who === "me" ? "with-planner" : ""}`}>
